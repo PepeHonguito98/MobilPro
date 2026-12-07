@@ -20,6 +20,12 @@ return [
     'default' => env('DB_CONNECTION', 'sqlite'),
 
     /*
+     * Conexión de los datos reales. El modo simulación cambia la conexión por defecto
+     * a "demo"; los usuarios, permisos y ajustes siguen leyéndose siempre de esta.
+     */
+    'real' => env('DB_CONNECTION', 'sqlite'),
+
+    /*
     |--------------------------------------------------------------------------
     | Database Connections
     |--------------------------------------------------------------------------
@@ -92,6 +98,30 @@ return [
             'database' => env('DB_DATABASE', 'laravel'),
             'username' => env('DB_USERNAME', 'root'),
             'password' => env('DB_PASSWORD', ''),
+            'charset' => env('DB_CHARSET', 'utf8'),
+            'prefix' => '',
+            'prefix_indexes' => true,
+            'search_path' => 'public',
+            'sslmode' => env('DB_SSLMODE', 'prefer'),
+        ],
+
+        /*
+         * Base de demostración y simulación (etapa 13). Misma estructura que la real,
+         * con una copia del catálogo y el inventario: lo que pasa acá nunca toca la base
+         * real. En los tests es una SQLite en memoria aparte (DB_DEMO_DRIVER=sqlite).
+         */
+        'demo' => env('DB_DEMO_DRIVER', 'pgsql') === 'sqlite' ? [
+            'driver' => 'sqlite',
+            'database' => ':memory:',
+            'prefix' => '',
+            'foreign_key_constraints' => true,
+        ] : [
+            'driver' => 'pgsql',
+            'host' => env('DB_DEMO_HOST', env('DB_HOST', '127.0.0.1')),
+            'port' => env('DB_DEMO_PORT', env('DB_PORT', '5432')),
+            'database' => env('DB_DEMO_DATABASE', 'mobilpro_demo'),
+            'username' => env('DB_DEMO_USERNAME', env('DB_USERNAME', 'root')),
+            'password' => env('DB_DEMO_PASSWORD', env('DB_PASSWORD', '')),
             'charset' => env('DB_CHARSET', 'utf8'),
             'prefix' => '',
             'prefix_indexes' => true,

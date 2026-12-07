@@ -1,0 +1,360 @@
+/**
+ * Cuenta de un proveedor (/panel/finanzas/proveedores/{id}) — etapa 19D.
+ *
+ * Movimientos (compras con vencimiento y líneas de costo, pagos con medio, devoluciones y
+ * notas de crédito), deuda y vencido calculados. Un error se corrige revirtiendo el
+ * movimiento (si era un pago, el dinero vuelve a la caja).
+ */
+import { Link, router, useForm } from '@inertiajs/react';
+import { ArrowLeft, Plus, Trash2 } from 'lucide-react';
+import { useState } from 'react';
+import { route } from 'ziggy-js';
+import { AvisoExito, botonPrimario, botonSecundario, Campo, inputClase, Modal } from '@/components/clientes/ui';
+import { AvisoGestion, ModalMotivo, Opciones, Paginacion, PestanasFinanzas } from '@/components/finanzas/Comun';
+import { Cifra } from '@/components/graficos/Graficos';
+import BuscadorProducto from '@/components/operaciones/BuscadorProducto';
+import AdminLayout from '@/layouts/AdminLayout';
+import { usePuede } from '@/lib/permisos';
+import { moneda } from '@/types/clientes';
+import type { MovimientoProveedor, Opcion, SaldoProveedor } from '@/types/finanzas';
+import type { Paginado } from '@/types/inventario';
+import { soloImporte } from '@/lib/importe';
+
+type Props = {
+    proveedor: SaldoProveedor & { id: number; nombre: string };
+    movimientos: Paginado<MovimientoProveedor>;
+    opciones: { tipos: Opcion[]; comprobantes: Opcion[]; medios: Opcion[]; tipos_item: Opcion[] };
+    ahora: string;
+};
+
+export default function ProveedorCuenta({ proveedor, movimientos, opciones, ahora }: Props) {
+    const puede = usePuede();
+    const [alta, setAlta] = useState<string | null>(null);
+    const [revertir, setRevertir] = useState<MovimientoProveedor | null>(null);
+
+    return (
+        <AdminLayout title={`Cuenta de ${proveedor.nombre}`}>
+            <PestanasFinanzas actual="panel.finanzas.proveedores" />
+            <Link href={route('panel.finanzas.proveedores')} className="mb-3 inline-flex items-center gap-1 text-sm text-brand-600 hover:underline">
+                <ArrowLeft className="size-4" aria-hidden /> Todos los proveedores
+            </Link>
+            <AvisoGestion />
+            <AvisoExito />
+            <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
+                <Cifra
+                    titulo={Number(proveedor.deuda) < 0 ? 'Saldo a favor' : 'Deuda'}
+                    valor={moneda(Math.abs(Number(proveedor.deuda)).toFixed(2))}
+                />
+                <Cifra titulo="Vencido" valor={moneda(proveedor.vencido)} tono={Number(proveedor.vencido) > 0 ? 'mal' : undefined} />
+                <Cifra titulo="Compras" valor={moneda(proveedor.compras)} />
+                <Cifra titulo="Pagos y créditos" valor={moneda(proveedor.pagos)} />
+            </div>
+
+            <div className="rounded-2xl border border-gray-200 bg-white">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-200 px-4 py-3">
+                    <h2 className="text-sm font-semibold text-gray-800">Movimientos</h2>
+                    {puede('finanzas.registrar') && (
+                        <div className="flex flex-wrap gap-2">
+                            <button type="button" className={botonPrimario} onClick={() => setAlta('compra')}>
+                                <Plus className="size-4" aria-hidden /> Compra o factura
+                            </button>
+                            <button type="button" className={botonSecundario} onClick={() => setAlta('pago')}>
+                                Pago
+                            </button>
+                            <button type="button" className={botonSecundario} onClick={() => setAlta('nota_credito')}>
+                                Devolución o crédito
+                            </button>
+                        </div>
+                    )}
+                </div>
+                {movimientos.data.length === 0 ? (
+                    <p className="p-6 text-center text-sm text-gray-500">Sin movimientos todavía.</p>
+                ) : (
+                    <ul className="divide-y divide-gray-100">
+                        {movimientos.data.map((m) => (
+                            <li key={m.id} className={`px-4 py-3 ${m.revertido ? 'opacity-70' : ''}`}>
+                                <div className="flex flex-col gap-1 sm:flex-row sm:items-start sm:justify-between">
+                                    <div className="min-w-0">
+                                        <p className="text-sm font-medium text-gray-800">
+                                            {m.tipo_texto}
+                                            {m.revertido && (
+                                                <span className="ml-2 rounded bg-gray-100 px-1.5 py-0.5 text-[11px] text-gray-600">Revertido</span>
+                                            )}
+                                            {m.vencido && !m.revertido && (
+                                                <span className="ml-2 rounded bg-red-50 px-1.5 py-0.5 text-[11px] font-medium text-red-700">
+                                                    Vencida
+                                                </span>
+                                            )}
+                                        </p>
+                                        <p className="text-xs text-gray-500">
+                                            {m.fecha}
+                                            {m.comprobante && ` · ${m.comprobante}`}
+                                            {m.vencimiento && ` · Vence ${m.vencimiento}`}
+                                            {m.medio && ` · ${m.medio}`}
+                                            {m.usuario && ` · ${m.usuario}`}
+                                        </p>
+                                        <p className="text-xs text-gray-700">{m.descripcion}</p>
+                                        {m.lineas.length > 0 && (
+                                            <ul className="mt-1 text-xs text-gray-600">
+                                                {m.lineas.map((l, i) => (
+                                                    <li key={i}>
+                                                        {l.cantidad} × {l.descripcion || `${l.tipo} #${l.id}`} a {moneda(l.costo_unitario)}
+                                                    </li>
+                                                ))}
+                                            </ul>
+                                        )}
+                                    </div>
+                                    <div className="flex shrink-0 items-center gap-3">
+                                        <span className={`text-sm font-semibold tabular-nums ${m.efecto > 0 ? 'text-gray-800' : 'text-emerald-700'}`}>
+                                            {m.efecto > 0 ? '+' : '−'}
+                                            {moneda(m.importe)}
+                                        </span>
+                                        {m.revertible && puede('finanzas.anular') && (
+                                            <button
+                                                type="button"
+                                                onClick={() => setRevertir(m)}
+                                                className="text-xs font-medium text-red-700 hover:underline"
+                                            >
+                                                Revertir
+                                            </button>
+                                        )}
+                                    </div>
+                                </div>
+                            </li>
+                        ))}
+                    </ul>
+                )}
+                <Paginacion
+                    datos={movimientos}
+                    onPagina={(page) => router.get(route('panel.finanzas.proveedores.show', proveedor.id), { page }, { preserveScroll: true })}
+                />
+            </div>
+            <p className="mt-2 text-xs text-gray-500">«+» aumenta la deuda con el proveedor; «−» la reduce.</p>
+
+            {alta && (
+                <ModalMovimiento proveedorId={proveedor.id} tipoInicial={alta} opciones={opciones} ahora={ahora} onClose={() => setAlta(null)} />
+            )}
+            {revertir && (
+                <ModalMotivo
+                    abierto
+                    titulo="Revertir movimiento"
+                    url={route('panel.finanzas.proveedores.revertir', revertir.id)}
+                    boton="Revertir"
+                    onClose={() => setRevertir(null)}
+                    texto={
+                        <p>
+                            {revertir.tipo_texto} por {moneda(revertir.importe)}. Se registra un movimiento inverso
+                            {revertir.tipo === 'pago' ? ' y el dinero vuelve a la caja' : ''}. Los costos que haya cargado una compra quedan en el
+                            historial.
+                        </p>
+                    }
+                />
+            )}
+        </AdminLayout>
+    );
+}
+
+type Linea = { tipo: string; id: number; descripcion: string; cantidad: number; costo_unitario: string };
+
+function ModalMovimiento({
+    proveedorId,
+    tipoInicial,
+    opciones,
+    ahora,
+    onClose,
+}: {
+    proveedorId: number;
+    tipoInicial: string;
+    opciones: Props['opciones'];
+    ahora: string;
+    onClose: () => void;
+}) {
+    const form = useForm<{
+        tipo: string;
+        fecha: string;
+        vencimiento: string;
+        comprobante_tipo: string;
+        comprobante_numero: string;
+        descripcion: string;
+        importe: string;
+        medio: string;
+        lineas: Linea[];
+    }>({
+        tipo: tipoInicial,
+        fecha: ahora,
+        vencimiento: '',
+        comprobante_tipo: tipoInicial === 'compra' ? 'factura' : '',
+        comprobante_numero: '',
+        descripcion: '',
+        importe: '',
+        medio: opciones.medios[0]?.valor ?? '',
+        lineas: [],
+    });
+    const tipos = tipoInicial === 'compra' ? opciones.tipos.filter((t) => t.valor === 'compra') : opciones.tipos.filter((t) => t.valor !== 'compra');
+    const totalLineas = form.data.lineas.reduce((a, l) => a + l.cantidad * Number(l.costo_unitario.replace(',', '.') || 0), 0);
+    const enviar = () => form.post(route('panel.finanzas.proveedores.store', proveedorId), { preserveScroll: true, onSuccess: onClose });
+    const cambiarLinea = (i: number, c: Partial<Linea>) =>
+        form.setData(
+            'lineas',
+            form.data.lineas.map((l, j) => (j === i ? { ...l, ...c } : l)),
+        );
+
+    return (
+        <Modal abierto titulo={tipoInicial === 'compra' ? 'Compra o factura' : 'Pago, devolución o crédito'} onClose={onClose}>
+            <div className="space-y-3">
+                <div className="grid gap-3 sm:grid-cols-2">
+                    <Campo label="Tipo" error={form.errors.tipo}>
+                        <select value={form.data.tipo} onChange={(e) => form.setData('tipo', e.target.value)} className={inputClase}>
+                            <Opciones opciones={tipos} />
+                        </select>
+                    </Campo>
+                    <Campo label="Importe total" error={form.errors.importe}>
+                        <input
+                            inputMode="decimal"
+                            value={form.data.importe}
+                            onChange={(e) => form.setData('importe', soloImporte(e.target.value))}
+                            className={inputClase}
+                            placeholder="0,00"
+                        />
+                    </Campo>
+                    <Campo label="Fecha" error={form.errors.fecha}>
+                        <input
+                            type="datetime-local"
+                            value={form.data.fecha}
+                            max={ahora}
+                            onChange={(e) => form.setData('fecha', e.target.value)}
+                            className={inputClase}
+                        />
+                    </Campo>
+                    {form.data.tipo === 'compra' && (
+                        <Campo label="Vencimiento (opcional)" error={form.errors.vencimiento}>
+                            <input
+                                type="date"
+                                value={form.data.vencimiento}
+                                onChange={(e) => form.setData('vencimiento', e.target.value)}
+                                className={inputClase}
+                            />
+                        </Campo>
+                    )}
+                    {form.data.tipo === 'pago' && (
+                        <Campo label="Pagado con" error={form.errors.medio}>
+                            <select value={form.data.medio} onChange={(e) => form.setData('medio', e.target.value)} className={inputClase}>
+                                <Opciones opciones={opciones.medios} />
+                            </select>
+                        </Campo>
+                    )}
+                    <Campo label="Comprobante" error={form.errors.comprobante_tipo}>
+                        <select
+                            value={form.data.comprobante_tipo}
+                            onChange={(e) => form.setData('comprobante_tipo', e.target.value)}
+                            className={inputClase}
+                        >
+                            <Opciones opciones={opciones.comprobantes} vacia="Sin comprobante" />
+                        </select>
+                    </Campo>
+                    <Campo label="N.º de comprobante" error={form.errors.comprobante_numero}>
+                        <input
+                            value={form.data.comprobante_numero}
+                            onChange={(e) => form.setData('comprobante_numero', e.target.value)}
+                            className={inputClase}
+                            maxLength={60}
+                        />
+                    </Campo>
+                </div>
+                <Campo label="Descripción (opcional)" error={form.errors.descripcion}>
+                    <input
+                        value={form.data.descripcion}
+                        onChange={(e) => form.setData('descripcion', e.target.value)}
+                        className={inputClase}
+                        maxLength={255}
+                    />
+                </Campo>
+
+                {form.data.tipo === 'compra' && (
+                    <fieldset className="rounded-lg border border-gray-200 p-3">
+                        <legend className="px-1 text-sm font-medium text-gray-700">Ítems comprados (opcional)</legend>
+                        <p className="mb-2 text-xs text-gray-600">Cada ítem registra su costo unitario. No cambia el stock ni el precio de venta.</p>
+                        <BuscadorProducto
+                            permitirSinStock
+                            placeholder="Agregar módulo o equipo…"
+                            onElegir={(p) =>
+                                form.setData('lineas', [
+                                    ...form.data.lineas,
+                                    { tipo: p.tipo, id: p.id, descripcion: p.nombre, cantidad: 1, costo_unitario: '' },
+                                ])
+                            }
+                        />
+                        {form.data.lineas.length > 0 && (
+                            <ul className="mt-2 space-y-2">
+                                {form.data.lineas.map((l, i) => (
+                                    <li key={`${l.tipo}-${l.id}-${i}`} className="flex flex-wrap items-end gap-2 text-sm">
+                                        <span className="min-w-0 flex-1 basis-full truncate font-medium text-gray-800 sm:basis-auto">
+                                            {l.descripcion}
+                                        </span>
+                                        <input
+                                            type="number"
+                                            min={1}
+                                            value={l.cantidad}
+                                            onChange={(e) => cambiarLinea(i, { cantidad: Math.max(1, Number(e.target.value) || 1) })}
+                                            className={`${inputClase} h-9 w-20`}
+                                            aria-label="Cantidad"
+                                        />
+                                        <input
+                                            inputMode="decimal"
+                                            value={l.costo_unitario}
+                                            onChange={(e) => cambiarLinea(i, { costo_unitario: soloImporte(e.target.value) })}
+                                            className={`${inputClase} h-9 w-28`}
+                                            placeholder="Costo unit."
+                                            aria-label="Costo unitario"
+                                        />
+                                        <button
+                                            type="button"
+                                            onClick={() =>
+                                                form.setData(
+                                                    'lineas',
+                                                    form.data.lineas.filter((_, j) => j !== i),
+                                                )
+                                            }
+                                            className="flex size-9 items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100"
+                                            aria-label="Quitar ítem"
+                                        >
+                                            <Trash2 className="size-4" aria-hidden />
+                                        </button>
+                                        {form.errors[`lineas.${i}.costo_unitario` as keyof typeof form.errors] && (
+                                            <span className="w-full text-xs text-red-600">
+                                                {form.errors[`lineas.${i}.costo_unitario` as keyof typeof form.errors]}
+                                            </span>
+                                        )}
+                                    </li>
+                                ))}
+                            </ul>
+                        )}
+                        {totalLineas > 0 && (
+                            <p className="mt-2 text-xs text-gray-600">
+                                Suma de los ítems: <strong className="tabular-nums">{moneda(totalLineas.toFixed(2))}</strong>
+                                {form.data.importe === '' && (
+                                    <button
+                                        type="button"
+                                        className="ml-2 text-brand-600 hover:underline"
+                                        onClick={() => form.setData('importe', totalLineas.toFixed(2))}
+                                    >
+                                        Usar como importe
+                                    </button>
+                                )}
+                            </p>
+                        )}
+                    </fieldset>
+                )}
+
+                <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">
+                    <button type="button" onClick={onClose} className={botonSecundario}>
+                        Cancelar
+                    </button>
+                    <button type="button" onClick={enviar} disabled={form.processing} className={botonPrimario}>
+                        {form.processing ? 'Guardando…' : 'Registrar'}
+                    </button>
+                </div>
+            </div>
+        </Modal>
+    );
+}

@@ -1,0 +1,437 @@
+/**
+ * Pagos de una orden (señas, parciales, final y devoluciones) y entrega del equipo.
+ * Todo queda en la cuenta corriente del cliente con origen = la orden: lo cobrado y lo
+ * pendiente se calculan desde esos movimientos. Una cotización sin aprobar no genera deuda.
+ */
+import { Link, useForm } from '@inertiajs/react';
+import type { FormEvent } from 'react';
+import { useState } from 'react';
+import { route } from 'ziggy-js';
+import { Campo, Modal, botonPrimario, botonSecundario, inputClase } from '@/components/clientes/ui';
+import LineasPago from '@/components/finanzas/LineasPago';
+import type { LineaPago } from '@/components/finanzas/LineasPago';
+import { Dato, Select, Tarjeta, areaClase } from '@/components/ordenes/comun';
+import { ResumenConfirmacion, ResumenPagosPanel, filasOrden, nuevoToken, useEnvioUnico } from '@/components/ordenes/Correcciones';
+import { usePuede } from '@/lib/permisos';
+import { moneda } from '@/types/clientes';
+import { centavos } from '@/types/operaciones';
+import type { OpcionesOrden, OrdenDetalle, Totales } from '@/types/operaciones';
+import { soloImporte } from '@/lib/importe';
+
+/** Etapa 16B: sin "ordenes.importes" los totales llegan en null; los modales de cobro no se abren. */
+const SIN_TOTALES: Totales & { aprobado: string | null } = { cargado: '0.00', pagado: '0.00', pendiente: '0.00', a_favor: '0.00', aprobado: null };
+
+export function Pagos({ orden, opciones }: { orden: OrdenDetalle; opciones: OpcionesOrden }) {
+    const [modal, setModal] = useState<'pago' | 'devolucion' | null>(null);
+    const t = orden.totales ?? SIN_TOTALES;
+    // Etapa 16A: cobrar y devolver dinero, según la capacidad (Laravel lo vuelve a controlar).
+    const puede = usePuede();
+    // Etapa 16B: sin "ordenes.importes" la tarjeta de pagos no se muestra (Laravel no envía los datos).
+    if (orden.totales === null) {
+        return null;
+    }
+
+    return (
+        <Tarjeta
+            id="pagos"
+            titulo="Pagos"
+            acciones={
+                <>
+                    {!orden.cliente_dado_de_baja && puede('ordenes.cobrar') && (
+                        <button type="button" onClick={() => setModal('pago')} className={botonPrimario}>
+                            Registrar pago o seña
+                        </button>
+                    )}
+                    {centavos(t.pagado) > 0 && puede('ordenes.devolver_dinero') && (
+                        <button type="button" onClick={() => setModal('devolucion')} className={botonSecundario}>
+                            Devolver dinero
+                        </button>
+                    )}
+                </>
+            }
+        >
+            {orden.pagos_resumen && <ResumenPagosPanel resumen={orden.pagos_resumen} />}
+            <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <Resumen label="Aprobado" valor={t.aprobado ?? '0.00'} />
+                <Resumen label="Cargado en cuenta" valor={t.cargado} />
+                <Resumen label="Pagado" valor={t.pagado} clase="text-green-700" />
+                {centavos(t.a_favor) > 0 ? (
+                    <Resumen label="A favor del cliente" valor={t.a_favor} clase="text-green-700" />
+                ) : (
+                    <Resumen label="Pendiente" valor={t.pendiente} clase={centavos(t.pendiente) > 0 ? 'text-red-600' : ''} />
+                )}
+            </dl>
+            {orden.movimientos.length > 0 && (
+                <ul className="mt-4 divide-y divide-gray-100 text-sm">
+                    {orden.movimientos.map((m) => (
+                        <li key={m.id} className="flex items-start justify-between gap-2 py-1.5">
+                            <span className={m.revertido ? 'text-gray-400 line-through' : ''}>
+                                {m.concepto}
+                                <span className="block text-xs text-gray-500">
+                                    {m.tipo} · {m.fecha}
+                                    {m.observaciones && ` · ${m.observaciones}`}
+                                </span>
+                            </span>
+                            <span className={`shrink-0 font-medium ${m.signo > 0 ? 'text-green-700' : 'text-red-600'}`}>
+                                {m.signo > 0 ? '+' : '−'} {moneda(m.importe)}
+                            </span>
+                        </li>
+                    ))}
+                </ul>
+            )}
+            <p className="mt-3 text-xs text-gray-500">
+                Los movimientos están en la{' '}
+                <Link href={route('panel.clientes.show', orden.cliente_id)} className="text-brand-600 underline">
+                    cuenta corriente del cliente
+                </Link>
+                ; un error se corrige revirtiéndolo desde ahí (nunca se borra).
+            </p>
+            {modal === 'pago' && <ModalPago orden={orden} opciones={opciones} onClose={() => setModal(null)} />}
+            {modal === 'devolucion' && <ModalDevolucion orden={orden} opciones={opciones} onClose={() => setModal(null)} />}
+        </Tarjeta>
+    );
+}
+
+function Resumen({ label, valor, clase = '' }: { label: string; valor: string; clase?: string }) {
+    return (
+        <div className="rounded-lg bg-gray-50 px-3 py-2">
+            <dt className="text-xs text-gray-500">{label}</dt>
+            <dd className={`text-base font-semibold text-gray-800 ${clase}`}>{moneda(valor)}</dd>
+        </div>
+    );
+}
+
+/** «15.000,50» → 15000.5 (para la vista previa; el servidor vuelve a calcular todo). */
+function aNumero(v: string): number {
+    const t = v.trim().replace(/\s/g, '');
+    const n = /^\d{1,3}(\.\d{3})+(,\d{1,2})?$/.test(t) ? t.replace(/\./g, '').replace(',', '.') : t.replace(',', '.');
+    const x = Number(n);
+    return Number.isFinite(x) ? x : 0;
+}
+
+function ModalPago({ orden, opciones, onClose }: { orden: OrdenDetalle; opciones: OpcionesOrden; onClose: () => void }) {
+    const r = orden.pagos_resumen;
+    const saldo = r ? (r.saldo ?? '0.00') : (orden.totales ?? SIN_TOTALES).pendiente;
+    const pendiente = centavos(saldo) > 0 ? saldo.replace('.', ',').replace(/,00$/, '') : '';
+    // Etapa 17A: uno o varios medios (pago combinado); el servidor registra todo junto o nada.
+    // Correcciones funcionales: seña o pago, observaciones y token contra el doble envío.
+    const { data, setData, post, processing, errors } = useForm<{ pagos: LineaPago[]; tipo: 'sena' | 'pago'; observaciones: string; token: string }>({
+        pagos: [{ importe: pendiente, medio: opciones.medios_pago[0]?.valor ?? 'efectivo' }],
+        tipo: r?.tipo_sugerido ?? 'pago',
+        observaciones: '',
+        token: nuevoToken(),
+    });
+    const [revisando, setRevisando] = useState(false);
+    const envio = useEnvioUnico();
+    const recargos = opciones.recargos_medios ?? {};
+    const lineas = data.pagos.map((p) => {
+        const importe = aNumero(p.importe);
+        const pct = Number(recargos[p.medio] ?? 0);
+        const recargo = Math.round(importe * pct) / 100;
+        return { ...p, importe, pct, recargo, total: importe + recargo };
+    });
+    const suma = lineas.reduce((s, l) => s + l.importe, 0);
+    const err = errors as Record<string, string | undefined>;
+    const supera = r?.saldo != null && suma > Number(r.saldo) + 0.004;
+    const nombreMedio = (m: string) => opciones.medios_pago.find((x) => x.valor === m)?.texto ?? m;
+    const fmt = (n: number) => moneda(n.toFixed(2));
+    const enviar = (e: FormEvent) => {
+        e.preventDefault();
+        if (!supera && suma > 0) setRevisando(true);
+    };
+    return (
+        <Modal abierto titulo={`Seña o pago · ${orden.numero}`} onClose={onClose}>
+            <form onSubmit={enviar} className="space-y-4">
+                <div role="radiogroup" aria-label="Tipo" className="flex gap-2">
+                    {(
+                        [
+                            ['sena', 'Seña'],
+                            ['pago', 'Pago'],
+                        ] as const
+                    ).map(([v, t]) => (
+                        <button
+                            key={v}
+                            type="button"
+                            role="radio"
+                            aria-checked={data.tipo === v}
+                            disabled={v === 'sena' && r?.tipo_sugerido === 'pago'}
+                            onClick={() => setData('tipo', v)}
+                            className={`h-9 rounded-lg border px-3 text-sm font-medium disabled:opacity-40 ${
+                                data.tipo === v ? 'border-brand-500 bg-brand-50 text-brand-700' : 'border-gray-300 bg-white text-gray-700'
+                            }`}
+                        >
+                            {t}
+                        </button>
+                    ))}
+                </div>
+                {err.tipo && <p className="text-xs text-red-600">{err.tipo}</p>}
+                <LineasPago lineas={data.pagos} onChange={(l) => setData('pagos', l)} medios={opciones.medios_pago} errores={err} />
+                {lineas.some((l) => l.recargo > 0) && (
+                    <ul className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                        {lineas
+                            .filter((l) => l.recargo > 0)
+                            .map((l, i) => (
+                                <li key={i}>
+                                    {nombreMedio(l.medio)}: {fmt(l.importe)} + recargo {l.pct.toLocaleString('es-AR')}% ({fmt(l.recargo)}) = cobrar {fmt(l.total)}
+                                </li>
+                            ))}
+                    </ul>
+                )}
+                {r && (
+                    <p className="text-xs text-gray-600">
+                        Saldo de la orden: <strong>{r.saldo === null ? 'sin importe de referencia' : moneda(r.saldo)}</strong>. El recargo se cobra aparte y no
+                        cambia el saldo.
+                    </p>
+                )}
+                {supera && <p className="text-xs text-red-600">El pago supera el saldo pendiente.</p>}
+                {err.importe && <p className="text-xs text-red-600">{err.importe}</p>}
+                <Campo label="Observaciones (opcional)" error={err.observaciones}>
+                    <input value={data.observaciones} onChange={(e) => setData('observaciones', e.target.value)} maxLength={255} className={inputClase} />
+                </Campo>
+                <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                    <button type="button" onClick={onClose} className={botonSecundario}>
+                        Cancelar
+                    </button>
+                    <button type="submit" disabled={processing || supera || suma <= 0} className={botonPrimario}>
+                        Revisar
+                    </button>
+                </div>
+            </form>
+            <ResumenConfirmacion
+                abierto={revisando}
+                titulo={`Confirmar ${data.tipo === 'sena' ? 'seña' : 'pago'}`}
+                cambios={[
+                    ['Tipo', data.tipo === 'sena' ? 'Seña' : 'Pago'],
+                    ...lineas.map(
+                        (l, i) =>
+                            [`Medio ${lineas.length > 1 ? i + 1 : ''}`.trim(), `${nombreMedio(l.medio)}: ${fmt(l.importe)}${l.recargo > 0 ? ` + recargo ${fmt(l.recargo)} = ${fmt(l.total)}` : ''}`] as [string, string],
+                    ),
+                    ['Total a cobrar', fmt(lineas.reduce((s, l) => s + l.total, 0))],
+                    ['Saldo después', r?.saldo != null ? fmt(Math.max(0, Number(r.saldo) - suma)) : '—'],
+                    ['Observaciones', data.observaciones || '—'],
+                ]}
+                filas={filasOrden(orden)}
+                procesando={processing}
+                onConfirmar={() => {
+                    if (!envio.intentar()) return;
+                    post(route('panel.ordenes.pagos', orden.id), {
+                        preserveScroll: true,
+                        onSuccess: onClose,
+                        onError: () => setRevisando(false),
+                        onFinish: () => envio.liberar(),
+                    });
+                }}
+                onEditar={() => setRevisando(false)}
+                onCancelar={onClose}
+            />
+        </Modal>
+    );
+}
+
+function ModalDevolucion({ orden, opciones, onClose }: { orden: OrdenDetalle; opciones: OpcionesOrden; onClose: () => void }) {
+    // Etapa 17A: por qué medio sale el dinero (queda en la caja).
+    const { data, setData, post, processing, errors } = useForm({ importe: '', motivo: '', medio: opciones.medios_pago[0]?.valor ?? 'efectivo' });
+    const enviar = (e: FormEvent) => {
+        e.preventDefault();
+        post(route('panel.ordenes.devolucion', orden.id), { preserveScroll: true, onSuccess: onClose });
+    };
+    return (
+        <Modal abierto titulo="Devolver dinero al cliente" onClose={onClose}>
+            <form onSubmit={enviar} className="space-y-4">
+                <p className="text-sm text-gray-600">
+                    Pagado por esta orden: {moneda((orden.totales ?? SIN_TOTALES).pagado)}. No se puede devolver más que eso.
+                </p>
+                <div className="grid grid-cols-2 gap-3">
+                    <Campo label="Importe $" error={errors.importe}>
+                        <input value={data.importe} onChange={(e) => setData('importe', soloImporte(e.target.value))} inputMode="decimal" className={inputClase} />
+                    </Campo>
+                    <Campo label="Se devuelve por" error={errors.medio}>
+                        <Select valor={data.medio} onChange={(v) => setData('medio', v)} opciones={opciones.medios_pago} />
+                    </Campo>
+                </div>
+                <Campo label="Motivo" error={errors.motivo}>
+                    <input value={data.motivo} onChange={(e) => setData('motivo', e.target.value)} className={inputClase} />
+                </Campo>
+                <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                    <button type="button" onClick={onClose} className={botonSecundario}>
+                        Cancelar
+                    </button>
+                    <button type="submit" disabled={processing} className={botonPrimario}>
+                        {processing ? 'Guardando…' : 'Registrar devolución'}
+                    </button>
+                </div>
+            </form>
+        </Modal>
+    );
+}
+
+export function Entrega({ orden, opciones }: { orden: OrdenDetalle; opciones: OpcionesOrden }) {
+    const [abierto, setAbierto] = useState(false);
+    const e = orden.entrega;
+    const entrega = usePuede()('ordenes.entregar');
+
+    return (
+        <Tarjeta
+            id="entrega"
+            titulo="Entrega"
+            acciones={
+                e ? (
+                    <a href={route('panel.ordenes.comprobante', [orden.id, 'entrega'])} target="_blank" rel="noreferrer" className={botonSecundario}>
+                        Comprobante de entrega
+                    </a>
+                ) : (
+                    orden.entregable &&
+                    entrega && (
+                        <button type="button" onClick={() => setAbierto(true)} className={botonPrimario}>
+                            Registrar entrega
+                        </button>
+                    )
+                )
+            }
+        >
+            {e ? (
+                <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <Dato label="Fecha">{e.fecha}</Dato>
+                    <Dato label="Entregó">{e.entregado_por}</Dato>
+                    <Dato label="Retiró">{`${e.retirado_por}${e.retirado_documento ? ` (doc. ${e.retirado_documento})` : ''}`}</Dato>
+                    <Dato label="Estado al entregar">{e.estado_final}</Dato>
+                    <Dato label="Trabajos realizados">{e.trabajos_realizados}</Dato>
+                    {e.importe_final !== null && (
+                        <Dato label="Importes">{`Total ${moneda(e.importe_final)} · pagado ${moneda(e.importe_pagado ?? '0')} · pendiente ${moneda(e.saldo_pendiente ?? '0')}`}</Dato>
+                    )}
+                    <Dato label="Garantía">
+                        {e.garantia_dias ? `${e.garantia_dias} días${e.garantia_alcance ? ` · ${e.garantia_alcance}` : ''}` : 'Sin garantía indicada'}
+                    </Dato>
+                    <Dato label="Conformidad del cliente">{e.conformidad ? 'Sí' : 'No registrada'}</Dato>
+                    <Dato label="Observaciones">{e.observaciones}</Dato>
+                </dl>
+            ) : (
+                <p className="text-sm text-gray-500">
+                    {orden.entregable ? 'El equipo se puede entregar.' : 'Se entrega cuando está listo para retirar, sin reparación o cancelado.'}
+                </p>
+            )}
+            {abierto && <ModalEntrega orden={orden} opciones={opciones} onClose={() => setAbierto(false)} />}
+        </Tarjeta>
+    );
+}
+
+function ModalEntrega({ orden, opciones, onClose }: { orden: OrdenDetalle; opciones: OpcionesOrden; onClose: () => void }) {
+    const pendiente = centavos((orden.totales ?? SIN_TOTALES).pendiente);
+    // Etapa 16A: quien entrega sin "ordenes.cobrar" (asistente) no cobra en la entrega.
+    const cobra = usePuede()('ordenes.cobrar');
+    const { data, setData, post, processing, errors } = useForm({
+        retirado_por: orden.cliente_snapshot?.nombre ?? orden.cliente,
+        retirado_documento: '',
+        estado_final: '',
+        trabajos_realizados: orden.reparacion.trabajo ?? '',
+        garantia_dias: '',
+        garantia_alcance: '',
+        observaciones: '',
+        conformidad: false,
+        // Etapa 17A: cobro opcional en uno o varios medios.
+        pagos: [
+            {
+                importe: cobra && pendiente > 0 ? (orden.totales ?? SIN_TOTALES).pendiente.replace('.', ',').replace(/,00$/, '') : '',
+                medio: opciones.medios_pago[0]?.valor ?? 'efectivo',
+            },
+        ] as LineaPago[],
+    });
+    const err = errors as Record<string, string | undefined>;
+    const enviar = (ev: FormEvent) => {
+        ev.preventDefault();
+        post(route('panel.ordenes.entrega', orden.id), { preserveScroll: true, onSuccess: onClose });
+    };
+
+    return (
+        <Modal abierto titulo={`Entrega · ${orden.numero}`} onClose={onClose}>
+            <form onSubmit={enviar} className="space-y-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_10rem]">
+                    <Campo label="Retira" error={err.retirado_por}>
+                        <input value={data.retirado_por} onChange={(e) => setData('retirado_por', e.target.value)} className={inputClase} />
+                    </Campo>
+                    <Campo label="Documento (opcional)" error={err.retirado_documento}>
+                        <input
+                            value={data.retirado_documento}
+                            onChange={(e) => setData('retirado_documento', e.target.value)}
+                            className={inputClase}
+                        />
+                    </Campo>
+                </div>
+                <Campo label="Estado en que se entrega" error={err.estado_final}>
+                    <textarea value={data.estado_final} onChange={(e) => setData('estado_final', e.target.value)} rows={2} className={areaClase} />
+                </Campo>
+                <Campo label="Trabajos realizados" error={err.trabajos_realizados}>
+                    <textarea
+                        value={data.trabajos_realizados}
+                        onChange={(e) => setData('trabajos_realizados', e.target.value)}
+                        rows={2}
+                        className={areaClase}
+                    />
+                </Campo>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-[8rem_1fr]">
+                    <Campo label="Garantía (días)" error={err.garantia_dias}>
+                        <input
+                            type="number"
+                            min={0}
+                            value={data.garantia_dias}
+                            onChange={(e) => setData('garantia_dias', e.target.value)}
+                            className={inputClase}
+                        />
+                    </Campo>
+                    <Campo
+                        label="Alcance de la garantía"
+                        ayuda="Escribí lo que ofrece el taller; el sistema no agrega condiciones."
+                        error={err.garantia_alcance}
+                    >
+                        <input
+                            value={data.garantia_alcance}
+                            onChange={(e) => setData('garantia_alcance', e.target.value)}
+                            placeholder="Ej.: módulo reemplazado, no cubre golpes"
+                            className={inputClase}
+                        />
+                    </Campo>
+                </div>
+                {orden.totales !== null && (
+                    <div className="rounded-lg bg-gray-50 p-3">
+                        <p className="text-sm text-gray-700">
+                            Pendiente de esta orden:{' '}
+                            <span className={`font-semibold ${pendiente > 0 ? 'text-red-600' : ''}`}>
+                                {moneda((orden.totales ?? SIN_TOTALES).pendiente)}
+                            </span>
+                        </p>
+                        {cobra ? (
+                            <div className="mt-2">
+                                <LineasPago
+                                    lineas={data.pagos}
+                                    onChange={(l) => setData('pagos', l)}
+                                    medios={opciones.medios_pago}
+                                    errores={{ ...err, importe: err.pago_importe, medio: err.pago_medio }}
+                                    etiquetaImporte="Cobrar ahora $ (opcional)"
+                                />
+                            </div>
+                        ) : (
+                            <p className="mt-1 text-sm text-gray-600">El cobro lo registra quien tiene permiso para cobrar.</p>
+                        )}
+                        {err.pago_importe && !cobra && <p className="mt-1 text-xs text-red-600">{err.pago_importe}</p>}
+                        <p className="mt-1 text-xs text-gray-500">Si queda saldo, sigue como deuda en la cuenta corriente.</p>
+                    </div>
+                )}
+                <Campo label="Observaciones" error={err.observaciones}>
+                    <textarea value={data.observaciones} onChange={(e) => setData('observaciones', e.target.value)} rows={2} className={areaClase} />
+                </Campo>
+                <label className="flex items-center gap-2 text-sm text-gray-700">
+                    <input type="checkbox" checked={data.conformidad} onChange={(e) => setData('conformidad', e.target.checked)} className="size-4" />
+                    El cliente revisó el equipo y está conforme
+                </label>
+                <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                    <button type="button" onClick={onClose} className={botonSecundario}>
+                        Cancelar
+                    </button>
+                    <button type="submit" disabled={processing} className={botonPrimario}>
+                        {processing ? 'Guardando…' : 'Entregar equipo'}
+                    </button>
+                </div>
+            </form>
+        </Modal>
+    );
+}

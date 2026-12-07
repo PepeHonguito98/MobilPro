@@ -1,0 +1,499 @@
+/**
+ * Tipos de Órdenes de reparación y Ventas (OrdenController, VentaController).
+ * Los importes llegan como texto decimal exacto ("15000.00"); acá solo se muestran.
+ */
+import type { OrdenParaCliente } from '@/components/ordenes/recepcion/ImagenWhatsApp';
+import type { Contacto, Cuenta, Opcion } from '@/types/clientes';
+
+export type ClienteElegido = { id: number; nombre: string; contactos: Contacto[]; cuenta?: Cuenta; categoria?: 'minorista' | 'mayorista' };
+
+export type ProductoOpcion = {
+    clave: string;
+    tipo: 'articulo' | 'equipo';
+    id: number;
+    nombre: string;
+    detalle: string;
+    precio: string | null;
+    ver_precio: boolean; // etapa 16B: false = sin permiso "inventario.precios" (el precio no se envía)
+    stock: number | null;
+    disponible: boolean;
+    aviso: string | null;
+};
+
+export type OpcionesOrden = {
+    estados: Opcion[];
+    /** Etapa 22: cada tipo trae su identificación (IMEI o serie) y su catálogo de fallas. */
+    tipos_dispositivo: (Opcion & { identificacion?: 'imei' | 'serie'; fallas?: Opcion[] })[];
+    encendido: Opcion[];
+    desbloqueo: Opcion[];
+    medios_comunicacion: Opcion[];
+    resultados_checklist: Opcion[];
+    checklist: Opcion[];
+    danos: Opcion[];
+    accesorios: string[];
+    tipos_linea: Opcion[];
+    medios_autorizacion: Opcion[];
+    resultados_prueba: Opcion[];
+    medios_pago: Opcion[];
+    /** Correcciones funcionales: recargo % por medio de pago (clave → «10.00»). */
+    recargos_medios?: Record<string, string>;
+    tecnicos: Opcion[];
+    /** Etapa 13: tipos de trabajo activos (configurables en Ajustes). Etapa 15: con grupo y detalle. */
+    tipos_trabajo: TipoTrabajoOpcion[];
+};
+
+/** Etapa 15: opciones del alta rápida de órdenes. */
+export type OpcionesRecepcion = OpcionesOrden & {
+    encendido_recepcion: Opcion[];
+    elementos: Opcion[];
+    precio_modalidades: Opcion[];
+    medios_pago?: Opcion[];
+    grupos_trabajo: Opcion[];
+    detalles_trabajo: Record<string, DetalleTrabajo>;
+    colores: { nombre: string; hex: string }[];
+    /** Etapa 21.6: «semana» trae la franja de cada día (1 = lunes … 7 = domingo; null = cerrado). */
+    horarios: {
+        configurado: boolean;
+        semana?: Record<string, { apertura: string; cierre: string } | null>;
+        dias: number[];
+        apertura: string;
+        cierre: string;
+        no_laborables: string[];
+    };
+};
+
+export type TipoTrabajoOpcion = Opcion & { grupo?: string; detalle?: string | null };
+
+/** Aclaración que pide un tipo de trabajo: opciones fijas o texto libre (opciones null). */
+export type DetalleTrabajo = { texto: string; opciones: Record<string, string> | null };
+
+export type { Opcion };
+
+export type OrdenFila = {
+    id: number;
+    numero: string;
+    /** Etapa 16B: número que tenía antes de la renumeración (OR-2026-000001), si lo hubo. */
+    numero_anterior: string | null;
+    /** Etapa 16B: «Minorista» o «Mayorista», guardada al recibir (null = pendiente de clasificar). */
+    categoria: string | null;
+    fecha_ingreso: string;
+    cliente: string;
+    equipo: string;
+    no_catalogado: boolean;
+    falla: string;
+    estado: string;
+    estado_texto: string;
+    tecnico: string | null;
+    cotizacion: { estado: string; total: string | null } | null;
+    pendiente: string | null; // null = sin permiso "ordenes.importes" (etapa 16B)
+    pagado: string | null;
+    fecha_estimada: string | null;
+    atrasada: boolean;
+    tipos_trabajo: string[];
+    /** "Hoy", "Ayer", "Hace 2 días"… */
+    antiguedad: string;
+};
+
+/** Indicador del panel de órdenes (etapa 13: exactamente cuatro grupos). */
+export type IndicadorOrdenes = { grupo: 'pendientes' | 'en_espera' | 'en_reparacion' | 'listos'; texto: string; cantidad: number; estados: string[] };
+
+/** Credencial de desbloqueo de una orden: nunca trae el dato, solo su estado. */
+export type CredencialOrden = {
+    metodo: 'pin' | 'patron' | 'contrasena';
+    metodo_texto: string;
+    disponible: boolean;
+    registrada_por: string | null;
+    registrada_el: string | null;
+    eliminada_el: string | null;
+    motivo_eliminacion: string | null;
+    puede_ver: boolean;
+    accesos: { accion: string; usuario: string; fecha: string | null }[];
+};
+
+export type Totales = { cargado: string; pagado: string; pendiente: string; a_favor: string };
+
+export type LineaCotizacion = { tipo: string; descripcion: string; cantidad: string; precio_unitario: string; subtotal?: string };
+
+export type Cotizacion = {
+    id: number;
+    version: number;
+    estado: string;
+    estado_texto: string;
+    reemplaza_id: number | null;
+    fecha: string;
+    vencimiento: string | null;
+    cotizo: string | null;
+    observaciones: string | null;
+    // Etapa 16B: sin "ordenes.importes" los importes llegan en null.
+    subtotal: string | null;
+    descuento: string | null;
+    total: string | null;
+    sena: string | null;
+    lineas: (Omit<LineaCotizacion, 'precio_unitario' | 'subtotal'> & { precio_unitario: string | null; subtotal: string | null })[];
+    autorizacion: {
+        decision: 'aprobada' | 'rechazada';
+        fecha: string;
+        medio: string;
+        usuario: string | null;
+        observaciones: string | null;
+        importe: string | null;
+    } | null;
+};
+
+/** Datos del cliente tal como estaban al recibir el equipo. */
+export type FotoCliente = { nombre: string; contactos: { tipo: string; valor: string; principal: boolean }[]; identificacion: string | null };
+
+export type TiemposOrden = {
+    estado: 'sin_iniciar' | 'en_curso' | 'pausado' | 'finalizado';
+    desde: string | null;
+    mis_segundos_cerrados: number;
+    total_segundos: number;
+    por_persona: { nombre: string; segundos: number; corriendo: boolean }[];
+    etapas: { estado: string; texto: string; calendario: number; efectivo: number }[];
+};
+
+/** Correcciones funcionales: resumen de señas y pagos de la orden. */
+export type ResumenPagos = {
+    total: string | null;
+    total_origen: string | null;
+    cargado_base: string;
+    senado: string;
+    pagado: string;
+    saldo: string | null;
+    a_favor: string;
+    recargos: string;
+    total_cobrado: string;
+    anteriores_sin_detalle: string;
+    por_medio: { medio: string; texto: string; cantidad: number; importe: string; recargo: string; total: string }[];
+    historial: {
+        id: number;
+        tipo: 'sena' | 'pago';
+        tipo_texto: string;
+        medio: string;
+        importe: string;
+        recargo_porcentaje: string;
+        recargo: string;
+        total: string;
+        recibio: string | null;
+        fecha: string;
+        observaciones: string | null;
+    }[];
+    tipo_sugerido: 'sena' | 'pago';
+};
+
+export type VerificacionEquipo = {
+    disponible: boolean;
+    estado: 'pendiente' | 'verificado' | 'modificado';
+    estado_texto: string;
+    por: string | null;
+    fecha: string | null;
+    revalidar: boolean;
+    datos: Record<string, string | null>;
+    valores: {
+        dispositivo_id: number | null;
+        equipo_no_catalogado: string | null;
+        variante: string | null;
+        codigo_tecnico: string | null;
+        imei1: string | null;
+        imei2: string | null;
+        serie: string | null;
+        identificacion_adicional: string | null;
+    };
+    cambios: { accion: string; campo: string | null; anterior: string | null; nuevo: string | null; usuario: string | null; fecha: string | null }[];
+};
+
+export type ItemControlCalidad = { item: string; texto: string; obligatorio: boolean; no_corresponde: boolean };
+
+export type ControlCalidadOrden = {
+    disponible: boolean;
+    ronda: number | null;
+    items: ItemControlCalidad[];
+    controles: {
+        id: number;
+        numero: number;
+        vigente: boolean;
+        usuario: string | null;
+        rol: string | null;
+        resultado: 'aprobado' | 'rechazado';
+        resultado_texto: string;
+        observaciones: string | null;
+        fecha: string | null;
+        items: { item: string; texto: string; resultado: string; resultado_texto: string; observacion: string | null }[];
+    }[];
+};
+
+export type OrdenDetalle = OrdenFila & {
+    /** Correcciones funcionales. */
+    pagos_resumen?: ResumenPagos | null;
+    reloj?: import('./tablero').RelojOrden;
+    verificacion_equipo?: VerificacionEquipo;
+    control_calidad?: ControlCalidadOrden;
+    requisitos?: { lista: string[]; cotizar: string[]; sin_reparacion_posible: boolean };
+    puede_tomar?: boolean;
+    /** Etapa 22 (null si la base no está migrada). */
+    etapa22?: import('./etapa22').Etapa22Orden | null;
+    responsable?: string | null;
+    cliente_id: number;
+    cliente_dado_de_baja: boolean;
+    contactos: Contacto[];
+    cliente_snapshot: FotoCliente | null;
+    dispositivo: { id: number; marca: string; modelo: string; codigos: string[]; variante?: string | null; codigo?: string | null } | null;
+    equipo_no_catalogado: string | null;
+    solicitud_catalogo: 'pendiente' | 'resuelta' | null;
+    unidad: {
+        tipo: string;
+        color: string | null;
+        imei1: string | null;
+        imei2: string | null;
+        serie: string | null;
+        identificacion_adicional: string | null;
+        encendido: string;
+        /** Etapa 15: porta SIM, chip y memoria, funda (recibido null = orden anterior, sin el dato). */
+        elementos: { clave: string; texto: string; recibido: boolean | null }[];
+        observaciones: string | null;
+        desbloqueo: string;
+    };
+    recepcion: {
+        fecha: string;
+        recibido_por: string | null;
+        falla_declarada: string;
+        /** Correcciones funcionales: cómo se dañó (distinto de la falla y del diagnóstico). */
+        como_se_dano?: string | null;
+        falla_desde: string | null;
+        antecedentes: string | null;
+        estado_general: string | null;
+        observaciones: string | null;
+        medio_comunicacion: string | null;
+        danos: string[];
+        danos_observaciones: string | null;
+        checklist: { item: string; texto: string; resultado: string; observacion: string | null }[];
+        checklist_observaciones: string | null;
+        accesorios: { nombre: string; cantidad: number; observacion: string | null }[];
+        autorizacion_previa: { importe: string; detalle: string | null } | null;
+        /** Etapa 15: «$ 15.000,00», «Entre … y …», «Hasta …» o null. */
+        precio: string | null;
+    };
+    fecha_estimada_valor: string | null;
+    para_cliente: OrdenParaCliente;
+    tecnico_id: number | null;
+    /** Etapa 17A: false = el técnico asignado hoy no es un técnico activo (asignación anterior). */
+    tecnico_valido: boolean | null;
+    asignaciones: {
+        id: number;
+        accion: string;
+        tecnico: string | null;
+        anterior: string | null;
+        usuario: string | null;
+        motivo: string | null;
+        fecha: string;
+    }[];
+    /** Etapa 17D: cronómetro de quien mira y tiempos por etapa (segundos). */
+    tiempos: TiemposOrden;
+    /** Etapa 18: pacto con el cliente. */
+    pacto: import('./pactos').Pacto;
+    /** Etapa 19C: costos y margen (solo con permiso de costos). */
+    costos: import('./finanzas').CostosOrden | null;
+    diagnosticos: {
+        id: number;
+        diagnostico: string;
+        falla_encontrada: string | null;
+        causa_probable: string | null;
+        mediciones: string | null;
+        procedimiento: string | null;
+        repuestos_necesarios: string | null;
+        observaciones: string | null;
+        tecnico: string | null;
+        fecha: string;
+    }[];
+    cotizaciones: Cotizacion[];
+    reparacion: {
+        trabajo: string | null;
+        inicio: string | null;
+        fin: string | null;
+        minutos: number | null;
+        observaciones: string | null;
+        tecnico_id: number | null;
+    };
+    repuestos: {
+        id: number;
+        descripcion: string;
+        cantidad: number;
+        estado: 'usado' | 'devuelto';
+        inventario: boolean;
+        usuario: string | null;
+        fecha: string;
+        motivo_devolucion: string | null;
+    }[];
+    pruebas: {
+        id: number;
+        prueba: string;
+        resultado: string;
+        resultado_texto: string;
+        observacion: string | null;
+        usuario: string | null;
+        fecha: string;
+    }[];
+    adjuntos: { id: number; nombre: string; etapa: string; url: string; imagen: boolean }[];
+    movimientos: {
+        id: number;
+        fecha: string;
+        tipo: string;
+        concepto: string;
+        observaciones: string | null;
+        signo: 1 | -1;
+        importe: string;
+        revertido: boolean;
+        puede_revertir: boolean;
+    }[];
+    totales: (Totales & { aprobado: string | null }) | null; // null = sin permiso "ordenes.importes" (etapa 16B)
+    historial: {
+        id: number;
+        anterior: string | null;
+        nuevo: string;
+        usuario: string | null;
+        observacion: string | null;
+        excepcion: boolean;
+        fecha: string;
+    }[];
+    entrega: Entrega | null;
+    transiciones: { estado: string; texto: string; bloqueo: string | null }[];
+    entregable: boolean;
+    stock_movimientos: number;
+    tipos_trabajo_ids: string[];
+    tipos_trabajo_asignados: (Opcion & { detalle?: string | null })[];
+    credencial: CredencialOrden | null;
+    desbloqueo_metodo: string;
+};
+
+export type Entrega = {
+    fecha: string;
+    entregado_por: string | null;
+    retirado_por: string;
+    retirado_documento: string | null;
+    estado_final: string;
+    trabajos_realizados: string | null;
+    // Etapa 16B: null sin permiso "ordenes.importes".
+    importe_final: string | null;
+    importe_pagado: string | null;
+    saldo_pendiente: string | null;
+    garantia_dias: number | null;
+    garantia_alcance: string | null;
+    observaciones: string | null;
+    conformidad: boolean;
+};
+
+/** Estilo de cada estado de orden: color + texto (nunca solo color). */
+export const CLASE_ESTADO: Record<string, string> = {
+    recibido: 'bg-gray-100 text-gray-700',
+    pendiente_diagnostico: 'bg-gray-100 text-gray-700',
+    en_diagnostico: 'bg-blue-50 text-blue-700',
+    esperando_aprobacion: 'bg-amber-50 text-amber-800',
+    esperando_repuesto: 'bg-amber-50 text-amber-800',
+    pendiente_reparacion: 'bg-blue-50 text-blue-700',
+    en_reparacion: 'bg-brand-50 text-brand-700',
+    en_control_calidad: 'bg-purple-50 text-purple-700',
+    listo_para_retirar: 'bg-green-50 text-green-700',
+    entregado: 'bg-gray-50 text-gray-500',
+    sin_reparacion: 'bg-red-50 text-red-700',
+    cancelado: 'bg-red-50 text-red-700',
+};
+
+export type VentaFila = {
+    id: number;
+    numero: string;
+    numero_anterior: string | null; // etapa 16B
+    fecha: string;
+    cliente: { id: number; nombre: string; baja: boolean } | null;
+    vendedor: string | null;
+    total: string;
+    estado: 'pagada' | 'pendiente' | 'anulada';
+    estado_texto: string;
+    productos: number;
+    resumen: string;
+    medios: string[];
+};
+
+export type VentaDetalle = VentaFila & {
+    subtotal: string;
+    descuento: string;
+    descuento_motivo: string | null;
+    descuento_autorizado_por: string | null;
+    observaciones: string | null;
+    anulada: { fecha: string | null; por: string | null; motivo: string | null } | null;
+    detalles: {
+        id: number;
+        tipo: 'articulo' | 'equipo';
+        producto_id: number;
+        descripcion: string;
+        condicion: string | null;
+        cantidad: number;
+        cantidad_devuelta: number;
+        precio_unitario: string;
+        subtotal: string;
+    }[];
+    pagos: { id: number; medio: string; importe: string; fecha: string | null; usuario: string | null }[];
+    devoluciones: {
+        id: number;
+        fecha: string | null;
+        motivo: string;
+        importe: string;
+        usuario: string | null;
+        /** Etapa 22 (null en bases sin migrar). */
+        modalidad?: string | null;
+        estado?: string | null;
+        estado_texto?: string | null;
+        venta_cambio?: { id: number; numero: string | null } | null;
+        items: {
+            id?: number;
+            descripcion: string | null;
+            cantidad: number;
+            destino: string;
+            importe?: string;
+            estado?: string | null;
+            pendiente?: boolean;
+            resolucion?: string | null;
+        }[];
+    }[];
+    totales: Totales | null;
+    movimientos_stock: { id: number; tipo: string; cantidad: number; stock_anterior: number | null; stock_posterior: number; fecha: string | null }[];
+    movimientos_cuenta: { id: number; tipo: string; concepto: string; importe: string; signo: 1 | -1 }[];
+};
+
+export const CLASE_VENTA: Record<string, string> = {
+    pagada: 'bg-green-50 text-green-700',
+    pendiente: 'bg-amber-50 text-amber-800',
+    anulada: 'bg-red-50 text-red-700',
+};
+
+/** Suma de importes decimales en centavos (sin errores de coma flotante). */
+export const centavos = (importe: string | null | undefined): number => {
+    const limpio = (importe ?? '').trim();
+    if (limpio === '') {
+        return 0;
+    }
+    const [entero, dec = ''] = limpio.split('.');
+    const signo = entero.startsWith('-') ? -1 : 1;
+    return signo * (Math.abs(parseInt(entero, 10) || 0) * 100 + (parseInt((dec + '00').slice(0, 2), 10) || 0));
+};
+
+export const desdeCentavos = (c: number): string => {
+    const signo = c < 0 ? '-' : '';
+    const abs = Math.abs(c);
+    return `${signo}${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, '0')}`;
+};
+
+/**
+ * Texto que escribe el usuario → "15000.50"; null si no es válido. Mismas reglas que
+ * Laravel (Dinero::desdeEntrada): "15000", "15000,5" o "15000.50", sin puntos de miles.
+ */
+export const importeDesdeEntrada = (texto: string): string | null => {
+    let t = texto.replace(/\s/g, '');
+    if (/^\d+,\d{1,2}$/.test(t)) {
+        t = t.replace(',', '.');
+    }
+    if (!/^\d{1,12}(\.\d{1,2})?$/.test(t)) {
+        return null;
+    }
+    const [e, d = ''] = t.split('.');
+    return `${parseInt(e, 10)}.${(d + '00').slice(0, 2)}`;
+};

@@ -1,83 +1,74 @@
-import React from "react";
+/**
+ * Mi perfil (/settings/profile). Etapa 13: se muestra dentro del panel (AdminLayout),
+ * en el grupo "Ajustes" del menú lateral. El guardado es el de siempre
+ * (UpdateProfileController + UpdateProfileRequest).
+ */
+import type { FormEvent } from "react";
 import { route } from "ziggy-js";
-import AppLayout from "@/layouts/AppLayout";
 import { useForm, usePage } from "@inertiajs/react";
-import InputError from "@/components/InputError";
+import {
+    AvisoExito,
+    Campo,
+    botonPrimario,
+    inputClase,
+} from "@/components/clientes/ui";
+import Seccion from "@/components/ui/Seccion";
+import AdminLayout from "@/layouts/AdminLayout";
 
 export default function UpdateProfile() {
     const { user } = usePage().props;
 
-    const { data, setData, put, processing, errors } = useForm({
-        name: user?.user.name,
-        email: user?.user.email,
+    const { data, setData, put, processing, errors, isDirty } = useForm({
+        name: user?.user.name ?? "",
+        email: user?.user.email ?? "",
     });
 
-    const submit = (e: React.FormEvent) => {
+    const submit = (e: FormEvent) => {
         e.preventDefault();
-        put(route("settings.profile.update"));
+        put(route("settings.profile.update"), { preserveScroll: true });
     };
 
     return (
-        <AppLayout title="Ajustes">
-            <div className="sm:flex sm:items-center mt-10">
-                <div className="sm:flex-auto">
-                    <h1 className="font-bold text-4xl">Ajustes</h1>
-                    <p className="mt-2 text-xl text-gray-500">
-                        Modifica tu información en esta página
-                    </p>
-                </div>
-                <div className="mt-4 sm:mt-0 sm:ml-16 sm:flex-none">
-                    <a
-                        href={route("dashboard")}
-                        className="block bg-amber-500 text-white w-full px-5 py-3 rounded-lg  font-bold  text-xl cursor-pointer text-center"
-                    >
-                        Volver a Presupuestos
-                    </a>
-                </div>
-            </div>
-
-            <form
-                className="mt-14 space-y-3 max-w-2xl mx-auto"
-                onSubmit={submit}
-            >
-                <div className="flex flex-col gap-2">
-                    <label className="font-bold text-2xl" htmlFor="name">
-                        Nombre
-                    </label>
-
-                    <input
-                        id="name"
-                        type="text"
-                        placeholder="Tu Nombre"
-                        className="w-full border border-gray-300 p-3 rounded-lg"
-                        value={data.name}
-                        onChange={(e) => setData("name", e.target.value)}
-                    />
-                    {errors.name && <InputError>{errors.name}</InputError>}
-                </div>
-
-                <div className="flex flex-col gap-2">
-                    <label className="font-bold text-2xl" htmlFor="email">
-                        Email
-                    </label>
-
-                    <input
-                        id="email"
-                        type="email"
-                        placeholder="Tu Email"
-                        className="w-full border border-gray-300 p-3 rounded-lg"
-                        value={data.email}
-                        onChange={(e) => setData("email", e.target.value)}
-                    />
-                    {errors.email && <InputError>{errors.email}</InputError>}
-                </div>
-
-                <input
-                    type="submit"
-                    value="Guardar Cambios"
-                    className="bg-purple-950 hover:bg-purple-800 w-full p-3 rounded-lg text-white font-bold  text-xl cursor-pointer"
-                />
+        <AdminLayout title="Mi perfil">
+            <AvisoExito />
+            <form onSubmit={submit} className="mx-auto max-w-2xl">
+                <Seccion
+                    titulo="Mis datos"
+                    ayuda="Tu nombre se ve en las órdenes, ventas y registros que cargás."
+                    obligatoria
+                    conError={Boolean(errors.name || errors.email)}
+                >
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                        <Campo label="Nombre" error={errors.name}>
+                            <input
+                                type="text"
+                                autoComplete="name"
+                                value={data.name}
+                                onChange={(e) => setData("name", e.target.value)}
+                                className={inputClase}
+                            />
+                        </Campo>
+                        <Campo label="Email" error={errors.email}>
+                            <input
+                                type="email"
+                                autoComplete="email"
+                                value={data.email}
+                                onChange={(e) => setData("email", e.target.value)}
+                                className={inputClase}
+                            />
+                        </Campo>
+                    </div>
+                    <div className="mt-4 flex justify-end">
+                        <button
+                            type="submit"
+                            disabled={processing || !isDirty}
+                            className={botonPrimario}
+                        >
+                            {processing ? "Guardando…" : "Guardar cambios"}
+                        </button>
+                    </div>
+                </Seccion>
             </form>
-        </AppLayout>
+        </AdminLayout>
     );
 }

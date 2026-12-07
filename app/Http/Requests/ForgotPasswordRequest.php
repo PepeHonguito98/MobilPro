@@ -4,21 +4,23 @@ namespace App\Http\Requests;
 
 use Illuminate\Foundation\Http\FormRequest;
 
+/**
+ * Etapa 16A: sin la regla "exists:users,email", que revelaba si un correo tenía cuenta.
+ */
 class ForgotPasswordRequest extends FormRequest
 {
     public function messages(): array
     {
         return [
-            'email.required' => 'El correo electrónico es obligatorio.',
-            'email.email' => 'Ingresa un correo electrónico válido.',
-            'email.exists' => 'No encontramos una cuenta con ese correo electrónico.',
+            'email.required' => 'Ingresá tu email.',
+            'email.email' => 'Ingresá un email válido (por ejemplo, nombre@dominio.com).',
         ];
     }
 
     public function rules(): array
     {
         return [
-            'email' => ['required', 'email', 'exists:users,email'],
+            'email' => ['required', 'email', 'max:255'],
         ];
     }
 }

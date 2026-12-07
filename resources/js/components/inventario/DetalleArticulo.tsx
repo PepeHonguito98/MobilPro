@@ -1,0 +1,189 @@
+/**
+ * Ficha de consulta rápida de un artículo (se abre al tocar el nombre en el listado).
+ *
+ * - Solo muestra: no edita ni guarda nada. Cerrarla no cambia datos.
+ * - Muestra únicamente los datos que existen (sin inventar valores).
+ * - "Editar" lleva al formulario de edición existente, con "volver" para regresar
+ *   al listado con los mismos filtros.
+ * - En celulares ocupa casi todo el ancho y se desplaza por dentro.
+ */
+import { Dialog, DialogBackdrop, DialogPanel, DialogTitle } from '@headlessui/react';
+import { Link } from '@inertiajs/react';
+import type { ReactNode } from 'react';
+import { route } from 'ziggy-js';
+import { usePuede } from '@/lib/permisos';
+import type { ArticuloListado } from '@/types/inventario';
+import { FotoFicha } from '@/components/inventario/Unificado';
+import { marcaEnModelo } from '@/lib/nombreEquipo';
+
+type Props = {
+    articulo: ArticuloListado | null;
+    volver: string;
+    onClose: () => void;
+    precio: (valor: number) => string;
+    estados: Record<ArticuloListado['estado'], { texto: string; clase: string }>;
+};
+
+function Seccion({ titulo, children }: { titulo: string; children: ReactNode }) {
+    return (
+        <section className="border-t border-gray-100 pt-4">
+            <h3 className="mb-2 text-xs font-semibold tracking-wide text-gray-500 uppercase">{titulo}</h3>
+            {children}
+        </section>
+    );
+}
+
+function Dato({ etiqueta, children }: { etiqueta: string; children: ReactNode }) {
+    return (
+        <div className="min-w-0">
+            <dt className="text-xs text-gray-500">{etiqueta}</dt>
+            <dd className="text-sm font-medium break-words text-gray-800">{children}</dd>
+        </div>
+    );
+}
+
+export default function DetalleArticulo({ articulo, volver, onClose, precio, estados }: Props) {
+    const puedeEditar = usePuede()('inventario.editar'); // etapa 16A
+    const a = articulo;
+    const principal = a?.detalle.compatibles.find((c) => c.principal) ?? null;
+
+    return (
+        <Dialog open={a !== null} onClose={onClose} className="relative z-[60]">
+            <DialogBackdrop className="fixed inset-0 bg-gray-900/50" />
+            <div className="fixed inset-0 w-screen overflow-y-auto">
+                <div className="flex min-h-full items-start justify-center p-2 sm:items-center sm:p-6">
+                    {a && (
+                        <DialogPanel className="flex max-h-[calc(100dvh-1rem)] w-full max-w-2xl flex-col overflow-hidden rounded-2xl bg-white shadow-theme-lg sm:max-h-[calc(100dvh-3rem)]">
+                            {/* Encabezado: nombre completo y cierre */}
+                            <div className="flex items-start justify-between gap-3 border-b border-gray-200 px-4 py-4 sm:px-6">
+                                <div className="min-w-0">
+                                    <DialogTitle className="text-base font-semibold break-words text-gray-800 sm:text-lg">
+                                        {a.nombre.texto}
+                                    </DialogTitle>
+                                    <span className={`mt-1 inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${estados[a.estado].clase}`}>
+                                        {estados[a.estado].texto}
+                                    </span>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={onClose}
+                                    aria-label="Cerrar"
+                                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gray-100 text-gray-500 hover:bg-gray-200 hover:text-gray-700"
+                                >
+                                    ✕
+                                </button>
+                            </div>
+
+                            {/* Contenido desplazable */}
+                            <div className="space-y-4 overflow-y-auto px-4 py-4 sm:px-6">
+                                <FotoFicha foto={a.foto} alt={a.nombre.texto} />
+                                <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                                    <Dato etiqueta="Marca">{a.marca || '—'}</Dato>
+                                    <Dato etiqueta="Modelo principal">
+                                        {principal ? principal.modelo : <span className="font-normal text-gray-500">Sin asignar</span>}
+                                    </Dato>
+                                    {a.detalle.codigo && <Dato etiqueta="Código interno">{a.detalle.codigo}</Dato>}
+                                </dl>
+
+                                <Seccion titulo={a.precio !== null ? 'Precio y stock' : 'Stock'}>
+                                    <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                                        {/* Etapa 16B: sin "inventario.precios" el precio no llega del servidor. */}
+                                        {a.precio !== null && <Dato etiqueta="Precio de venta">{precio(a.precio)}</Dato>}
+                                        <Dato etiqueta="Stock actual">{a.stock}</Dato>
+                                        <Dato etiqueta="Stock mínimo">{a.stock_minimo}</Dato>
+                                        <Dato etiqueta="En camino">{a.en_camino}</Dato>
+                                    </dl>
+                                </Seccion>
+
+                                {/* Marco siempre está definido; calidad y color solo si hay dato. */}
+                                <Seccion titulo="Características">
+                                    <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                                        {a.calidad && <Dato etiqueta="Calidad">{a.calidad}</Dato>}
+                                        <Dato etiqueta="Marco">{a.con_marco ? 'Con marco' : 'Sin marco'}</Dato>
+                                        {a.color && <Dato etiqueta="Color">{a.color}</Dato>}
+                                    </dl>
+                                </Seccion>
+
+                                <Seccion titulo={`Dispositivos compatibles (${a.detalle.compatibles.length})`}>
+                                    {a.detalle.compatibles.length === 0 ? (
+                                        <p className="text-sm text-gray-500">Todavía no tiene compatibilidades cargadas.</p>
+                                    ) : (
+                                        <ul className="divide-y divide-gray-100 rounded-lg border border-gray-200">
+                                            {a.detalle.compatibles.map((c) => (
+                                                <li key={c.id} className="px-3 py-2">
+                                                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                                                        {!marcaEnModelo(c.marca, c.modelo) && <span className="text-xs text-gray-500">{c.marca}</span>}
+                                                        <span className="text-sm font-medium text-gray-800">{c.modelo}</span>
+                                                        {c.principal && (
+                                                            <span className="rounded-full bg-brand-50 px-2 py-0.5 text-[11px] font-medium text-brand-600">
+                                                                Principal
+                                                            </span>
+                                                        )}
+                                                    </div>
+                                                    {c.codigos.length > 0 && (
+                                                        <p className="mt-1 text-xs break-words text-gray-500">
+                                                            <span className="text-gray-400">Códigos: </span>
+                                                            {c.codigos.join(' / ')}
+                                                        </p>
+                                                    )}
+                                                </li>
+                                            ))}
+                                        </ul>
+                                    )}
+                                </Seccion>
+
+                                {a.detalle.proveedores.length > 0 && (
+                                    <Seccion titulo="Proveedor">
+                                        <ul className="space-y-2">
+                                            {a.detalle.proveedores.map((p) => (
+                                                <li key={p.nombre} className="text-sm text-gray-800">
+                                                    <span className="font-medium">{p.nombre}</span>
+                                                    {p.preferido && <span className="ml-2 text-xs text-gray-500">(preferido)</span>}
+                                                    {p.referencia && <span className="block text-xs text-gray-500">Referencia: {p.referencia}</span>}
+                                                    {p.observaciones && (
+                                                        <span className="block text-xs break-words whitespace-pre-line text-gray-500">
+                                                            {p.observaciones}
+                                                        </span>
+                                                    )}
+                                                </li>
+                                            ))}
+                                        </ul>
+                                    </Seccion>
+                                )}
+
+                                {a.detalle.descripcion && (
+                                    <Seccion titulo="Descripción y observaciones">
+                                        <p className="text-sm break-words whitespace-pre-line text-gray-700">{a.detalle.descripcion}</p>
+                                    </Seccion>
+                                )}
+                            </div>
+
+                            {/* Pie: acciones */}
+                            <div className="flex flex-col-reverse gap-2 border-t border-gray-200 px-4 py-3 sm:flex-row sm:justify-end sm:px-6">
+                                <button
+                                    type="button"
+                                    onClick={onClose}
+                                    className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
+                                >
+                                    Cerrar
+                                </button>
+                                {puedeEditar && (
+                                    <Link
+                                        href={route('panel.inventario.edit', {
+                                            articulo: a.id,
+                                            volver,
+                                        })}
+                                        onClick={onClose}
+                                        className="rounded-lg bg-brand-500 px-4 py-2 text-center text-sm font-medium text-white shadow-theme-xs hover:bg-brand-600"
+                                    >
+                                        Editar
+                                    </Link>
+                                )}
+                            </div>
+                        </DialogPanel>
+                    )}
+                </div>
+            </div>
+        </Dialog>
+    );
+}

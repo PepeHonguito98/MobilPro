@@ -1,16 +1,15 @@
 <?php
 
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Inertia\Testing\AssertableInertia as Assert;
 
 uses(RefreshDatabase::class);
 
 test('Muestra la pantalla de login', function () {
-    $response = $this->get(route('login'));
-
-    $response->assertStatus(200);
-    $response->assertSee('Email');
-    $response->assertSee('Password');
+    $this->get(route('login'))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page->component('Login/Login'));
 });
 
 test('Permite a un usuario iniciar sesión con credenciales válidas', function () {
@@ -24,7 +23,7 @@ test('Permite a un usuario iniciar sesión con credenciales válidas', function 
         'password' => 'Elu@2024',
     ]);
 
-    $response->assertRedirect(route('dashboard'));
+    $response->assertRedirect(route('panel'));
     $this->assertAuthenticatedAs($user);
 });
 
@@ -50,17 +49,17 @@ test('No permite a un usuario iniciar sesión con credenciales inválidas', func
     ]);
 
     $response->assertRedirect(route('login'));
-    
-    $response->assertSessionHas('error', 'Contraseña incorrecta.');
+
+    $response->assertSessionHas('error', 'El email o la contraseña no son correctos.');
 
     $this->assertGuest();
 });
 
 test('No permite que un usuario no autenticado acceda al dashboard', function () {
-    
+
     // Creamos un usuario sin verificar
     $user = User::factory()->unverified()->create([
-        'password' => bcrypt('Elu@2024')
+        'password' => bcrypt('Elu@2024'),
     ]);
 
     $response = $this->post(route('login.store'), [
@@ -68,7 +67,7 @@ test('No permite que un usuario no autenticado acceda al dashboard', function ()
         'password' => 'Elu@2024',
     ]);
 
-    $response->assertRedirect(route('dashboard'));
+    $response->assertRedirect(route('panel'));
     $this->assertAuthenticated();
 
     $dashboardResponse = $this->get(route('dashboard'));
@@ -92,7 +91,8 @@ test('No permite a un usuario inexistente iniciar sesión', function () {
         'password' => 'wrongpassword',
     ]);
 
+    // Etapa 16A: no se revela si el email existe (mismo mensaje que una contraseña incorrecta).
     $response->assertRedirect(route('login'));
-    $response->assertSessionHasErrors('email');
+    $response->assertSessionHas('error', 'El email o la contraseña no son correctos.');
     $this->assertGuest();
 });

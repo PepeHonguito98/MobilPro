@@ -19,6 +19,13 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@100..900&display=swap" rel="stylesheet">
 
+    {{-- Modo oscuro: se aplica antes de pintar (sin parpadeo claro → oscuro). Preferencia del navegador en localStorage. --}}
+    <script>
+        try {
+            if (localStorage.getItem('mobilpro.tema') === 'oscuro') document.documentElement.classList.add('dark');
+        } catch (e) {}
+    </script>
+
     <link rel="icon" href="/favicon.ico" sizes="any">
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 
@@ -33,6 +40,9 @@
     @if (file_exists(public_path('build/manifest.json')) || file_exists(public_path('hot')))
         @vite(['resources/css/admin.css', 'resources/js/inertia.tsx'])
     @endif
+
+    {{-- Colores elegidos en Ajustes > Apariencia (vacío con los originales). Valores validados como #rrggbb. --}}
+    {!! \App\Support\Ajustes\Apariencia::estilo() !!}
 </head>
 
 <body class="antialiased">

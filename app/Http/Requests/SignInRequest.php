@@ -7,7 +7,6 @@ use Illuminate\Foundation\Http\FormRequest;
 
 class SignInRequest extends FormRequest
 {
-    
     protected function prepareForValidation(): void
     {
         app()->setLocale('es');
@@ -29,7 +28,8 @@ class SignInRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'email' => ['required', 'email', 'exists:users,email'],
+            // Etapa 16A: sin "exists:users,email": revelaba qué correos tienen cuenta.
+            'email' => ['required', 'email', 'max:255'],
             'password' => ['required', 'string'],
         ];
     }

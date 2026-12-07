@@ -1,0 +1,265 @@
+/**
+ * Clientes (/panel/clientes): listado compacto.
+ *
+ * Lo renderiza ClienteController::index(). Búsqueda (nombre, apellido, teléfono, DNI o CUIT),
+ * filtros, orden y paginación los resuelve Laravel; acá solo se muestran.
+ * Cada fila: nombre (abre la ficha), contacto principal con sus acciones directas
+ * (llamar, WhatsApp…) y el estado de la cuenta corriente con su saldo.
+ */
+import { Link, router } from '@inertiajs/react';
+import { ChevronRight, Plus } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { route } from 'ziggy-js';
+import AccionesContacto from '@/components/clientes/AccionesContacto';
+import { AvisoExito, botonPrimario } from '@/components/clientes/ui';
+import FiltrosPanel from '@/components/ui/Filtros';
+import AdminLayout from '@/layouts/AdminLayout';
+import { usePuede } from '@/lib/permisos';
+import { ESTADOS_CUENTA, claseSaldo, textoSaldo } from '@/types/clientes';
+import type { ClienteListado, EstadoCuenta } from '@/types/clientes';
+import type { Paginado } from '@/types/inventario';
+
+type Filtros = {
+    buscar: string;
+    cuenta: '' | EstadoCuenta;
+    baja: '' | 'baja' | 'todos';
+    orden: 'apellido' | 'nombre' | 'deuda' | 'a_favor' | 'recientes';
+    dir: 'asc' | 'desc';
+    por_pagina: number;
+};
+
+type Props = {
+    clientes: Paginado<ClienteListado>;
+    filtros: Filtros;
+    estados: Record<EstadoCuenta, string>;
+    /** null sin la capacidad "cuentas.ver" (etapa 16A): no se muestran saldos. */
+    totales: { con_deuda: number; a_favor: number } | null;
+};
+
+const ORDENES: { valor: string; texto: string }[] = [
+    { valor: 'apellido:asc', texto: 'Apellido (A→Z)' },
+    { valor: 'apellido:desc', texto: 'Apellido (Z→A)' },
+    { valor: 'nombre:asc', texto: 'Nombre (A→Z)' },
+    { valor: 'deuda:asc', texto: 'Mayor deuda primero' },
+    { valor: 'a_favor:asc', texto: 'Más dinero a favor primero' },
+    { valor: 'recientes:asc', texto: 'Últimos agregados' },
+];
+
+const selectClase =
+    'h-10 rounded-lg border border-gray-300 bg-white px-3 text-sm text-gray-700 shadow-theme-xs focus:border-brand-300 focus:ring-3 focus:ring-brand-500/10 focus:outline-none';
+
+export default function Index({ clientes, filtros, estados, totales }: Props) {
+    const [buscar, setBuscar] = useState(filtros.buscar);
+    const puede = usePuede();
+    const verCuentas = totales !== null;
+    const ordenes = verCuentas ? ORDENES : ORDENES.filter((o) => !o.valor.startsWith('deuda') && !o.valor.startsWith('a_favor'));
+    const filtrosActivos = [filtros.cuenta, filtros.baja].filter((v) => v !== '').length;
+
+    const aplicar = (cambios: Partial<Filtros> & { page?: number }) => {
+        const params = { ...filtros, page: 1, ...cambios };
+        const limpios = Object.fromEntries(Object.entries(params).filter(([, v]) => v !== '' && v !== null));
+        router.get(route('panel.clientes.index'), limpios, { preserveState: true, preserveScroll: true, replace: true });
+    };
+
+    // Buscador: espera 400 ms después de la última tecla.
+    const primeraVez = useRef(true);
+    useEffect(() => {
+        if (primeraVez.current) {
+            primeraVez.current = false;
+            return;
+        }
+        const t = setTimeout(() => aplicar({ buscar }), 400);
+        return () => clearTimeout(t);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [buscar]);
+
+    const { current_page, last_page } = clientes;
+
+    return (
+        <AdminLayout title="Clientes">
+            <AvisoExito />
+
+            <div className="rounded-2xl border border-gray-200 bg-white">
+                <div className="flex flex-col gap-4 border-b border-gray-200 p-5 md:p-6">
+                    <div className="flex items-start justify-between gap-3">
+                        <div>
+                            <h2 className="text-lg font-semibold text-gray-800">Clientes</h2>
+                            <p className="text-sm text-gray-500">
+                                {clientes.total} {clientes.total === 1 ? 'cliente' : 'clientes'}
+                                {totales && totales.con_deuda > 0 && ` · ${totales.con_deuda} con deuda`}
+                                {totales && totales.a_favor > 0 && ` · ${totales.a_favor} con dinero a favor`}
+                            </p>
+                        </div>
+                        {puede('clientes.crear') && (
+                            <Link href={route('panel.clientes.create')} className={`${botonPrimario} shrink-0`}>
+                                <Plus className="size-4" aria-hidden="true" />
+                                <span>Nuevo cliente</span>
+                            </Link>
+                        )}
+                    </div>
+
+                    {/* Búsqueda (siempre visible) y panel de filtros (etapa 14: componente común) */}
+                    <FiltrosPanel
+                        activos={filtrosActivos}
+                        onLimpiar={() => aplicar({ cuenta: '', baja: '' })}
+                        buscador={
+                            <input
+                                type="search"
+                                value={buscar}
+                                onChange={(e) => setBuscar(e.target.value)}
+                                placeholder="Buscar nombre, teléfono, DNI o CUIT…"
+                                aria-label="Buscar cliente"
+                                className={`${selectClase} w-full`}
+                            />
+                        }
+                    >
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                            {verCuentas && (
+                                <select
+                                    value={filtros.cuenta}
+                                    aria-label="Filtrar por cuenta corriente"
+                                    onChange={(e) => aplicar({ cuenta: e.target.value as Filtros['cuenta'] })}
+                                    className={selectClase}
+                                >
+                                    <option value="">Todas las cuentas</option>
+                                    {(Object.keys(estados) as EstadoCuenta[]).map((e) => (
+                                        <option key={e} value={e}>
+                                            {estados[e]}
+                                        </option>
+                                    ))}
+                                </select>
+                            )}
+                            <select
+                                value={filtros.baja}
+                                aria-label="Clientes activos o dados de baja"
+                                onChange={(e) => aplicar({ baja: e.target.value as Filtros['baja'] })}
+                                className={selectClase}
+                            >
+                                <option value="">Clientes activos</option>
+                                <option value="baja">Dados de baja</option>
+                                <option value="todos">Todos</option>
+                            </select>
+                            <select
+                                value={`${filtros.orden}:${filtros.dir}`}
+                                aria-label="Ordenar"
+                                onChange={(e) => {
+                                    const [orden, dir] = e.target.value.split(':') as [Filtros['orden'], Filtros['dir']];
+                                    aplicar({ orden, dir });
+                                }}
+                                className={selectClase}
+                            >
+                                {ordenes.map((o) => (
+                                    <option key={o.valor} value={o.valor}>
+                                        {o.texto}
+                                    </option>
+                                ))}
+                            </select>
+                        </div>
+                    </FiltrosPanel>
+                </div>
+
+                <ul className="divide-y divide-gray-100">
+                    {clientes.data.map((c) => (
+                        <li key={c.id} className="flex items-center gap-3 px-4 py-3 sm:px-6">
+                            <Link
+                                href={route('panel.clientes.show', c.id)}
+                                className="group min-w-0 flex-1 focus-visible:rounded focus-visible:ring-2 focus-visible:ring-brand-500/30 focus-visible:outline-none"
+                            >
+                                <span className="flex items-center gap-1.5">
+                                    <span className="truncate text-sm font-medium text-gray-800 group-hover:text-brand-600">{c.nombre_completo}</span>
+                                    {c.dado_de_baja && (
+                                        <span className="shrink-0 rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-medium text-gray-500">
+                                            De baja
+                                        </span>
+                                    )}
+                                </span>
+                                <span className="block truncate text-xs text-gray-500">
+                                    {c.contacto ? (
+                                        <>
+                                            {c.contacto.tipo_texto}: {c.contacto.valor}
+                                            {c.contacto.etiqueta && <span className="text-gray-400"> · {c.contacto.etiqueta}</span>}
+                                        </>
+                                    ) : (
+                                        <span className="text-gray-400">Sin contacto</span>
+                                    )}
+                                </span>
+                            </Link>
+                            {c.contacto && (
+                                <span className="hidden sm:inline-flex">
+                                    <AccionesContacto acciones={c.contacto.acciones} valor={c.contacto.valor} />
+                                </span>
+                            )}
+                            {c.cuenta && (
+                                <div className="flex shrink-0 flex-col items-end gap-0.5 text-right">
+                                    <span className={`text-sm font-medium whitespace-nowrap tabular-nums ${claseSaldo(c.cuenta)}`}>
+                                        {c.cuenta.estado === 'sin_movimientos' ? '—' : textoSaldo(c.cuenta)}
+                                    </span>
+                                    <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${ESTADOS_CUENTA[c.cuenta.estado].clase}`}>
+                                        {ESTADOS_CUENTA[c.cuenta.estado].texto}
+                                    </span>
+                                </div>
+                            )}
+                            <Link
+                                href={route('panel.clientes.show', c.id)}
+                                aria-label={`Ver ficha de ${c.nombre_completo}`}
+                                className="shrink-0 text-gray-400 hover:text-brand-600"
+                            >
+                                <ChevronRight className="size-5" aria-hidden="true" />
+                            </Link>
+                        </li>
+                    ))}
+                    {clientes.data.length === 0 && (
+                        <li className="px-4 py-10 text-center text-sm text-gray-500">
+                            {clientes.total === 0 && filtros.buscar === '' && filtrosActivos === 0
+                                ? 'Todavía no hay clientes. Usá «Nuevo cliente» para cargar el primero.'
+                                : 'No hay clientes que coincidan con la búsqueda o los filtros.'}
+                        </li>
+                    )}
+                </ul>
+
+                {/* Paginación */}
+                <div className="flex flex-col items-center justify-between gap-3 border-t border-gray-200 px-5 py-4 sm:flex-row md:px-6">
+                    <div className="flex items-center gap-2 text-sm text-gray-500">
+                        <span>Mostrar</span>
+                        <select
+                            value={filtros.por_pagina}
+                            onChange={(e) => aplicar({ por_pagina: Number(e.target.value) })}
+                            className={`${selectClase} h-9`}
+                            aria-label="Clientes por página"
+                        >
+                            {[10, 25, 50, 100].map((n) => (
+                                <option key={n} value={n}>
+                                    {n}
+                                </option>
+                            ))}
+                        </select>
+                        <span>
+                            {clientes.from ?? 0}–{clientes.to ?? 0} de {clientes.total}
+                        </span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                        <button
+                            type="button"
+                            disabled={current_page <= 1}
+                            onClick={() => aplicar({ page: current_page - 1 })}
+                            className="rounded-lg border border-gray-300 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50 disabled:opacity-40"
+                        >
+                            Anterior
+                        </button>
+                        <span className="text-sm text-gray-600">
+                            Página {current_page} de {last_page}
+                        </span>
+                        <button
+                            type="button"
+                            disabled={current_page >= last_page}
+                            onClick={() => aplicar({ page: current_page + 1 })}
+                            className="rounded-lg border border-gray-300 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50 disabled:opacity-40"
+                        >
+                            Siguiente
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </AdminLayout>
+    );
+}

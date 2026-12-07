@@ -1,0 +1,285 @@
+<?php
+
+namespace App\Support\Finanzas;
+
+use App\Models\CajaMovimiento;
+use App\Models\Gasto;
+use App\Models\GastoCategoria;
+use App\Models\MedioPago;
+use App\Models\Proveedor;
+use App\Models\ProveedorMovimiento;
+use App\Models\User;
+use App\Support\Clientes\CuentaCorriente;
+use App\Support\Clientes\Dinero;
+use App\Support\Demo\ModoDemo;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
+
+/**
+ * Tesorería (etapas 19A, 19B y 19D): movimientos manuales de caja, gastos y cuentas de
+ * proveedores. Todo pasa por el libro de caja (Caja) cuando mueve dinero, nada se borra y
+ * cada corrección es una reversión con motivo.
+ */
+final class Tesoreria
+{
+    /** Tipos de caja que se registran y revierten desde la pantalla de Caja. */
+    public const MANUALES = ['ingreso', 'ajuste', 'transferencia'];
+
+    // ------------------------------------------------------------------ 19A Caja
+
+    public static function ingreso(array $d, User $u): CajaMovimiento
+    {
+        return Caja::registrar(['tipo' => 'ingreso', 'importe' => $d['importe'], 'medio' => $d['medio'], 'concepto' => $d['concepto'],
+            'observaciones' => $d['observaciones'] ?? null, 'fecha' => $d['fecha'] ?? null], $u);
+    }
+
+    /** Ajuste (sobrante +1 o faltante −1), siempre con motivo. */
+    public static function ajuste(array $d, User $u): CajaMovimiento
+    {
+        if (mb_strlen(trim((string) ($d['observaciones'] ?? ''))) < 5) {
+            throw ValidationException::withMessages(['observaciones' => 'Un ajuste necesita el motivo.']);
+        }
+
+        return Caja::registrar(['tipo' => 'ajuste', 'sentido' => (int) $d['sentido'] > 0 ? 1 : -1, 'importe' => $d['importe'], 'medio' => $d['medio'],
+            'concepto' => $d['concepto'], 'observaciones' => trim($d['observaciones']), 'fecha' => $d['fecha'] ?? null], $u);
+    }
+
+    /** Transferencia entre medios: dos filas con la misma operación (sale de uno, entra al otro). */
+    public static function transferencia(array $d, User $u): string
+    {
+        if (($d['medio'] ?? null) === ($d['medio_destino'] ?? null)) {
+            throw ValidationException::withMessages(['medio_destino' => 'Elegí un medio de destino distinto del de origen.']);
+        }
+        Caja::exigirMedio($d['medio_destino'] ?? null);
+
+        return DB::transaction(function () use ($d, $u) {
+            $op = Caja::nuevaOperacion();
+            $concepto = 'Transferencia de '.MedioPago::nombre($d['medio']).' a '.MedioPago::nombre($d['medio_destino']);
+            foreach ([[-1, $d['medio']], [1, $d['medio_destino']]] as [$sentido, $medio]) {
+                Caja::registrar(['tipo' => 'transferencia', 'sentido' => $sentido, 'importe' => $d['importe'], 'medio' => $medio,
+                    'concepto' => $concepto, 'observaciones' => $d['observaciones'] ?? null, 'operacion' => $op, 'fecha' => $d['fecha'] ?? null], $u);
+            }
+
+            return $op;
+        });
+    }
+
+    /** Anula un movimiento manual (las dos filas si es una transferencia). */
+    public static function anularManual(CajaMovimiento $m, string $motivo, User $u): void
+    {
+        if (! in_array($m->tipo, self::MANUALES, true)) {
+            throw ValidationException::withMessages(['motivo' => 'Este movimiento se corrige desde su módulo (venta, orden, gasto, proveedor o cuenta corriente).']);
+        }
+        if (mb_strlen(trim($motivo)) < 5) {
+            throw ValidationException::withMessages(['motivo' => 'Explicá por qué se anula.']);
+        }
+        DB::transaction(function () use ($m, $motivo, $u) {
+            $filas = $m->tipo === 'transferencia' && $m->operacion
+                ? CajaMovimiento::query()->where('operacion', $m->operacion)->where('tipo', 'transferencia')->get()
+                : collect([$m]);
+            foreach ($filas as $f) {
+                Caja::revertir($f, trim($motivo), $u);
+            }
+        });
+    }
+
+    // ------------------------------------------------------------------ 19B Gastos
+
+    public static function gasto(array $d, ?UploadedFile $archivo, User $u): Gasto
+    {
+        $categoria = GastoCategoria::query()->where('activo', true)->find($d['categoria_id'] ?? 0);
+        if ($categoria === null) {
+            throw ValidationException::withMessages(['categoria_id' => 'Elegí una categoría activa.']);
+        }
+        $importe = Dinero::normalizar((string) $d['importe']);
+        if (! Dinero::esPositivo($importe)) {
+            throw ValidationException::withMessages(['importe' => 'El importe tiene que ser mayor que cero.']);
+        }
+        Caja::exigirMedio($d['medio'] ?? null);
+        $ruta = $archivo ? self::guardarComprobante($archivo, 'gastos') : null;
+
+        try {
+            return DB::transaction(function () use ($d, $u, $categoria, $importe, $ruta) {
+                $g = Gasto::create([
+                    'fecha' => CuentaCorriente::fecha($d['fecha'] ?? null), 'categoria_id' => $categoria->id, 'proveedor_id' => $d['proveedor_id'] ?? null,
+                    'descripcion' => trim($d['descripcion']), 'importe' => $importe, 'medio' => $d['medio'], 'comprobante' => $ruta,
+                    'comprobante_numero' => $d['comprobante_numero'] ?? null, 'user_id' => $u->id,
+                ]);
+                $caja = Caja::registrar(['tipo' => 'gasto', 'importe' => $importe, 'medio' => $d['medio'], 'concepto' => "{$categoria->nombre}: {$g->descripcion}",
+                    'referencia' => $g, 'fecha' => $g->fecha->format('Y-m-d H:i:s')], $u);
+                $g->forceFill(['caja_movimiento_id' => $caja->id])->save();
+
+                return $g;
+            });
+        } catch (\Throwable $e) {
+            if ($ruta) {
+                Storage::disk('local')->delete($ruta);
+            }
+            throw $e;
+        }
+    }
+
+    public static function anularGasto(Gasto $g, string $motivo, User $u): void
+    {
+        DB::transaction(function () use ($g, $motivo, $u) {
+            $g = Gasto::query()->lockForUpdate()->findOrFail($g->id);
+            if ($g->anulado_at !== null) {
+                throw ValidationException::withMessages(['motivo' => 'El gasto ya estaba anulado.']);
+            }
+            if (mb_strlen(trim($motivo)) < 5) {
+                throw ValidationException::withMessages(['motivo' => 'Explicá por qué se anula.']);
+            }
+            if ($g->movimiento) {
+                Caja::revertir($g->movimiento, 'Anulación del gasto: '.trim($motivo), $u, $g);
+            }
+            $g->forceFill(['anulado_at' => now(), 'anulado_por' => $u->id, 'anulacion_motivo' => trim($motivo)])->save();
+        });
+    }
+
+    // ------------------------------------------------------------------ 19D Proveedores
+
+    /**
+     * Compra, pago, devolución o nota de crédito. El pago sale de la caja (con medio).
+     * Una compra puede traer líneas con costo unitario: actualizan el costo de cada ítem
+     * (no el stock ni el precio de venta).
+     */
+    public static function movimientoProveedor(Proveedor $p, array $d, User $u): ProveedorMovimiento
+    {
+        $tipo = $d['tipo'] ?? '';
+        if (! isset(ProveedorMovimiento::TIPOS[$tipo]) || $tipo === 'reversion') {
+            throw ValidationException::withMessages(['tipo' => 'Elegí el tipo de movimiento.']);
+        }
+        $importe = Dinero::normalizar((string) ($d['importe'] ?? '0'));
+        if (! Dinero::esPositivo($importe)) {
+            throw ValidationException::withMessages(['importe' => 'El importe tiene que ser mayor que cero.']);
+        }
+        if ($tipo === 'pago') {
+            Caja::exigirMedio($d['medio'] ?? null);
+        }
+
+        return DB::transaction(function () use ($p, $d, $u, $tipo, $importe) {
+            $lineas = $tipo === 'compra' ? self::lineasCompra($d['lineas'] ?? []) : null;
+            $m = ProveedorMovimiento::create([
+                'proveedor_id' => $p->id, 'tipo' => $tipo, 'fecha' => CuentaCorriente::fecha($d['fecha'] ?? null),
+                'vencimiento' => $tipo === 'compra' ? ($d['vencimiento'] ?? null) : null,
+                'comprobante_tipo' => $d['comprobante_tipo'] ?? null, 'comprobante_numero' => $d['comprobante_numero'] ?? null,
+                'descripcion' => trim((string) ($d['descripcion'] ?? ProveedorMovimiento::TIPOS[$tipo]['texto'])), 'importe' => $importe,
+                'efecto' => ProveedorMovimiento::TIPOS[$tipo]['efecto'], 'medio' => $tipo === 'pago' ? $d['medio'] : null,
+                'lineas' => $lineas, 'user_id' => $u->id, 'created_at' => now(),
+            ]);
+            if ($tipo === 'pago') {
+                // El movimiento de proveedor es inmutable: la caja lo apunta como referencia.
+                Caja::registrar(['tipo' => 'pago_proveedor', 'importe' => $importe, 'medio' => $d['medio'], 'concepto' => "Pago a {$p->nombre}",
+                    'referencia' => $m, 'fecha' => $m->fecha->format('Y-m-d H:i:s')], $u);
+            }
+            foreach ($lineas ?? [] as $l) {
+                Costos::registrar($l['tipo'], (int) $l['id'], $l['costo_unitario'], $u, 'compra', $m->id, "Compra a {$p->nombre}");
+            }
+
+            return $m;
+        });
+    }
+
+    public static function revertirProveedor(ProveedorMovimiento $m, string $motivo, User $u): ProveedorMovimiento
+    {
+        if (mb_strlen(trim($motivo)) < 5) {
+            throw ValidationException::withMessages(['motivo' => 'Explicá por qué se revierte.']);
+        }
+
+        return DB::transaction(function () use ($m, $motivo, $u) {
+            $m = ProveedorMovimiento::query()->lockForUpdate()->findOrFail($m->id);
+            if ($m->tipo === 'reversion' || ProveedorMovimiento::query()->where('revierte_id', $m->id)->exists()) {
+                throw ValidationException::withMessages(['motivo' => 'Este movimiento ya fue revertido (o es una reversión).']);
+            }
+            $r = ProveedorMovimiento::create([
+                'proveedor_id' => $m->proveedor_id, 'tipo' => 'reversion', 'fecha' => CuentaCorriente::fecha(null),
+                'descripcion' => 'Reversión: '.$m->descripcion.' · '.trim($motivo), 'importe' => Dinero::normalizar((string) $m->getRawOriginal('importe')),
+                'efecto' => -$m->efecto, 'medio' => $m->medio, 'revierte_id' => $m->id, 'user_id' => $u->id, 'created_at' => now(),
+            ]);
+            if ($m->tipo === 'pago') {
+                Caja::revertirDe($m, 'pago_proveedor', 'Reversión del pago: '.trim($motivo), $u);
+            }
+
+            return $r;
+        });
+    }
+
+    /** @return array{deuda: string, vencido: string, compras: string, pagos: string} */
+    public static function saldoProveedor(int $proveedorId): array
+    {
+        return self::saldosProveedores([$proveedorId])[$proveedorId];
+    }
+
+    /**
+     * Saldos de varios proveedores con una sola consulta (null = todos los que tengan movimientos).
+     *
+     * @param  list<int>|null  $ids
+     * @return array<int, array{deuda: string, vencido: string, compras: string, pagos: string}>
+     */
+    public static function saldosProveedores(?array $ids = null): array
+    {
+        $todos = ProveedorMovimiento::query()->when($ids !== null, fn ($q) => $q->whereIn('proveedor_id', $ids))->orderBy('fecha')->orderBy('id')
+            ->get(['id', 'proveedor_id', 'tipo', 'importe', 'efecto', 'vencimiento', 'revierte_id'])->groupBy('proveedor_id');
+        $res = [];
+        foreach ($ids ?? $todos->keys()->all() as $id) {
+            $res[(int) $id] = self::calcularSaldo($todos[$id] ?? collect());
+        }
+
+        return $res;
+    }
+
+    /** @return array{deuda: string, vencido: string, compras: string, pagos: string} */
+    private static function calcularSaldo($movs): array
+    {
+        $revertidos = $movs->whereNotNull('revierte_id')->pluck('revierte_id')->flip();
+        $deuda = $compras = $pagos = '0.00';
+        $vigentes = $movs->reject(fn ($m) => $m->tipo === 'reversion' || isset($revertidos[$m->id]));
+        foreach ($vigentes as $m) {
+            $imp = Dinero::normalizar((string) $m->getRawOriginal('importe'));
+            $deuda = $m->efecto > 0 ? Dinero::sumar($deuda, $imp) : Dinero::restar($deuda, $imp);
+            $m->efecto > 0 ? $compras = Dinero::sumar($compras, $imp) : $pagos = Dinero::sumar($pagos, $imp);
+        }
+        // Vencido: compras con vencimiento pasado que los pagos (aplicados en orden) no cubren.
+        $disponible = $pagos;
+        $vencido = '0.00';
+        $hoy = now(CuentaCorriente::ZONA)->format('Y-m-d');
+        foreach ($vigentes->where('efecto', 1) as $c) {
+            $imp = Dinero::normalizar((string) $c->getRawOriginal('importe'));
+            $cubre = Dinero::comparar($disponible, $imp) >= 0 ? $imp : $disponible;
+            $disponible = Dinero::restar($disponible, $cubre);
+            $resta = Dinero::restar($imp, $cubre);
+            if (Dinero::esPositivo($resta) && $c->vencimiento !== null && $c->vencimiento->format('Y-m-d') < $hoy) {
+                $vencido = Dinero::sumar($vencido, $resta);
+            }
+        }
+
+        return ['deuda' => $deuda, 'vencido' => $vencido, 'compras' => $compras, 'pagos' => $pagos];
+    }
+
+    public static function guardarComprobante(UploadedFile $archivo, string $carpeta): string
+    {
+        $prefijo = ModoDemo::activo() ? 'demo/' : '';
+
+        return $archivo->store("{$prefijo}finanzas/{$carpeta}/".now()->format('Y/m'), 'local');
+    }
+
+    /** @return list<array{tipo: string, id: int, descripcion: string, cantidad: int, costo_unitario: string}> */
+    private static function lineasCompra(array $lineas): array
+    {
+        $res = [];
+        foreach (array_slice($lineas, 0, 50) as $i => $l) {
+            $tipo = $l['tipo'] ?? '';
+            $id = (int) ($l['id'] ?? 0);
+            $costo = Dinero::desdeEntrada($l['costo_unitario'] ?? null);
+            if (! array_key_exists($tipo, Costos::TIPOS) || $id <= 0 || $costo === null) {
+                throw ValidationException::withMessages(["lineas.{$i}.costo_unitario" => 'Cada línea necesita el ítem y su costo unitario.']);
+            }
+            $res[] = ['tipo' => $tipo, 'id' => $id, 'descripcion' => mb_substr((string) ($l['descripcion'] ?? ''), 0, 120),
+                'cantidad' => max(1, (int) ($l['cantidad'] ?? 1)), 'costo_unitario' => $costo];
+        }
+
+        return $res;
+    }
+}

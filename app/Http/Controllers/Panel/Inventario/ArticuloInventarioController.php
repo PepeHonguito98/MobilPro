@@ -1,65 +1,188 @@
 <?php
 
-namespace App\Http\Controllers;
+namespace App\Http\Controllers\Panel\Inventario;
 
+use App\Http\Controllers\Controller;
+use App\Http\Requests\ArticuloInventarioRequest;
 use App\Models\ArticuloInventario;
+use App\Models\Marca;
+use App\Models\Proveedor;
+use App\Support\Demo\FotosDemo;
+use App\Support\Inventario\NombreArticulo;
+use App\Support\Inventario\ResumenCambios;
+use App\Support\Inventario\RetornoInventario;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Routing\Attributes\Controllers\Middleware;
+use Illuminate\Support\Facades\DB;
+use Inertia\Inertia;
+use Inertia\Response;
 
+/**
+ * Alta y edición de artículos de inventario, con sus compatibilidades
+ * (dispositivos) y proveedores (coste en USDT por proveedor).
+ *
+ * Marca y modelos se eligen del CATÁLOGO (etapa 8): marca_id, un modelo principal
+ * de esa marca y los compatibles adicionales (de cualquier marca). El texto original
+ * (`marca`/`modelo`) de los artículos migrados se muestra pero no se edita.
+ *
+ * Flujo de "volver": el listado manda su URL actual (filtros, búsqueda, página)
+ * en el parámetro "volver". El formulario la reenvía al guardar y, al terminar,
+ * se redirige ahí con un cartel de éxito que describe el cambio aplicado.
+ * La URL se valida con RetornoInventario::seguro() (solo el listado de inventario).
+ */
+#[Middleware('auth')]
+#[Middleware('verified')]
 class ArticuloInventarioController extends Controller
 {
-    /**
-     * Display a listing of the resource.
-     */
-    public function index()
+    /** Formulario vacío para un artículo nuevo. */
+    public function create(Request $request): Response
     {
-        //
+        return Inertia::render('Inventario/Form', [
+            'articulo' => null,
+            'volver' => RetornoInventario::seguro($request->query('volver')),
+            ...$this->opciones(),
+        ]);
+    }
+
+    /** Crea el artículo y sus relaciones en una transacción; vuelve al listado de origen. */
+    public function store(ArticuloInventarioRequest $request): RedirectResponse
+    {
+        $articulo = DB::transaction(function () use ($request) {
+            $articulo = ArticuloInventario::create($this->datosArticulo($request));
+            $this->guardarRelaciones($articulo, $request);
+
+            return $articulo;
+        });
+
+        return redirect(RetornoInventario::seguro($request->input('volver')))
+            ->with('success', '«'.$this->nombre($articulo).'» creado.');
+    }
+
+    /** Formulario con los datos actuales del artículo. */
+    public function edit(Request $request, ArticuloInventario $articulo): Response
+    {
+        $articulo->load(['marcaCatalogo', 'dispositivos.marca', 'proveedores']);
+        $principal = $articulo->dispositivos->first(fn ($d) => (bool) $d->pivot->principal);
+        $opcion = fn ($d) => ['id' => $d->id, 'marca' => $d->marca->nombre, 'modelo' => $d->modelo];
+
+        return Inertia::render('Inventario/Form', [
+            'foto' => FotosDemo::para('modulo', $articulo->marcaCatalogo?->nombre ?? (string) $articulo->marca, $articulo->id),
+            'articulo' => [
+                'id' => $articulo->id,
+                'marca' => $articulo->marcaCatalogo ? ['id' => $articulo->marcaCatalogo->id, 'nombre' => $articulo->marcaCatalogo->nombre] : null,
+                'principal' => $principal ? $opcion($principal) : null,
+                // Texto con el que se cargó originalmente (solo los artículos migrados; no se edita).
+                'texto_original' => trim($articulo->marca.' '.$articulo->modelo) ?: null,
+                'descripcion' => $articulo->descripcion,
+                'precio_venta' => (float) $articulo->precio_venta,
+                'stock' => $articulo->stock,
+                'stock_minimo' => $articulo->stock_minimo,
+                'en_camino' => $articulo->en_camino,
+                'activo' => $articulo->activo,
+                'con_marco' => $articulo->con_marco,
+                'color' => $articulo->color,
+                'calidad' => $articulo->calidad,
+                // Compatibles adicionales (sin el principal), ordenados por marca y modelo (A2, A10, A13…).
+                'dispositivos' => $articulo->dispositivos
+                    ->reject(fn ($d) => (bool) $d->pivot->principal)
+                    ->sortBy(fn ($d) => $d->marca->nombre.' '.$d->modelo, SORT_NATURAL | SORT_FLAG_CASE)
+                    ->map($opcion)
+                    ->values(),
+                // Datos de la tabla intermedia articulo_proveedor (pivot).
+                'proveedores' => $articulo->proveedores->map(fn ($p) => [
+                    'proveedor_id' => $p->id,
+                    'coste_usdt' => $p->pivot->coste_usdt !== null ? (float) $p->pivot->coste_usdt : null,
+                    'referencia' => $p->pivot->referencia,
+                    'observaciones' => $p->pivot->observaciones,
+                    'preferido' => (bool) $p->pivot->preferido,
+                ])->values(),
+            ],
+            'volver' => RetornoInventario::seguro($request->query('volver')),
+            ...$this->opciones(),
+        ]);
     }
 
     /**
-     * Show the form for creating a new resource.
+     * Guarda los cambios y vuelve al listado de donde vino el usuario,
+     * con un mensaje que dice qué se cambió (ver ResumenCambios).
      */
-    public function create()
+    public function update(ArticuloInventarioRequest $request, ArticuloInventario $articulo): RedirectResponse
     {
-        //
+        // Valores anteriores, para poder mostrar "antes → después".
+        $antes = $articulo->only(array_keys(ResumenCambios::ETIQUETAS));
+
+        [$cambios, $dispositivos, $proveedores] = DB::transaction(function () use ($request, $articulo) {
+            $articulo->update($this->datosArticulo($request));
+            // getChanges() = solo los campos que realmente cambiaron (sin updated_at).
+            $cambios = collect($articulo->getChanges())->except('updated_at')->all();
+
+            return [$cambios, ...$this->guardarRelaciones($articulo, $request)];
+        });
+
+        $mensaje = ResumenCambios::mensaje($this->nombre($articulo), $antes, $cambios, $dispositivos, $proveedores);
+
+        return redirect(RetornoInventario::seguro($request->input('volver')))
+            ->with('success', $mensaje);
+    }
+
+    /** Solo los campos del artículo (sin relaciones ni "volver"). */
+    private function datosArticulo(ArticuloInventarioRequest $request): array
+    {
+        return collect($request->validated())
+            // `marca` y `modelo` (texto original) no se reciben: la marca es marca_id.
+            ->only([
+                'marca_id', 'descripcion', 'precio_venta', 'stock', 'stock_minimo',
+                'en_camino', 'activo', 'con_marco', 'color', 'calidad',
+            ])
+            ->all();
+    }
+
+    /** Nombre visible armado con el catálogo (el mismo del listado). */
+    private function nombre(ArticuloInventario $articulo): string
+    {
+        $articulo->load(['marcaCatalogo', 'dispositivos.marca', 'dispositivos.codigos', 'proveedores']);
+
+        return NombreArticulo::para($articulo)['texto'];
     }
 
     /**
-     * Store a newly created resource in storage.
+     * Reemplaza compatibilidades y proveedores por los del formulario.
+     * Devuelven qué hicieron (attached / detached / updated), que se usa para el mensaje de éxito.
+     * guardarCompatibilidades() también mantiene la regla de dispositivos activos.
+     *
+     * @return array{0: array, 1: array} [resultado dispositivos, resultado proveedores]
      */
-    public function store(Request $request)
+    private function guardarRelaciones(ArticuloInventario $articulo, ArticuloInventarioRequest $request): array
     {
-        //
+        $principal = $request->validated('dispositivo_principal_id');
+        $dispositivos = $articulo->guardarCompatibilidades(
+            $principal !== null ? (int) $principal : null,
+            $request->validated('dispositivos', []),
+        );
+
+        $proveedores = $articulo->proveedores()->sync(
+            collect($request->validated('proveedores', []))
+                ->mapWithKeys(fn ($p) => [$p['proveedor_id'] => [
+                    'coste_usdt' => $p['coste_usdt'] ?? null,
+                    'referencia' => $p['referencia'] ?? null,
+                    'observaciones' => $p['observaciones'] ?? null,
+                    'preferido' => (bool) ($p['preferido'] ?? false),
+                ]])
+                ->all()
+        );
+
+        return [$dispositivos, $proveedores];
     }
 
-    /**
-     * Display the specified resource.
-     */
-    public function show(ArticuloInventario $articuloInventario)
+    /** Datos para los selects del formulario. */
+    private function opciones(): array
     {
-        //
-    }
-
-    /**
-     * Show the form for editing the specified resource.
-     */
-    public function edit(ArticuloInventario $articuloInventario)
-    {
-        //
-    }
-
-    /**
-     * Update the specified resource in storage.
-     */
-    public function update(Request $request, ArticuloInventario $articuloInventario)
-    {
-        //
-    }
-
-    /**
-     * Remove the specified resource from storage.
-     */
-    public function destroy(ArticuloInventario $articuloInventario)
-    {
-        //
+        return [
+            // Marcas del catálogo: el selector filtra mientras se escribe (son pocas).
+            'marcas' => Marca::orderBy('nombre')->get(['id', 'nombre']),
+            'proveedores' => Proveedor::query()->where('activo', true)->orderBy('nombre')->get(['id', 'nombre']),
+            'calidades' => ArticuloInventario::CALIDADES,
+        ];
     }
 }

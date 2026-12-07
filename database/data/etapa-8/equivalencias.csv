@@ -1,0 +1,101 @@
+marca_inventario;texto;articulo_id;dispositivo_id;marca_destino;modelo_destino;motivo
+SAMSUNG;A26;;3410;SAMSUNG;Galaxy A26 5G;El Galaxy A26 solo existe en versión 5G
+SAMSUNG;A33;;3413;SAMSUNG;Galaxy A33 5G;El Galaxy A33 solo existe en versión 5G
+SAMSUNG;A34;;3414;SAMSUNG;Galaxy A34 5G;El Galaxy A34 solo existe en versión 5G
+SAMSUNG;A34 4G;;3414;SAMSUNG;Galaxy A34 5G;No existe un A34 4G: «4G-5G» del proveedor = el único A34 (5G)
+SAMSUNG;A35;;3415;SAMSUNG;Galaxy A35 5G;El Galaxy A35 solo existe en versión 5G
+SAMSUNG;A36;;3416;SAMSUNG;Galaxy A36 5G;El Galaxy A36 solo existe en versión 5G
+SAMSUNG;A53;;3421;SAMSUNG;Galaxy A53 5G;El Galaxy A53 solo existe en versión 5G
+SAMSUNG;A53 4G;;3421;SAMSUNG;Galaxy A53 5G;No existe un A53 4G: «4G-5G» del proveedor = el único A53 (5G)
+SAMSUNG;A54;;3423;SAMSUNG;Galaxy A54 5G;El Galaxy A54 solo existe en versión 5G
+SAMSUNG;A55;;3424;SAMSUNG;Galaxy A55 5G;El Galaxy A55 solo existe en versión 5G
+SAMSUNG;A56;;3425;SAMSUNG;Galaxy A56 5G;El Galaxy A56 solo existe en versión 5G
+SAMSUNG;A73;;3428;SAMSUNG;Galaxy A73 5G;El Galaxy A73 solo existe en versión 5G
+SAMSUNG;A52S;;3395;SAMSUNG;Galaxy A52s 5G;El Galaxy A52s solo existe en versión 5G
+SAMSUNG;52S;60;3395;SAMSUNG;Galaxy A52s 5G;En «A52/52S» el 52S es el Galaxy A52s (solo 5G)
+SAMSUNG;S20 ULTRA;;3806;SAMSUNG;Galaxy S20 Ultra 5G;El Galaxy S20 Ultra solo existe en versión 5G
+SAMSUNG;S21;;3832;SAMSUNG;Galaxy S21 5G;El Galaxy S21 solo existe en versión 5G
+SAMSUNG;S21 FE;;3808;SAMSUNG;Galaxy S21 FE 5G;El Galaxy S21 FE solo existe en versión 5G
+SAMSUNG;S21 PLUS;;3807;SAMSUNG;Galaxy S21+ 5G;El Galaxy S21+ solo existe en versión 5G
+SAMSUNG;S21 ULTRA;;3809;SAMSUNG;Galaxy S21 Ultra 5G;El Galaxy S21 Ultra solo existe en versión 5G
+SAMSUNG;S23 FE 5G;;3815;SAMSUNG;Galaxy S23 FE;El Galaxy S23 FE solo existe en versión 5G
+SAMSUNG;S24 FE 5G;;3819;SAMSUNG;Galaxy S24 FE;El Galaxy S24 FE solo existe en versión 5G
+SAMSUNG;J7 2016 J710;;3615;SAMSUNG;Galaxy J7(2016);J710 = código SM-J710 = Galaxy J7 (2016)
+SAMSUNG;J701 NEO;;3600;SAMSUNG;Galaxy J7 Neo;J701 = código SM-J701 = Galaxy J7 Neo
+MOTOROLA;G35;;2000;MOTOROLA;moto g35 5G;El moto g35 solo existe en versión 5G
+MOTOROLA;G45;;2001;MOTOROLA;moto g45 5G;El moto g45 solo existe en versión 5G
+MOTOROLA;G54;;2005;MOTOROLA;moto g54 5G;El moto g54 solo existe en versión 5G
+MOTOROLA;G55;;2006;MOTOROLA;moto g55 5G;El moto g55 solo existe en versión 5G
+MOTOROLA;G62;;2008;MOTOROLA;moto g62 5G;El moto g62 solo existe en versión 5G
+MOTOROLA;G71;;2010;MOTOROLA;moto g71 5G;El moto g71 solo existe en versión 5G
+MOTOROLA;G73;;2011;MOTOROLA;moto g73 5G;El moto g73 solo existe en versión 5G
+MOTOROLA;G75;;2012;MOTOROLA;moto g75 5G;El moto g75 solo existe en versión 5G
+MOTOROLA;G82;;2013;MOTOROLA;moto g82 5G;El moto g82 solo existe en versión 5G
+MOTOROLA;G84;;2014;MOTOROLA;moto g84 5G;El moto g84 solo existe en versión 5G
+MOTOROLA;G85;;2015;MOTOROLA;moto g85 5G;El moto g85 solo existe en versión 5G
+MOTOROLA;G200;;2018;MOTOROLA;moto g200 5G;El moto g200 solo existe en versión 5G
+MOTOROLA;G40;;1972;MOTOROLA;moto g40 fusion;El único moto g40 es el g40 fusion
+MOTOROLA;EDGE 30 PRO 5G;;1872;MOTOROLA;motorola edge 30 pro;El edge 30 pro solo existe en versión 5G
+MOTOROLA;EDGE 30 ULTRA 5G;;1873;MOTOROLA;motorola edge 30 ultra;El edge 30 ultra solo existe en versión 5G
+MOTOROLA;EDGE 50 5G;;1877;MOTOROLA;motorola edge 50;El edge 50 solo existe en versión 5G
+MOTOROLA;EDGE 50 ULTRA 5G;;1881;MOTOROLA;motorola edge 50 ultra;El edge 50 ultra solo existe en versión 5G
+MOTOROLA;EDGE 60 5G;;1882;MOTOROLA;motorola edge 60;El edge 60 solo existe en versión 5G
+MOTOROLA;EDGE 60 FUSION 5G;;1883;MOTOROLA;motorola edge 60 fusion;El edge 60 fusion solo existe en versión 5G
+MOTOROLA;ONE HIPER;;2076;MOTOROLA;motorola one hyper;«Hiper» = motorola one hyper (único modelo «one» con ese nombre)
+HONOR;70 5G;;726;HONOR;HONOR 70;El HONOR 70 solo existe en versión 5G
+HONOR;90 5G;;728;HONOR;HONOR 90;El HONOR 90 solo existe en versión 5G
+HONOR;X9A 5G;;;HONOR;HONOR X9a;El HONOR X9a solo existe en versión 5G
+IPHONE;20SE 2020;;640;APPLE;iPhone SE (2nd generation);«SE 2020» = iPhone SE (2.ª generación)
+IPHONE;SE 2020;;640;APPLE;iPhone SE (2nd generation);«SE 2020» = iPhone SE (2.ª generación)
+OPPO;C55;;3035;REALME;realme C55;No existe un OPPO C55: el C55 es de realme (mismo grupo)
+OPPO;RL C65;;3038;REALME;realme C65;«RL» = realme
+POCO;A3;278;3223;REDMI;Redmi A3;POCO no tiene A3: es el Redmi A3 (mismo módulo que POCO C61, ver artículo 279)
+POCO;A3X;;3225;REDMI;Redmi A3x;POCO no tiene A3x: es el Redmi A3x (mismo módulo que POCO C61)
+REDMI;PC C3;;2888;POCO;POCO C3;«PC» = POCO
+REDMI;M3;;2920;POCO;POCO M3;En artículos Redmi, «M3» es el POCO M3 (no hay Redmi M3)
+REDMI;M3 PRO;;2921;POCO;POCO M3 Pro 5G;En artículos Redmi, «M3 PRO» es el POCO M3 Pro 5G (solo 5G)
+REDMI;M5;;2924;POCO;POCO M5;En artículos Redmi, «M5» es el POCO M5
+REDMI;M7 PRO;;2931;POCO;POCO M7 Pro 5G;En artículos Redmi, «M7 PRO» es el POCO M7 Pro 5G (solo 5G)
+REDMI;C51;275;2891;POCO;POCO C51;«POCO C50/C51»: el C51 es el POCO C51
+REDMI;POCO X5;259;;POCO;POCO X5 5G;El POCO X5 solo existe en versión 5G
+REDMI;POCO X4 PRO;;2943;POCO;POCO X4 Pro 5G;El POCO X4 Pro solo existe en versión 5G
+REDMI;POCO X7 5G;;2946;POCO;POCO X7;El POCO X7 solo existe en versión 5G
+REDMI;NOTE 11T;;3287;REDMI;Redmi Note 11T 5G;El Redmi Note 11T solo existe en versión 5G
+REDMI;REDMI NOTE 6 PRO;;5289;XIAOMI;Redmi  Note  6  Pro;El catálogo lo tiene bajo XIAOMI (Google Play), es el mismo modelo
+REDMI;NOTE 7 PRO;;5290;XIAOMI;Redmi  Note  7 Pro;El catálogo lo tiene bajo XIAOMI (Google Play), es el mismo modelo
+REDMI;REDMI NOTE 13 PRO PLUS 4G;;3303;REDMI;Redmi Note 13 Pro+ 5G;El Redmi Note 13 Pro+ solo existe en versión 5G
+REDMI;REDMI NOTE 13 PRO PLUS 5G;;3303;REDMI;Redmi Note 13 Pro+ 5G;El Redmi Note 13 Pro+ solo existe en versión 5G
+XIAOMI;XIAOMI MI 10 LITE;;5142;XIAOMI;Mi 10 lite 5G;El Mi 10 Lite solo existe en versión 5G
+TCL;30XE;;3997;TCL;TCL 30 XE 5G;El TCL 30 XE solo existe en versión 5G
+TCL;50 XE;;4010;TCL;TCL 50 XE 5G;El TCL 50 XE (sin NXTPAPER) es el 50 XE 5G
+TCL;3H PLUS;;27;ALCATEL;Alcatel 3H Plus;El 3H Plus es de Alcatel (TCL)
+TCL;5H PLUS;;36;ALCATEL;Alcatel 5H Plus;El 5H Plus es de Alcatel (TCL)
+TECNO;GO 2023;;4450;TECNO;SPARK Go 2023;«GO 2023» = TECNO SPARK Go 2023
+TECNO;GO 2024;;4451;TECNO;TECNO SPARK Go 2024;«GO 2024» = TECNO SPARK Go 2024
+TECNO;GO 2025;;4452;TECNO;TECNO SPARK Go 2025;«GO 2025» = TECNO SPARK Go 2025
+TECNO;GO1;;4442;TECNO;TECNO SPARK Go 1;«GO1» = TECNO SPARK Go 1
+TECNO;CC9;;;TECNO;TECNO Camon CC9;«CC9» = TECNO Camon CC9
+TECNO;8C;;4405;TECNO;TECNO SPARK 8C;El único TECNO «8C» es el SPARK 8C
+TECNO;10C;;4413;TECNO;TECNO SPARK 10C;El único TECNO «10C» es el SPARK 10C
+TECNO;20C;;4416;TECNO;TECNO SPARK 20C;El único TECNO «20C» es el SPARK 20C
+TECNO;30C;;4421;TECNO;TECNO SPARK 30C;El único TECNO «30C» (sin 5G) es el SPARK 30C
+TECNO;7 PRO;433;4326;TECNO;POP 7 Pro;En «10C/GO 2023/7 PRO»: el 7 PRO es el POP 7 Pro (el artículo 440 lo escribe «POP 7 PRO»)
+TECNO;HOT 40 PRO;;1349;INFINIX;Infinix HOT 40 Pro;La serie HOT es de Infinix (mismo grupo Transsion), no existe TECNO HOT
+TECNO;HOT 40;;1347;INFINIX;Infinix HOT 40;La serie HOT es de Infinix (mismo grupo Transsion), no existe TECNO HOT
+VIVO;33T;426;;VIVO;vivo Y33t;En «Y33S/Y31+/33T/55S…» el 33T es el vivo Y33t
+VIVO;55S;426;5062;VIVO;Y55s;En «Y33S/Y31+/33T/55S…» el 55S es el vivo Y55s
+ZTE;A71;446;;ZTE;ZTE Blade A71;En «BLADE A51/A71» el A71 es el Blade A71
+ZTE;A53 PLUS;;5502;ZTE;ZTE Blade A53+;«A53 PLUS» = ZTE Blade A53+
+ZTE;A33 PLUS;;5485;ZTE;ZTE Blade A33+;«A33 PLUS» = ZTE Blade A33+
+ZTE;A75 5G;;;ZTE;ZTE Blade A75 5G;«A75 5G» = ZTE Blade A75 5G
+ZTE;V20 SMART;;;ZTE;ZTE Blade V20 Smart;«V20 SMART» = ZTE Blade V20 Smart
+ZTE;V30;;;ZTE;ZTE Blade V30;«V30» = ZTE Blade V30
+ZTE;V30 VITA;;;ZTE;ZTE Blade V30 Vita;«V30 VITA» = ZTE Blade V30 Vita
+ZTE;V40;;;ZTE;ZTE Blade V40;«V40» = ZTE Blade V40
+ZTE;V50 VITA;;5639;ZTE;ZTE Blade V50 Vita;«V50 VITA» = ZTE Blade V50 Vita
+ZTE;34;448;5490;ZTE;ZTE Blade A34;En «BLADE A54/34» el 34 es el Blade A34
+ZTE;NUBIA MUSIC;;5864;ZTE;nubia Music;El catálogo tiene los nubia bajo ZTE (Google Play)
+ZTE;NUBIA NEO 3;;5867;ZTE;nubia Neo 3;El catálogo tiene los nubia bajo ZTE (Google Play)
+ZTE;NUBIA NEO 2;;5871;ZTE;nubia Neo 2 5G;El nubia Neo 2 solo existe en versión 5G
+ZTE;NUBIA NEO 2 5G;;5871;ZTE;nubia Neo 2 5G;El catálogo tiene los nubia bajo ZTE (Google Play)
+REALME;N53;;3091;REALME;realme narzo N53;El único realme N53 es el narzo N53

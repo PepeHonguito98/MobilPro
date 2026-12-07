@@ -16,11 +16,19 @@
  * Aquí vive el único estado del layout:
  * - collapsed:  en escritorio, el sidebar muestra solo iconos.
  * - mobileOpen: en móvil, el sidebar está desplegado.
+ *
+ * Etapa 13:
+ * - Aplica los colores de Ajustes > Apariencia (así un cambio guardado se ve sin recargar).
+ * - Con el modo simulación activado muestra el aviso fijo "SIMULACIÓN ACTIVA" y el botón
+ *   flotante "Eventos de simulación".
  */
-import { Head } from '@inertiajs/react';
-import { useState } from 'react';
+import { Head, usePage } from '@inertiajs/react';
+import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
+import PanelSimulacion, { AvisoSimulacion } from '@/components/simulacion/PanelSimulacion';
+import { aplicarTema } from '@/lib/tema';
 import Header from './admin/Header';
+import PanelProgramador, { AvisoVistaPrevia } from './admin/PanelProgramador';
 import Sidebar from './admin/Sidebar';
 
 type Props = {
@@ -31,6 +39,13 @@ type Props = {
 export default function AdminLayout({ title, children }: Props) {
     const [collapsed, setCollapsed] = useState(false);
     const [mobileOpen, setMobileOpen] = useState(false);
+    const { apariencia, simulacion } = usePage().props;
+
+    useEffect(() => {
+        if (apariencia) {
+            aplicarTema(apariencia.colores, apariencia.originales);
+        }
+    }, [apariencia]);
 
     // El mismo botón hace cosas distintas según el tamaño de pantalla
     // (lg = 1024px, el mismo punto de corte que usa Tailwind).
@@ -65,16 +80,28 @@ export default function AdminLayout({ title, children }: Props) {
             <div
                 className={`transition-all duration-300 ${collapsed ? 'lg:ml-[90px]' : 'lg:ml-[290px]'}`}
             >
-                <Header
-                    title={title}
-                    mobileOpen={mobileOpen}
-                    onToggleSidebar={toggleSidebar}
-                />
+                {/* Aviso y barra superior quedan juntos fijos arriba al hacer scroll. */}
+                <div className="sticky top-0 z-30">
+                    {simulacion?.solicitada && (
+                        <AvisoSimulacion activa={simulacion.activa} />
+                    )}
+                    <AvisoVistaPrevia />
+                    <Header
+                        title={title}
+                        mobileOpen={mobileOpen}
+                        onToggleSidebar={toggleSidebar}
+                    />
+                </div>
 
                 <main className="mx-auto w-full max-w-screen-2xl p-4 md:p-6">
                     {children}
                 </main>
             </div>
+
+            {simulacion?.activa && <PanelSimulacion />}
+
+            {/* Solo para el programador (superadministrador); para el resto no se dibuja. */}
+            <PanelProgramador />
         </div>
     );
 }

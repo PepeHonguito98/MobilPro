@@ -1,0 +1,84 @@
+<?php
+
+namespace App\Http\Controllers\Panel\Ventas;
+
+use App\Http\Controllers\Controller;
+use App\Models\ArticuloInventario;
+use App\Models\EquipoVenta;
+use App\Support\Clientes\Dinero;
+use App\Support\Inventario\Stock;
+use App\Support\Permisos\DatosEconomicos;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Routing\Attributes\Controllers\Middleware;
+
+/**
+ * Buscador de productos para ventas y repuestos: módulos (articulos_inventario) y
+ * equipos (equipos_venta), cada uno desde su propia tabla. Devuelve precio y stock
+ * actuales; el precio definitivo lo vuelve a leer el servidor al confirmar.
+ *
+ *   /panel/buscar/productos?q=a13            módulos y equipos
+ *   /panel/buscar/productos?q=a13&tipo=articulo  solo módulos (repuestos de una orden)
+ */
+#[Middleware('auth')]
+#[Middleware('verified')]
+class ProductoBusquedaController extends Controller
+{
+    public function __invoke(Request $request): JsonResponse
+    {
+        $texto = trim((string) $request->query('q', ''));
+        $tipo = (string) $request->query('tipo', '');
+        if (mb_strlen($texto) < 2) {
+            return response()->json([]);
+        }
+        $like = '%'.mb_strtolower($texto).'%';
+        // Etapa 16B: el técnico busca repuestos sin recibir precios.
+        $precios = DatosEconomicos::verPrecios($request->user());
+
+        $articulos = $tipo === 'equipo' ? collect() : ArticuloInventario::query()
+            ->where('activo', true)
+            ->where(fn (Builder $q) => $q
+                ->whereRaw('LOWER(modelo) LIKE ?', [$like])
+                ->orWhereRaw('LOWER(codigo) LIKE ?', [$like])
+                ->orWhereRaw("LOWER(COALESCE(marca, '') || ' ' || COALESCE(modelo, '')) LIKE ?", [$like])
+                ->orWhereHas('marcaCatalogo', fn ($m) => $m->whereRaw('LOWER(nombre) LIKE ?', [$like]))
+                ->orWhereHas('dispositivos', fn ($d) => $d->buscar($texto)))
+            ->with('marcaCatalogo', 'dispositivos.marca')
+            ->orderByDesc('stock')->orderBy('id')->limit(25)->get()
+            ->map(fn (ArticuloInventario $a) => self::fila('articulo', $a, $precios));
+
+        $equipos = $tipo === 'articulo' ? collect() : EquipoVenta::query()
+            ->whereHas('dispositivo', fn ($d) => $d->buscar($texto))
+            ->with('dispositivo.marca')
+            ->orderBy('id')->limit(15)->get()
+            ->map(fn (EquipoVenta $e) => self::fila('equipo', $e, $precios));
+
+        return response()->json($articulos->concat($equipos)->values());
+    }
+
+    private static function fila(string $tipo, ArticuloInventario|EquipoVenta $p, bool $precios): array
+    {
+        $stock = $p->stock;
+
+        return [
+            'clave' => "{$tipo}:{$p->id}",
+            'tipo' => $tipo,
+            'id' => $p->id,
+            'nombre' => Stock::nombre($p),
+            'detalle' => $p instanceof ArticuloInventario
+                ? collect([$p->calidad, $p->color, $p->con_marco ? 'con marco' : null, $p->codigo ? "Cód. {$p->codigo}" : null])->filter()->implode(' · ')
+                : collect([$p->condicion ? ucfirst($p->condicion) : null, $p->estado_fisico])->filter()->implode(' · '),
+            'precio' => $precios && $p->getRawOriginal('precio_venta') !== null ? Dinero::normalizar($p->getRawOriginal('precio_venta')) : null,
+            'ver_precio' => $precios,
+            'stock' => $stock,
+            'disponible' => $stock !== null && $stock > 0,
+            'aviso' => match (true) {
+                $stock === null => 'Stock sin cargar: no se puede vender hasta cargarlo.',
+                $stock <= 0 => 'Sin stock.',
+                $p->stock_minimo !== null && $stock <= $p->stock_minimo => 'Stock bajo.',
+                default => null,
+            },
+        ];
+    }
+}

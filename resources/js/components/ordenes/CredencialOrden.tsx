@@ -1,0 +1,352 @@
+/**
+ * Ficha de la orden (etapa 13): acceso al dispositivo y tipos de trabajo.
+ *
+ * PanelCredencial
+ * - La página nunca recibe el PIN/patrón/contraseña: solo si hay uno y quién lo cargó.
+ * - "Ver" pide el dato aparte (POST JSON sin caché) y solo con el permiso
+ *   "ver_credenciales" + la contraseña del usuario (vale 15 minutos). Cada intento queda
+ *   registrado. El dato se muestra un rato y se borra de la memoria al cerrar.
+ * - "Eliminar ahora" lo borra antes de tiempo; al entregar o cerrar la orden se borra solo.
+ *
+ * EditorTipos: cambia los tipos de trabajo de la orden.
+ */
+import { router, useForm } from '@inertiajs/react';
+import { Eye, ShieldCheck, Trash2 } from 'lucide-react';
+import type { FormEvent } from 'react';
+import { useEffect, useState } from 'react';
+import { route } from 'ziggy-js';
+import { Campo, Modal, ModalConfirmar, botonPrimario, botonSecundario, inputClase } from '@/components/clientes/ui';
+import AccesoDispositivo from '@/components/ordenes/AccesoDispositivo';
+import PatronDesbloqueo from '@/components/ordenes/PatronDesbloqueo';
+import TiposTrabajo from '@/components/ordenes/TiposTrabajo';
+import { Tarjeta } from '@/components/ordenes/comun';
+import { enviarJson } from '@/lib/http';
+import { usePuede } from '@/lib/permisos';
+import type { OpcionesOrden, OrdenDetalle } from '@/types/operaciones';
+
+const CERRADAS = ['entregado', 'cancelado', 'sin_reparacion'];
+const SEGUNDOS_VISIBLE = 60;
+
+export function PanelCredencial({ orden, opciones }: { orden: OrdenDetalle; opciones: OpcionesOrden }) {
+    const c = orden.credencial;
+    const cerrada = CERRADAS.includes(orden.estado);
+    // Etapa 16A: registrar o quitar exige "credenciales.registrar"; ver, "credenciales.ver" (puede_ver).
+    const registra = usePuede()('credenciales.registrar');
+    const [viendo, setViendo] = useState(false);
+    const [eliminando, setEliminando] = useState(false);
+    const [cargando, setCargando] = useState(false);
+
+    return (
+        <Tarjeta
+            id="acceso"
+            titulo="Acceso al dispositivo"
+            acciones={
+                c?.disponible ? (
+                    <>
+                        {c.puede_ver && (
+                            <button type="button" onClick={() => setViendo(true)} className={botonSecundario}>
+                                <Eye className="size-4" /> Ver
+                            </button>
+                        )}
+                        {registra && (
+                            <button type="button" onClick={() => setEliminando(true)} className={botonSecundario}>
+                                <Trash2 className="size-4" /> Eliminar ahora
+                            </button>
+                        )}
+                    </>
+                ) : (
+                    !cerrada &&
+                    registra &&
+                    !cargando && (
+                        <button type="button" onClick={() => setCargando(true)} className={botonSecundario}>
+                            Registrar desbloqueo
+                        </button>
+                    )
+                )
+            }
+        >
+            <dl className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-3">
+                <div>
+                    <dt className="text-xs font-medium text-gray-500">Método declarado</dt>
+                    <dd className="text-gray-800">{orden.unidad.desbloqueo}</dd>
+                </div>
+                {c && (
+                    <>
+                        <div>
+                            <dt className="text-xs font-medium text-gray-500">Dato guardado</dt>
+                            <dd className="text-gray-800">
+                                {c.disponible ? (
+                                    <span className="inline-flex items-center gap-1 text-green-700">
+                                        <ShieldCheck className="size-4" /> {c.metodo_texto} cifrado
+                                    </span>
+                                ) : (
+                                    <span className="text-gray-500">
+                                        Eliminado {c.eliminada_el}
+                                        {c.motivo_eliminacion && ` · ${c.motivo_eliminacion}`}
+                                    </span>
+                                )}
+                            </dd>
+                        </div>
+                        <div>
+                            <dt className="text-xs font-medium text-gray-500">Registrado</dt>
+                            <dd className="text-gray-800">
+                                {c.registrada_el} {c.registrada_por && `· ${c.registrada_por}`}
+                            </dd>
+                        </div>
+                    </>
+                )}
+            </dl>
+            {c?.disponible && !c.puede_ver && (
+                <p className="mt-3 text-xs text-gray-500">No tenés permiso para ver credenciales. Pedíselo a un administrador.</p>
+            )}
+            {c?.disponible && (
+                <p className="mt-3 text-xs text-gray-500">
+                    Se borra sola al entregar, cancelar o cerrar la orden sin reparación. No sale en comprobantes.
+                </p>
+            )}
+
+            {cargando && <RegistrarCredencial orden={orden} opciones={opciones} onListo={() => setCargando(false)} />}
+
+            {c && c.accesos.length > 0 && (
+                <details className="mt-3">
+                    <summary className="cursor-pointer text-sm font-medium text-gray-700">Registro de accesos ({c.accesos.length})</summary>
+                    <ul className="mt-2 divide-y divide-gray-100 text-sm">
+                        {c.accesos.map((a, i) => (
+                            <li key={i} className="flex flex-wrap justify-between gap-2 py-1.5">
+                                <span>
+                                    {a.accion} · <span className="text-gray-600">{a.usuario}</span>
+                                </span>
+                                <span className="text-xs text-gray-500">{a.fecha}</span>
+                            </li>
+                        ))}
+                    </ul>
+                </details>
+            )}
+
+            {viendo && <VerCredencial orden={orden} onClose={() => setViendo(false)} />}
+
+            <ModalConfirmar
+                abierto={eliminando}
+                titulo="Eliminar credencial"
+                textoBoton="Eliminar"
+                peligro
+                onClose={() => setEliminando(false)}
+                onConfirmar={() =>
+                    router.delete(route('panel.ordenes.credencial.destroy', orden.id), { preserveScroll: true, onFinish: () => setEliminando(false) })
+                }
+            >
+                <p>Se borra el dato de desbloqueo de la orden {orden.numero}. No se puede recuperar; queda registrado quién lo eliminó.</p>
+            </ModalConfirmar>
+        </Tarjeta>
+    );
+}
+
+function RegistrarCredencial({ orden, opciones, onListo }: { orden: OrdenDetalle; opciones: OpcionesOrden; onListo: () => void }) {
+    const conDato = opciones.desbloqueo.filter((o) => ['pin', 'patron', 'contrasena'].includes(o.valor));
+    const inicial = conDato.some((o) => o.valor === orden.desbloqueo_metodo) ? orden.desbloqueo_metodo : 'pin';
+    const { data, setData, post, processing, errors, reset } = useForm({ metodo: inicial, credencial_valor: '', credencial_consentimiento: false });
+
+    const enviar = (e: FormEvent) => {
+        e.preventDefault();
+        post(route('panel.ordenes.credencial.store', orden.id), {
+            preserveScroll: true,
+            onSuccess: () => {
+                reset();
+                onListo();
+            },
+        });
+    };
+
+    return (
+        <form onSubmit={enviar} className="mt-4 space-y-3 rounded-xl border border-gray-200 p-4">
+            <AccesoDispositivo
+                opciones={conDato}
+                metodo={data.metodo}
+                valor={data.credencial_valor}
+                consentimiento={data.credencial_consentimiento}
+                onMetodo={(m) => setData('metodo', m)}
+                onValor={(v) => setData('credencial_valor', v)}
+                onConsentimiento={(v) => setData('credencial_consentimiento', v)}
+                errores={{ metodo: errors.metodo, valor: errors.credencial_valor, consentimiento: errors.credencial_consentimiento }}
+                compacto
+            />
+            <div className="flex justify-end gap-2">
+                <button type="button" onClick={onListo} className={botonSecundario}>
+                    Cancelar
+                </button>
+                <button type="submit" disabled={processing || data.credencial_valor === ''} className={botonPrimario}>
+                    Guardar cifrado
+                </button>
+            </div>
+        </form>
+    );
+}
+
+function VerCredencial({ orden, onClose }: { orden: OrdenDetalle; onClose: () => void }) {
+    const [pidePassword, setPidePassword] = useState(false);
+    const [password, setPassword] = useState('');
+    const [error, setError] = useState<string | null>(null);
+    const [dato, setDato] = useState<{ metodo: string; valor: string } | null>(null);
+    const [restante, setRestante] = useState(SEGUNDOS_VISIBLE);
+    const [procesando, setProcesando] = useState(false);
+
+    const pedir = async (conPassword?: string) => {
+        setProcesando(true);
+        setError(null);
+        try {
+            const r = await enviarJson<{ metodo: string; credencial_valor: string; requiere_password?: boolean }>(
+                route('panel.ordenes.credencial.ver', orden.id),
+                'POST',
+                conPassword ? { password: conPassword } : {},
+            );
+            if (r.ok) {
+                setDato({ metodo: r.datos.metodo, valor: r.datos.credencial_valor });
+                setPidePassword(false);
+            } else if (r.status === 423) {
+                setPidePassword(true);
+            } else {
+                setPidePassword(r.datos.requiere_password === true);
+                setError(r.datos.message ?? 'No se pudo mostrar la credencial.');
+            }
+        } catch {
+            setError('No se pudo conectar con el servidor.');
+        } finally {
+            setPassword('');
+            setProcesando(false);
+        }
+    };
+
+    // Al abrir: si la contraseña se confirmó hace poco, no la vuelve a pedir.
+    useEffect(() => {
+        void pedir();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+
+    // El dato se oculta solo pasado un minuto.
+    useEffect(() => {
+        if (!dato) {
+            return;
+        }
+        if (restante <= 0) {
+            onClose();
+            return;
+        }
+        const t = window.setTimeout(() => setRestante((n) => n - 1), 1000);
+        return () => window.clearTimeout(t);
+    }, [dato, restante, onClose]);
+
+    return (
+        <Modal abierto titulo={`Desbloqueo · ${orden.numero}`} onClose={onClose}>
+            <div className="space-y-4 text-sm">
+                {pidePassword && !dato && (
+                    <form
+                        onSubmit={(e) => {
+                            e.preventDefault();
+                            void pedir(password);
+                        }}
+                        className="space-y-3"
+                    >
+                        <p className="text-gray-700">Por seguridad, confirmá tu contraseña. La consulta queda registrada.</p>
+                        <Campo label="Tu contraseña" error={error ?? undefined}>
+                            <input
+                                type="password"
+                                autoComplete="current-password"
+                                autoFocus
+                                value={password}
+                                onChange={(e) => setPassword(e.target.value)}
+                                className={inputClase}
+                            />
+                        </Campo>
+                        <div className="flex justify-end gap-2">
+                            <button type="button" onClick={onClose} className={botonSecundario}>
+                                Cancelar
+                            </button>
+                            <button type="submit" disabled={procesando || password === ''} className={botonPrimario}>
+                                Confirmar
+                            </button>
+                        </div>
+                    </form>
+                )}
+                {!pidePassword && !dato && (error ? <p className="text-red-600">{error}</p> : <p className="text-gray-500">Verificando…</p>)}
+                {dato && (
+                    <div className="space-y-3">
+                        {dato.metodo === 'patron' ? (
+                            <div className="flex justify-center">
+                                <PatronDesbloqueo valor={dato.valor} soloLectura tamaño={220} />
+                            </div>
+                        ) : (
+                            <p className="rounded-lg bg-gray-100 px-4 py-3 text-center font-mono text-xl tracking-widest break-all whitespace-pre text-gray-900">
+                                {dato.valor}
+                            </p>
+                        )}
+                        <p className="text-center text-xs text-gray-500">Se oculta en {restante} s. No lo copies en notas ni mensajes.</p>
+                        <div className="flex justify-end">
+                            <button type="button" onClick={onClose} className={botonPrimario}>
+                                Ocultar
+                            </button>
+                        </div>
+                    </div>
+                )}
+            </div>
+        </Modal>
+    );
+}
+
+export function EditorTipos({ orden, opciones }: { orden: OrdenDetalle; opciones: OpcionesOrden }) {
+    const [editando, setEditando] = useState(false);
+    const edita = usePuede()('ordenes.editar');
+    const { data, setData, put, processing, errors } = useForm({ tipos_trabajo: orden.tipos_trabajo_ids });
+    // Activos + los que ya tenía la orden (aunque se hayan desactivado después).
+    const todas = [
+        ...opciones.tipos_trabajo,
+        ...orden.tipos_trabajo_asignados.filter((a) => !opciones.tipos_trabajo.some((o) => o.valor === a.valor)),
+    ];
+
+    if (!editando) {
+        return (
+            <div className="flex flex-wrap items-center gap-2">
+                {orden.tipos_trabajo_asignados.length === 0 ? (
+                    <span className="text-sm text-gray-500">Sin clasificar</span>
+                ) : (
+                    orden.tipos_trabajo_asignados.map((t) => (
+                        <span key={t.valor} className="rounded-full bg-brand-50 px-2.5 py-0.5 text-xs font-medium text-brand-700">
+                            {t.texto}
+                            {t.detalle ? ` (${t.detalle})` : ''}
+                        </span>
+                    ))
+                )}
+                {edita && (
+                    <button type="button" onClick={() => setEditando(true)} className="text-xs font-medium text-brand-600 underline">
+                        Cambiar
+                    </button>
+                )}
+            </div>
+        );
+    }
+
+    const err = errors as Record<string, string | undefined>;
+    return (
+        <form
+            onSubmit={(e) => {
+                e.preventDefault();
+                put(route('panel.ordenes.tipos', orden.id), { preserveScroll: true, onSuccess: () => setEditando(false) });
+            }}
+            className="space-y-2"
+        >
+            <TiposTrabajo
+                opciones={todas}
+                valor={data.tipos_trabajo}
+                onChange={(v) => setData('tipos_trabajo', v)}
+                error={err.tipos_trabajo ?? Object.entries(err).find(([k]) => k.startsWith('tipos_trabajo.'))?.[1]}
+            />
+            <div className="flex gap-2">
+                <button type="submit" disabled={processing} className={botonPrimario}>
+                    Guardar
+                </button>
+                <button type="button" onClick={() => setEditando(false)} className={botonSecundario}>
+                    Cancelar
+                </button>
+            </div>
+        </form>
+    );
+}

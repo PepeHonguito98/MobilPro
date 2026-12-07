@@ -8,10 +8,24 @@
  *
  * El estado (abierto/colapsado) NO vive aquí: lo maneja AdminLayout y llega
  * por props. Este componente solo dibuja.
+ *
+ * Etapa 13:
+ * - Logos de Ajustes > Apariencia: "menu" con el menú expandido y "compacto" con el
+ *   menú contraído. Sin logo subido se ve el predeterminado (M + MobilPro).
+ * - Etapa 21.8: Mi perfil, Cambiar contraseña, Preferencias y Ajustes pasaron al menú de usuario.
+ *
+ * Etapa 14: menú en grupos (Inicio · Acciones rápidas · Gestión · Inventario ·
+ * Análisis) con separadores, y al final el bloque "Administración" (Ventas,
+ * Catálogo, Proveedores y Ajustes). Con el menú contraído se ven solo los íconos
+ * y las líneas separadoras. La opción activa es la de dirección más larga que
+ * coincide con la página (así "Nueva orden" no marca también "Órdenes").
  */
 import { Link, usePage } from "@inertiajs/react";
+import type { ReactNode } from "react";
 import { route } from "ziggy-js";
-import { navItems } from "./navigation";
+import { usePuede } from "@/lib/permisos";
+import type { NavItem } from "./navigation";
+import { adminItems as todosAdmin, navGrupos as todosGrupos } from "./navigation";
 
 type Props = {
     collapsed: boolean; // escritorio: solo iconos
@@ -21,8 +35,32 @@ type Props = {
 
 export default function Sidebar({ collapsed, mobileOpen, onNavigate }: Props) {
     // URL actual que conoce Inertia, por ejemplo "/dashboard/settings/profile".
-    const { url } = usePage();
+    const { url, props } = usePage();
     const currentPath = url.split("?")[0];
+    const logos = props.apariencia?.logos;
+
+    // Etapa 16A: cada usuario ve solo las opciones de su rol (los grupos vacíos no se
+    // muestran). Es solo visual: Laravel controla cada ruta.
+    const puede = usePuede();
+    const visible = (item: NavItem) => !item.capacidad || puede(item.capacidad);
+    const navGrupos = todosGrupos
+        .map((g) => ({ ...g, items: g.items.filter(visible) }))
+        .filter((g) => g.items.length > 0);
+    const adminItems = todosAdmin.filter(visible);
+    // Etapa 21.8: Mi perfil, Cambiar contraseña, Preferencias y Ajustes están en el menú de usuario.
+
+    // La opción activa: la que coincide con la dirección más larga.
+    const todas = [...navGrupos.flatMap((g) => g.items), ...adminItems];
+    const ruta = (item: NavItem) => new URL(route(item.route)).pathname;
+    const activa = todas
+        .filter(
+            (item) =>
+                currentPath === ruta(item) ||
+                (ruta(item) !== "/panel" &&
+                    currentPath.startsWith(ruta(item) + "/")),
+        )
+        .sort((a, b) => ruta(b).length - ruta(a).length)[0];
+    const esActivo = (item: NavItem) => activa?.route === item.route;
 
     return (
         <aside
@@ -39,77 +77,157 @@ export default function Sidebar({ collapsed, mobileOpen, onNavigate }: Props) {
             <div
                 className={`flex items-center pt-8 pb-7 ${collapsed ? "lg:justify-center" : ""}`}
             >
-                <Link href={route("panel")} className="flex items-center gap-2">
-                    <span className="bg-brand-500 flex size-8 items-center justify-center rounded-lg font-bold text-white">
-                        M
+                <Link
+                    href={route("panel")}
+                    className="flex items-center gap-2"
+                    aria-label="MobilPro — Inicio"
+                >
+                    {/* Expandido (y siempre en móvil) */}
+                    <span className={collapsed ? "lg:hidden" : ""}>
+                        {logos?.menu ? (
+                            <img
+                                src={logos.menu}
+                                alt="MobilPro"
+                                className="h-9 max-w-[200px] object-contain"
+                            />
+                        ) : (
+                            <LogoPredeterminado conNombre />
+                        )}
                     </span>
-                    <span
-                        className={`text-xl font-semibold text-gray-900 ${collapsed ? "lg:hidden" : ""}`}
-                    >
-                        MobilPro
-                    </span>
+                    {/* Contraído (solo escritorio) */}
+                    {collapsed && (
+                        <span className="hidden lg:block">
+                            {logos?.compacto ? (
+                                <img
+                                    src={logos.compacto}
+                                    alt="MobilPro"
+                                    className="size-9 object-contain"
+                                />
+                            ) : (
+                                <LogoPredeterminado />
+                            )}
+                        </span>
+                    )}
                 </Link>
             </div>
 
             {/* Opciones */}
-            <nav className="custom-scrollbar flex-1 overflow-y-auto">
-                <h2
-                    className={`mb-4 text-xs text-gray-400 uppercase ${collapsed ? "lg:hidden" : ""}`}
-                >
-                    Menú
-                </h2>
+            <nav className="custom-scrollbar flex-1 overflow-y-auto pb-6">
+                {navGrupos.map((grupo) => (
+                    <div
+                        key={grupo.titulo}
+                        className={
+                            grupo.separador
+                                ? "mt-3 border-t border-gray-100 pt-3"
+                                : "mt-2"
+                        }
+                    >
+                        <h2
+                            className={`mb-1.5 px-3 text-[11px] font-medium tracking-wide text-gray-400 uppercase ${collapsed ? "lg:hidden" : ""}`}
+                        >
+                            {grupo.titulo}
+                        </h2>
+                        <ul className="flex flex-col gap-0.5">
+                            {grupo.items.map((item) => (
+                                <li key={item.route}>
+                                    <Opcion
+                                        item={item}
+                                        active={esActivo(item)}
+                                        collapsed={collapsed}
+                                        onNavigate={onNavigate}
+                                        compacta={grupo.rapido}
+                                    />
+                                </li>
+                            ))}
+                        </ul>
+                    </div>
+                ))}
 
-                <ul className="flex flex-col gap-1">
-                    {navItems.map((item) => {
-                        const href = route(item.route);
-                        const active = new URL(href).pathname === currentPath;
+                {/* Administración: historial y datos de base, separados de la operación diaria */}
+                <div className="mt-5 border-t border-gray-200 pt-3">
+                    <h2
+                        className={`mb-1.5 px-3 text-[11px] font-medium tracking-wide text-gray-400 uppercase ${collapsed ? "lg:hidden" : ""}`}
+                    >
+                        Administración
+                    </h2>
+                <ul className="flex flex-col gap-0.5">
+                    {adminItems.map((item) => (
+                        <li key={item.route}>
+                            <Opcion
+                                item={item}
+                                active={esActivo(item)}
+                                collapsed={collapsed}
+                                onNavigate={onNavigate}
+                                compacta
+                            />
+                        </li>
+                    ))}
 
-                        const className = `group menu-item ${active ? "menu-item-active" : "menu-item-inactive"} ${collapsed ? "lg:justify-center" : ""}`;
-
-                        const content = (
-                            <>
-                                <span
-                                    className={
-                                        active
-                                            ? "menu-item-icon-active"
-                                            : "menu-item-icon-inactive"
-                                    }
-                                >
-                                    {item.icon}
-                                </span>
-                                <span className={collapsed ? "lg:hidden" : ""}>
-                                    {item.label}
-                                </span>
-                            </>
-                        );
-
-                        return (
-                            <li key={item.route}>
-                                {item.inertia ? (
-                                    // Página Inertia: navegación sin recargar.
-                                    <Link
-                                        href={href}
-                                        className={className}
-                                        onClick={onNavigate}
-                                        title={item.label}
-                                    >
-                                        {content}
-                                    </Link>
-                                ) : (
-                                    // Página Blade: enlace HTML normal.
-                                    <a
-                                        href={href}
-                                        className={className}
-                                        title={item.label}
-                                    >
-                                        {content}
-                                    </a>
-                                )}
-                            </li>
-                        );
-                    })}
                 </ul>
+                </div>
             </nav>
         </aside>
+    );
+}
+
+function LogoPredeterminado({ conNombre = false }: { conNombre?: boolean }) {
+    return (
+        <span className="flex items-center gap-2">
+            <span className="bg-brand-500 flex size-8 items-center justify-center rounded-lg font-bold text-white">
+                M
+            </span>
+            {conNombre && (
+                <span className="text-secundario text-xl font-semibold">
+                    MobilPro
+                </span>
+            )}
+        </span>
+    );
+}
+
+function Opcion({
+    item,
+    active,
+    collapsed,
+    onNavigate,
+    compacta = false,
+}: {
+    item: NavItem;
+    active: boolean;
+    collapsed: boolean;
+    onNavigate: () => void;
+    compacta?: boolean;
+}) {
+    const href = route(item.route);
+    const className = `group menu-item ${active ? "menu-item-active" : "menu-item-inactive"} ${collapsed ? "lg:justify-center" : ""} ${compacta ? "py-1.5! text-[13px]!" : ""}`;
+
+    const content: ReactNode = (
+        <>
+            <span
+                className={
+                    active ? "menu-item-icon-active" : "menu-item-icon-inactive"
+                }
+            >
+                {item.icon}
+            </span>
+            <span className={collapsed ? "lg:hidden" : ""}>{item.label}</span>
+        </>
+    );
+
+    return item.inertia ? (
+        // Página Inertia: navegación sin recargar.
+        <Link
+            href={href}
+            className={className}
+            onClick={onNavigate}
+            title={item.label}
+        >
+            {content}
+        </Link>
+    ) : (
+        // Página Blade: enlace HTML normal.
+        <a href={href} className={className} title={item.label}>
+            {content}
+        </a>
     );
 }

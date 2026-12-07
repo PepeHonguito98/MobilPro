@@ -2,26 +2,28 @@
 
 namespace App\Http\Requests;
 
+use App\Support\Permisos\ReglasContrasena;
 use Illuminate\Foundation\Http\FormRequest;
 
+/**
+ * Cambiar la contraseña desde "Cambiar contraseña". Etapa 16A: mismas reglas que el
+ * restablecimiento y la invitación (antes alcanzaba con 8 caracteres).
+ */
 class UpdatePasswordRequest extends FormRequest
 {
     public function messages(): array
     {
         return [
-            'current_password.required' => 'Debes ingresar tu contraseña actual.',
+            'current_password.required' => 'Ingresá tu contraseña actual.',
             'current_password.current_password' => 'La contraseña actual es incorrecta.',
-            'password.required' => 'La Nueva Contraseña no puede ir vacia',
-            'password.min' => 'La Contraseña debe tener al menos :min caracteres.',
-            'password.confirmed' => 'Las Nuevas Contraseñas no coinciden.',
-        ];
+        ] + ReglasContrasena::mensajes();
     }
 
     public function rules(): array
     {
         return [
             'current_password' => ['required', 'current_password'],
-            'password' => ['required', 'confirmed', 'min:8'],
+            'password' => ReglasContrasena::reglas(),
         ];
     }
 }

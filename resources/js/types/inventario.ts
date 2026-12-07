@@ -1,0 +1,91 @@
+/**
+ * Tipos del módulo de inventario, catálogo de dispositivos y proveedores.
+ * Reflejan lo que envían los controladores de Laravel.
+ */
+
+/** Salida de App\Support\Inventario\NombreArticulo::para(). */
+export type NombreArticuloDatos = {
+    marca: string; // marca del artículo (catálogo; se muestra solo si no tiene compatibilidades)
+    mostrar_marca: boolean;
+    // Compatibles del catálogo: marca del dispositivo, y si se escribe (una vez por grupo).
+    // principal = modelo principal del artículo (va primero si no hay búsqueda).
+    compatibles: { id: number; marca: string; mostrar_marca: boolean; modelo: string; principal: boolean; coincide: boolean }[];
+    hay_busqueda: boolean;
+    calidad: string | null;
+    con_marco: boolean;
+    color: string | null;
+    extras: string[]; // calidad, "C/M" y color, en orden y sin repetir lo que ya dice el texto original
+    proveedor: string | null;
+    modelo_original: string;
+    texto: string; // el mismo nombre en texto plano
+};
+
+/** Resultado del buscador de dispositivos (selector de compatibilidades). */
+export type DispositivoOpcion = {
+    id: number;
+    marca: string;
+    modelo: string;
+    /** Etapa 15 (búsqueda con ?detalle=1). */
+    tipo?: string;
+    /** 4G / 5G solo si el catálogo lo respalda; null = sin confirmar. */
+    variante?: string | null;
+    /** Modelo con la variante: «Galaxy A17 4G». */
+    etiqueta?: string;
+    /** Código técnico que coincidió con lo buscado (ej.: SM-A175F). */
+    codigo?: string | null;
+    codigos?: string[];
+};
+
+/** Marca del catálogo (tabla marcas). */
+export type MarcaOpcion = {
+    id: number;
+    nombre: string;
+};
+
+export type ProveedorOpcion = {
+    id: number;
+    nombre: string;
+};
+
+export type ProveedorDeArticulo = {
+    proveedor_id: number | '';
+    coste_usdt: number | '' | null;
+    referencia: string | null;
+    observaciones: string | null;
+    preferido: boolean;
+};
+
+export type Paginado<T> = {
+    data: T[];
+    current_page: number;
+    last_page: number;
+    from: number | null;
+    to: number | null;
+    total: number;
+};
+
+/** Fila del listado de inventario (InventarioController::index). */
+export type ArticuloListado = {
+    id: number;
+    foto?: { url: string; credito: string } | null; // etapa 14: solo en la demo
+    marca: string;
+    modelo: string;
+    nombre: NombreArticuloDatos;
+    codigos_tecnicos: string[]; // columna "Modelos técnicos"
+    precio: number | null; // null = sin permiso "inventario.precios" (etapa 16B)
+    stock: number;
+    stock_minimo: number;
+    en_camino: number;
+    estado: 'disponible' | 'bajo' | 'sin_stock';
+    proveedor: string | null; // proveedor preferido
+    calidad: string | null;
+    con_marco: boolean;
+    color: string | null; // null = negro o sin dato (se guardan igual)
+    /** Ficha de consulta rápida (solo lectura). */
+    detalle: {
+        codigo: string | null;
+        descripcion: string | null;
+        compatibles: { id: number; marca: string | null; modelo: string; principal: boolean; codigos: string[] }[];
+        proveedores: { nombre: string; preferido: boolean; referencia: string | null; observaciones: string | null }[];
+    };
+};

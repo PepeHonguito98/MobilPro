@@ -1,0 +1,24 @@
+{
+    "descripcion": "Fotos ilustrativas de la demo (etapa 14). Solo se muestran en modo simulación; nunca en la base real. Fuente: Wikimedia Commons. Autor y licencia verificados con la API de Commons el 2026-12-04. Se bajan con `php artisan demo:fotos` (miniaturas de 480 px).",
+    "fotos": [
+        { "archivo": "equipo-samsung-1.jpg", "tipo": "equipo", "marca": "SAMSUNG", "titulo": "File:Samsung Galaxy S20.jpg", "autor": "Danish971", "licencia": "CC BY-SA 4.0" },
+        { "archivo": "equipo-samsung-2.jpg", "tipo": "equipo", "marca": "SAMSUNG", "titulo": "File:Smartphone Samsung Galaxy J3 2016.jpg", "autor": "Gzen92", "licencia": "CC BY-SA 4.0" },
+        { "archivo": "equipo-samsung-3.jpg", "tipo": "equipo", "marca": "SAMSUNG", "titulo": "File:Galaxy Fold - 1.jpg", "autor": "KKPCW", "licencia": "CC BY-SA 4.0" },
+        { "archivo": "equipo-motorola-1.jpg", "tipo": "equipo", "marca": "MOTOROLA", "titulo": "File:Motorola Moto G31 2021 model.jpg", "autor": "LeonaardoG", "licencia": "CC BY-SA 4.0" },
+        { "archivo": "equipo-motorola-2.jpg", "tipo": "equipo", "marca": "MOTOROLA", "titulo": "File:Motorola Moto G 2014 (15060889067).jpg", "autor": "Maurizio Pesce", "licencia": "CC BY 2.0" },
+        { "archivo": "equipo-redmi-1.jpg", "tipo": "equipo", "marca": "REDMI", "titulo": "File:Redmi Note 12 front.jpg", "autor": "Maksdroider", "licencia": "CC BY-SA 4.0" },
+        { "archivo": "equipo-redmi-2.jpg", "tipo": "equipo", "marca": "REDMI", "titulo": "File:Xiaomi Redmi Note 4 Front.jpg", "autor": "Dqwyy", "licencia": "CC0" },
+        { "archivo": "equipo-redmi-3.jpg", "tipo": "equipo", "marca": "REDMI", "titulo": "File:Redmi note 4 gold Lecet.jpg", "autor": "Oppoa7menolakpunah", "licencia": "CC0" },
+        { "archivo": "equipo-xiaomi-1.jpg", "tipo": "equipo", "marca": "XIAOMI", "titulo": "File:Xiaomi Redmi Note 10 Pro.jpg", "autor": "Petar Milošević", "licencia": "CC BY-SA 4.0" },
+        { "archivo": "equipo-apple-1.jpg", "tipo": "equipo", "marca": "APPLE", "titulo": "File:IPhone 11 RED.jpg", "autor": "Ahmadkurdi44", "licencia": "CC BY-SA 4.0" },
+        { "archivo": "equipo-apple-2.jpg", "tipo": "equipo", "marca": "APPLE", "titulo": "File:2019-12-22 IPhone 11 Pro.jpg", "autor": "Shinji", "licencia": "CC BY 2.0" },
+        { "archivo": "equipo-huawei-1.jpg", "tipo": "equipo", "marca": "HUAWEI", "titulo": "File:Huawei P30.jpg", "autor": "TGspot", "licencia": "CC BY-SA 4.0" },
+        { "archivo": "equipo-huawei-2.jpg", "tipo": "equipo", "marca": "HUAWEI", "titulo": "File:Huawei P8 smartphone (16540589854).jpg", "autor": "Maurizio Pesce", "licencia": "CC BY 2.0" },
+        { "archivo": "modulo-1.jpg", "tipo": "modulo", "titulo": "File:Insides of Redmi Note 4X.jpg", "autor": "AlienYT", "licencia": "CC BY-SA 4.0" },
+        { "archivo": "modulo-2.jpg", "tipo": "modulo", "titulo": "File:Redmi Note 4 inside 20170915.jpg", "autor": "YipH", "licencia": "CC BY-SA 4.0" },
+        { "archivo": "modulo-3.jpg", "tipo": "modulo", "titulo": "File:IPhonedriod.Repairservice’s 02.jpg", "autor": "Phonerepair1", "licencia": "CC BY-SA 4.0" },
+        { "archivo": "modulo-4.jpg", "tipo": "modulo", "titulo": "File:Fairphone 3 modules on display.jpg", "autor": "PKFP", "licencia": "CC BY-SA 4.0" },
+        { "archivo": "modulo-5.jpg", "tipo": "modulo", "titulo": "File:Smartphone cracked screen.jpg", "autor": "Sygmoral", "licencia": "CC BY-SA 4.0" },
+        { "archivo": "modulo-6.jpg", "tipo": "modulo", "titulo": "File:Samsung Galaxy S2 shattered screen.jpg", "autor": "Ashwin Kumar", "licencia": "CC BY-SA 2.0" }
+    ]
+}

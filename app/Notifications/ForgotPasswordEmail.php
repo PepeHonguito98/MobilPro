@@ -3,7 +3,6 @@
 namespace App\Notifications;
 
 use Illuminate\Bus\Queueable;
-use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 
@@ -35,7 +34,8 @@ class ForgotPasswordEmail extends Notification
     public function toMail(object $notifiable): MailMessage
     {
 
-        $url = url("/auth/reset-password/{$this->token}?email={$notifiable->email}");;
+        // Etapa 16A: el email va codificado (un "+" en la dirección rompía el enlace).
+        $url = route('password.reset', ['token' => $this->token, 'email' => $notifiable->email]);
 
         return (new MailMessage)
             ->subject('Restablecer Contraseña')
@@ -43,7 +43,7 @@ class ForgotPasswordEmail extends Notification
             ->line('Recibiste este correo electrónico porque recibimos una solicitud de restablecimiento de contraseña para tu cuenta.')
             ->action('Restablecer Contraseña', $url)
             ->line('Si no solicitaste un restablecimiento de contraseña, no se requiere ninguna acción adicional.')
-            ->salutation('Saludos, ' . config('app.name'));
+            ->salutation('Saludos, '.config('app.name'));
     }
 
     /**

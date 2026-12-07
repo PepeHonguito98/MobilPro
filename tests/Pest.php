@@ -14,6 +14,9 @@ use Tests\TestCase;
 |
 */
 
+// Ayudantes de las etapas 17 a 20.
+require_once __DIR__.'/Soporte/Etapa17.php';
+
 pest()->extend(TestCase::class)
     ->use(RefreshDatabase::class)
     ->in('Feature');

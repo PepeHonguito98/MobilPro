@@ -4,13 +4,55 @@ use App\Http\Controllers\Auth\ForgotPasswordController;
 use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\Auth\RegisterController;
 use App\Http\Controllers\Auth\ResetPasswordController;
-use App\Http\Controllers\Panel\Inventario\InventarioController;
-
 use App\Http\Controllers\BudgetChatController;
 use App\Http\Controllers\BudgetController;
 use App\Http\Controllers\ExpenseController;
-
 use App\Http\Controllers\LogoutController;
+use App\Http\Controllers\Panel\Ajustes\AjustesController;
+use App\Http\Controllers\Panel\Ajustes\MarcaController;
+use App\Http\Controllers\Panel\Ajustes\ModoVistaController;
+use App\Http\Controllers\Panel\Ajustes\PreferenciasController;
+use App\Http\Controllers\Panel\Clientes\ClienteBusquedaController;
+use App\Http\Controllers\Panel\Clientes\ClienteContactoController;
+use App\Http\Controllers\Panel\Clientes\ClienteController;
+use App\Http\Controllers\Panel\Clientes\ClienteMovimientoController;
+use App\Http\Controllers\Panel\Dispositivos\CatalogoRapidoController;
+use App\Http\Controllers\Panel\Dispositivos\DispositivoController;
+use App\Http\Controllers\Panel\Dispositivos\PreferenciasDispositivosController;
+use App\Http\Controllers\Panel\Equipos\EquipoVentaController;
+use App\Http\Controllers\Panel\Equipos\PreferenciasEquiposController;
+use App\Http\Controllers\Panel\Finanzas\CajaController;
+use App\Http\Controllers\Panel\Finanzas\ContabilidadController;
+use App\Http\Controllers\Panel\Finanzas\CostoController;
+use App\Http\Controllers\Panel\Finanzas\GastoController;
+use App\Http\Controllers\Panel\Finanzas\InformeController;
+use App\Http\Controllers\Panel\Finanzas\ProveedorCuentaController;
+use App\Http\Controllers\Panel\Inventario\ArticuloInventarioController;
+use App\Http\Controllers\Panel\Inventario\ColumnasInventarioController;
+use App\Http\Controllers\Panel\Inventario\InventarioController;
+use App\Http\Controllers\Panel\Operaciones\AnalisisController;
+use App\Http\Controllers\Panel\Operaciones\FotosDemoController;
+use App\Http\Controllers\Panel\Operaciones\OperacionesController;
+use App\Http\Controllers\Panel\Operaciones\PresenciaController;
+use App\Http\Controllers\Panel\Operaciones\RendimientoController;
+use App\Http\Controllers\Panel\Ordenes\CronometroController;
+use App\Http\Controllers\Panel\Ordenes\OrdenAccionController;
+use App\Http\Controllers\Panel\Ordenes\OrdenControlController;
+use App\Http\Controllers\Panel\Ordenes\OrdenController;
+use App\Http\Controllers\Panel\Ordenes\OrdenCredencialController;
+use App\Http\Controllers\Panel\Ordenes\PactadasController;
+use App\Http\Controllers\Panel\Ordenes\SolicitudesController;
+use App\Http\Controllers\Panel\Ordenes\TableroController;
+use App\Http\Controllers\Panel\Proveedores\ProveedorController;
+use App\Http\Controllers\Panel\Simulacion\CorridasController;
+use App\Http\Controllers\Panel\Simulacion\InformesController;
+use App\Http\Controllers\Panel\Simulacion\NegocioController;
+use App\Http\Controllers\Panel\Simulacion\PersonalController;
+use App\Http\Controllers\Panel\Simulacion\SimulacionController;
+use App\Http\Controllers\Panel\Usuarios\UsuarioController;
+use App\Http\Controllers\Panel\Ventas\ProductoBusquedaController;
+use App\Http\Controllers\Panel\Ventas\VentaController;
+use App\Http\Controllers\Panel\VistaPreviaRolController;
 use App\Http\Controllers\PanelController;
 use App\Http\Controllers\SubscriptionCheckoutController;
 use App\Http\Controllers\SubscriptionController;
@@ -22,59 +64,330 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 
+// Etapa 17A: antes la condición era auth() (siempre verdadera): ahora se mira la sesión.
 Route::get('/', function () {
-    return view('home');
+    return auth()->check() ? redirect()->route('panel') : redirect()->route('login');
 })->name('home');
 
 // Rutas de autenticación (Authentication Routes)
-    Route::get('/auth/login', [LoginController::class, 'index'])->name('login');
-    Route::post('/auth/login', [LoginController::class, 'store'])->name('login.store');
-    Route::get('/auth/register', [RegisterController::class, 'index'])->name('register');
-    Route::post('/auth/register', [RegisterController::class, 'store'])->name('register.store');
+Route::get('/auth/login', [LoginController::class, 'index'])->name('login');
+Route::post('/auth/login', [LoginController::class, 'store'])->middleware('throttle:10,1')->name('login.store');
+// Etapa 16A: registro público cerrado. Las rutas siguen existiendo solo para redirigir
+// (al panel con sesión, al login sin ella); ninguna crea cuentas.
+Route::get('/auth/register', [RegisterController::class, 'index'])->name('register');
+Route::post('/auth/register', [RegisterController::class, 'store'])->name('register.store');
 
 //
 
 // Rutas de verificación de correo electrónico (Email Verification Routes)
-    Route::get('email/verify/{id}/{hash}', function (EmailVerificationRequest $request) {
-        $request->fulfill();
-        return redirect()->route('dashboard')->with('success', 'Tu cuenta ha sido verificada exitosamente.');
-    })->middleware(['auth', 'signed'])->name('verification.verify');
+Route::get('email/verify/{id}/{hash}', function (EmailVerificationRequest $request) {
+    $request->fulfill();
 
-    Route::get('email/verify', function () {
-        return view('auth.verify-email');
-    })->middleware('auth')->name('verification.notice');
+    // MobilPro: después de verificar se entra al panel (antes iba al tablero de CashTrackr).
+    return redirect()->route('panel')->with('success', 'Tu cuenta ha sido verificada exitosamente.');
+})->middleware(['auth', 'signed'])->name('verification.verify');
 
-    Route::post('email/verification-notification', function (Request $request) {
-        
-        // dd($request->user());
+Route::get('email/verify', function (Request $request) {
+    // Si ya está verificada, no tiene sentido mostrar el aviso.
+    if ($request->user()->hasVerifiedEmail()) {
+        return redirect()->route('panel');
+    }
 
-        $request->user()->sendEmailVerificationNotification();
-        return back()->with('success', 'Correo de verificación reenviado.');
-    })->middleware(['auth', 'throttle:1,1'])->name('verification.send');
+    return Inertia::render('Registro/VerificarEmail', ['email' => $request->user()->email]);
+})->middleware('auth')->name('verification.notice');
+
+Route::post('email/verification-notification', function (Request $request) {
+
+    // dd($request->user());
+
+    $request->user()->sendEmailVerificationNotification();
+
+    return back()->with('success', 'Correo de verificación reenviado.');
+})->middleware(['auth', 'throttle:1,1'])->name('verification.send');
 //
 
 // Olvidé mi contraseña (Forgot Password)
-    Route::get('/auth/forgot-password', [ForgotPasswordController::class, 'index'])->name('password.request');
-    Route::post('/auth/forgot-password', [ForgotPasswordController::class, 'store'])->name('password.email');
-    Route::get('/auth/reset-password/{token}', [ResetPasswordController::class, 'index'])->name('password.reset');
-    Route::post('/auth/reset-password', [ResetPasswordController::class, 'store'])->name('password.update');
+Route::get('/auth/forgot-password', [ForgotPasswordController::class, 'index'])->name('password.request');
+Route::post('/auth/forgot-password', [ForgotPasswordController::class, 'store'])->name('password.email');
+Route::get('/auth/reset-password/{token}', [ResetPasswordController::class, 'index'])->name('password.reset');
+Route::post('/auth/reset-password', [ResetPasswordController::class, 'store'])->name('password.update');
 //
 
 // Cerrar sesión (Logout)
 Route::post('/auth/logout', [LogoutController::class, 'store'])->name('logout.store');
+// Sesión vencida (419 por token CSRF vencido): pantalla propia, sin depender de la sesión; no redirige (sin bucles).
+Route::get('/auth/sesion-vencida', fn () => view('auth.sesion-vencida'))->name('sesion.vencida');
 
 // Panel administrativo MobilPro (Inertia + AdminLayout)
 Route::get('/panel', [PanelController::class, 'index'])->name('panel');
-Route::get('/panel/inventario', [InventarioController::class, 'index'])->name('panel.inventario');
+// Panel flotante del programador: vista previa de roles (solo superadministrador; se controla en el controlador).
+Route::put('/panel/vista-previa-rol', [VistaPreviaRolController::class, 'update'])->middleware('auth')->name('panel.vista-previa-rol');
+Route::get('/panel/inventario', [InventarioController::class, 'index'])->can('inventario.ver')->name('panel.inventario');
 
+// Artículos de inventario (crear / editar con compatibilidades y proveedores).
+// create y edit aceptan ?volver=URL-del-listado: al guardar se vuelve ahí con un cartel de éxito.
+// Los controladores de /panel/* exigen sesión iniciada (atributos #[Middleware('auth')]).
+Route::get('/panel/inventario/nuevo', [ArticuloInventarioController::class, 'create'])->can('inventario.editar')->name('panel.inventario.create');
+Route::post('/panel/inventario', [ArticuloInventarioController::class, 'store'])->can('inventario.editar')->name('panel.inventario.store');
+Route::get('/panel/inventario/{articulo}/editar', [ArticuloInventarioController::class, 'edit'])->can('inventario.editar')->name('panel.inventario.edit');
+Route::put('/panel/inventario/{articulo}', [ArticuloInventarioController::class, 'update'])->can('inventario.editar')->name('panel.inventario.update');
 
+// Columnas visibles del listado de módulos (se guardan por usuario).
+Route::put('/panel/preferencias/columnas-inventario', [ColumnasInventarioController::class, 'update'])->can('inventario.ver')->name('panel.preferencias.columnas-inventario');
+// Vista y columnas de la pantalla Dispositivos (solo preferencias del usuario).
+Route::put('/panel/preferencias/dispositivos', [PreferenciasDispositivosController::class, 'update'])->can('catalogo.ver')->name('panel.preferencias.dispositivos');
+Route::put('/panel/preferencias/equipos', [PreferenciasEquiposController::class, 'update'])->can('equipos.ver')->name('panel.preferencias.equipos');
+
+// Equipos para la venta (inventario comercial, independiente de los módulos).
+Route::get('/panel/equipos', [EquipoVentaController::class, 'index'])->can('equipos.ver')->name('panel.equipos.index');
+Route::get('/panel/equipos/nuevo', [EquipoVentaController::class, 'create'])->can('equipos.editar')->name('panel.equipos.create');
+Route::post('/panel/equipos', [EquipoVentaController::class, 'store'])->can('equipos.editar')->name('panel.equipos.store');
+Route::get('/panel/equipos/{equipo}/editar', [EquipoVentaController::class, 'edit'])->can('equipos.editar')->name('panel.equipos.edit');
+Route::put('/panel/equipos/{equipo}', [EquipoVentaController::class, 'update'])->can('equipos.editar')->name('panel.equipos.update');
+
+// Catálogo de dispositivos
+Route::get('/panel/dispositivos', [DispositivoController::class, 'index'])->can('catalogo.ver')->name('panel.dispositivos.index');
+Route::get('/panel/dispositivos/buscar', [DispositivoController::class, 'buscar'])->can('catalogo.ver')->name('panel.dispositivos.buscar');
+// Alta rápida (JSON) desde el formulario de artículo, con confirmación del usuario y sin duplicar.
+Route::post('/panel/dispositivos/rapido', [CatalogoRapidoController::class, 'crearDispositivo'])->can('catalogo.crear')->name('panel.dispositivos.rapido');
+Route::post('/panel/marcas/rapida', [CatalogoRapidoController::class, 'crearMarca'])->can('catalogo.crear')->name('panel.marcas.rapida');
+Route::get('/panel/dispositivos/nuevo', [DispositivoController::class, 'create'])->can('catalogo.crear')->name('panel.dispositivos.create');
+Route::post('/panel/dispositivos', [DispositivoController::class, 'store'])->can('catalogo.crear')->name('panel.dispositivos.store');
+Route::get('/panel/dispositivos/{dispositivo}/editar', [DispositivoController::class, 'edit'])->can('catalogo.editar')->name('panel.dispositivos.edit');
+Route::put('/panel/dispositivos/{dispositivo}', [DispositivoController::class, 'update'])->can('catalogo.editar')->name('panel.dispositivos.update');
+
+// Proveedores
+Route::get('/panel/proveedores', [ProveedorController::class, 'index'])->can('proveedores.ver')->name('panel.proveedores.index');
+Route::post('/panel/proveedores', [ProveedorController::class, 'store'])->can('proveedores.editar')->name('panel.proveedores.store');
+Route::put('/panel/proveedores/{proveedor}', [ProveedorController::class, 'update'])->can('proveedores.editar')->name('panel.proveedores.update');
+Route::patch('/panel/proveedores/{proveedor}/activo', [ProveedorController::class, 'toggle'])->can('proveedores.editar')->name('panel.proveedores.toggle');
+
+// Clientes y cuentas corrientes. Las rutas anidadas usan scopeBindings(): un contacto o un
+// movimiento de otro cliente da 404 aunque se manipule la URL. Los dados de baja (baja lógica)
+// solo se pueden ver y restaurar.
+Route::get('/panel/clientes', [ClienteController::class, 'index'])->can('clientes.ver')->name('panel.clientes.index');
+Route::get('/panel/clientes/nuevo', [ClienteController::class, 'create'])->can('clientes.crear')->name('panel.clientes.create');
+Route::post('/panel/clientes', [ClienteController::class, 'store'])->can('clientes.crear')->name('panel.clientes.store');
+Route::get('/panel/clientes/{cliente}', [ClienteController::class, 'show'])->withTrashed()->can('clientes.ver')->name('panel.clientes.show');
+Route::get('/panel/clientes/{cliente}/editar', [ClienteController::class, 'edit'])->can('clientes.editar')->name('panel.clientes.edit');
+Route::put('/panel/clientes/{cliente}', [ClienteController::class, 'update'])->can('clientes.editar')->name('panel.clientes.update');
+Route::delete('/panel/clientes/{cliente}', [ClienteController::class, 'destroy'])->can('clientes.eliminar')->name('panel.clientes.destroy');
+Route::patch('/panel/clientes/{cliente}/restaurar', [ClienteController::class, 'restore'])->withTrashed()->can('clientes.eliminar')->name('panel.clientes.restore');
+Route::patch('/panel/clientes/{cliente}/categoria', [ClienteController::class, 'categoria'])->can('clientes.editar')->name('panel.clientes.categoria');
+Route::scopeBindings()->group(function () {
+    Route::post('/panel/clientes/{cliente}/contactos', [ClienteContactoController::class, 'store'])->can('clientes.editar')->name('panel.clientes.contactos.store');
+    Route::put('/panel/clientes/{cliente}/contactos/{contacto}', [ClienteContactoController::class, 'update'])->can('clientes.editar')->name('panel.clientes.contactos.update');
+    Route::patch('/panel/clientes/{cliente}/contactos/{contacto}/principal', [ClienteContactoController::class, 'principal'])->can('clientes.editar')->name('panel.clientes.contactos.principal');
+    Route::delete('/panel/clientes/{cliente}/contactos/{contacto}', [ClienteContactoController::class, 'destroy'])->can('clientes.editar')->name('panel.clientes.contactos.destroy');
+    Route::post('/panel/clientes/{cliente}/movimientos', [ClienteMovimientoController::class, 'store'])->can('cuentas.cobrar')->name('panel.clientes.movimientos.store');
+    Route::post('/panel/clientes/{cliente}/movimientos/{movimiento}/revertir', [ClienteMovimientoController::class, 'revertir'])->can('cuentas.anular')->name('panel.clientes.movimientos.revertir');
+});
+
+// Buscadores (JSON) para elegir cliente o producto sin salir del formulario, y alta rápida de cliente.
+Route::get('/panel/buscar/clientes', [ClienteBusquedaController::class, 'buscar'])->can('clientes.ver')->name('panel.buscar.clientes');
+Route::post('/panel/clientes/rapido', [ClienteBusquedaController::class, 'rapido'])->can('clientes.crear')->name('panel.clientes.rapido');
+Route::get('/panel/buscar/productos', ProductoBusquedaController::class)->can('inventario.ver')->name('panel.buscar.productos');
+
+// Los ids de órdenes y ventas son numéricos: "/panel/ventas/abc" da 404 en lugar de un error de PostgreSQL.
+foreach (['orden', 'venta', 'cotizacion', 'repuesto', 'adjunto'] as $parametro) {
+    Route::pattern($parametro, '[0-9]+');
+}
+
+// Órdenes de reparación. Lo que cuelga de una orden (cotización, repuesto, foto) se comprueba
+// en el controlador contra la orden de la URL: uno de otra orden da 404.
+Route::get('/panel/ordenes', [OrdenController::class, 'index'])->can('ordenes.ver')->name('panel.ordenes.index');
+Route::get('/panel/ordenes/nueva', [OrdenController::class, 'create'])->can('ordenes.crear')->name('panel.ordenes.create');
+Route::post('/panel/ordenes', [OrdenController::class, 'store'])->can('ordenes.crear')->name('panel.ordenes.store');
+// Etapa 15: vista previa (valida y reserva el número) y volver a corregir (lo libera).
+Route::post('/panel/ordenes/vista-previa', [OrdenController::class, 'vistaPrevia'])->middleware('throttle:60,1')->can('ordenes.crear')->name('panel.ordenes.vista-previa');
+Route::post('/panel/ordenes/vista-previa/liberar', [OrdenController::class, 'liberarReserva'])->middleware('throttle:60,1')->can('ordenes.crear')->name('panel.ordenes.vista-previa.liberar');
+// Etapa 17B: tablero del taller, disponibles y «mis órdenes»; tomar y liberar (solo técnicos).
+Route::get('/panel/tablero', [TableroController::class, 'index'])->can('ordenes.ver')->name('panel.tablero');
+Route::post('/panel/ordenes/{orden}/tomar', [TableroController::class, 'tomar'])->can('ordenes.tomar')->name('panel.ordenes.tomar');
+Route::post('/panel/ordenes/{orden}/liberar', [TableroController::class, 'liberar'])->can('ordenes.tomar')->name('panel.ordenes.liberar');
+// Etapa 18: órdenes pactadas y solicitudes de cambio.
+Route::get('/panel/pactadas', [PactadasController::class, 'index'])->can('ordenes.ver')->name('panel.pactadas');
+Route::put('/panel/ordenes/{orden}/pacto', [PactadasController::class, 'update'])->can('ordenes.pactar')->name('panel.ordenes.pacto');
+Route::post('/panel/ordenes/{orden}/solicitudes', [PactadasController::class, 'solicitar'])->can('ordenes.solicitar_cambio')->name('panel.ordenes.solicitudes.store');
+// Etapa 22: bandeja única; quién resuelve cada solicitud lo decide el servidor según su ámbito y nivel.
+Route::get('/panel/solicitudes', [SolicitudesController::class, 'index'])->can('ordenes.ver')->name('panel.solicitudes');
+Route::post('/panel/solicitudes/{solicitud}/resolver', [PactadasController::class, 'resolver'])->can('ordenes.ver')->name('panel.solicitudes.resolver');
+Route::post('/panel/solicitudes/{solicitud}/aclarar', [PactadasController::class, 'aclarar'])->can('ordenes.ver')->name('panel.solicitudes.aclarar');
+// Etapa 17D: cronómetro por orden.
+Route::post('/panel/ordenes/{orden}/cronometro/{accion}', CronometroController::class)->whereIn('accion', CronometroController::ACCIONES)->can('ordenes.trabajar')->name('panel.ordenes.cronometro');
+Route::get('/panel/ordenes/{orden}', [OrdenController::class, 'show'])->can('ordenes.ver')->name('panel.ordenes.show');
+Route::get('/panel/ordenes/{orden}/comprobante/{tipo}', [OrdenController::class, 'comprobante'])->can('ordenes.ver')->name('panel.ordenes.comprobante');
+Route::post('/panel/ordenes/{orden}/estado', [OrdenAccionController::class, 'estado'])->can('ordenes.trabajar')->name('panel.ordenes.estado');
+// Correcciones funcionales: verificación del equipo, checklist de calidad, orden lista y sin reparación.
+Route::post('/panel/ordenes/{orden}/equipo/confirmar', [OrdenControlController::class, 'confirmarEquipo'])->can('ordenes.trabajar')->name('panel.ordenes.equipo.confirmar');
+Route::put('/panel/ordenes/{orden}/equipo', [OrdenControlController::class, 'modificarEquipo'])->can('ordenes.trabajar')->name('panel.ordenes.equipo.modificar');
+Route::post('/panel/ordenes/{orden}/control-calidad', [OrdenControlController::class, 'controlCalidad'])->can('ordenes.control_calidad')->name('panel.ordenes.control-calidad');
+Route::post('/panel/ordenes/{orden}/lista', [OrdenControlController::class, 'lista'])->can('ordenes.trabajar')->name('panel.ordenes.lista');
+Route::post('/panel/ordenes/{orden}/sin-reparacion', [OrdenControlController::class, 'sinReparacion'])->can('ordenes.trabajar')->name('panel.ordenes.sin-reparacion');
+Route::patch('/panel/ordenes/{orden}/datos', [OrdenAccionController::class, 'datos'])->can('ordenes.editar')->name('panel.ordenes.datos');
+Route::put('/panel/ordenes/{orden}/tipos-trabajo', [OrdenAccionController::class, 'tiposTrabajo'])->can('ordenes.editar')->name('panel.ordenes.tipos');
+Route::patch('/panel/ordenes/{orden}/dispositivo', [OrdenAccionController::class, 'dispositivo'])->can('ordenes.ver')->name('panel.ordenes.dispositivo');
+// Etapa 22: datos protegidos (se aplican o se piden según la autoría) y observaciones internas.
+Route::patch('/panel/ordenes/{orden}/dato-protegido', [OrdenAccionController::class, 'datoProtegido'])->can('ordenes.ver')->name('panel.ordenes.dato-protegido');
+Route::put('/panel/ordenes/{orden}/fallas', [OrdenAccionController::class, 'fallas'])->whereNumber('orden')->can('ordenes.ver')->name('panel.ordenes.fallas');
+Route::post('/panel/ordenes/{orden}/notas', [OrdenAccionController::class, 'nota'])->can('ordenes.ver')->name('panel.ordenes.notas');
+Route::post('/panel/ordenes/{orden}/diagnostico', [OrdenAccionController::class, 'diagnostico'])->can('ordenes.trabajar')->name('panel.ordenes.diagnostico');
+Route::put('/panel/ordenes/{orden}/reparacion', [OrdenAccionController::class, 'reparacion'])->can('ordenes.trabajar')->name('panel.ordenes.reparacion');
+Route::post('/panel/ordenes/{orden}/cotizaciones', [OrdenAccionController::class, 'cotizacion'])->can('cotizaciones.crear')->name('panel.ordenes.cotizaciones.store');
+Route::put('/panel/ordenes/{orden}/cotizaciones/{cotizacion}', [OrdenAccionController::class, 'cotizacion'])->can('cotizaciones.crear')->name('panel.ordenes.cotizaciones.update');
+Route::patch('/panel/ordenes/{orden}/cotizaciones/{cotizacion}/marcar', [OrdenAccionController::class, 'marcarCotizacion'])->can('cotizaciones.crear')->name('panel.ordenes.cotizaciones.marcar');
+Route::post('/panel/ordenes/{orden}/cotizaciones/{cotizacion}/decision', [OrdenAccionController::class, 'decidirCotizacion'])->can('cotizaciones.aprobar')->name('panel.ordenes.cotizaciones.decidir');
+Route::post('/panel/ordenes/{orden}/cotizaciones/{cotizacion}/version', [OrdenAccionController::class, 'nuevaVersion'])->can('cotizaciones.crear')->name('panel.ordenes.cotizaciones.version');
+Route::post('/panel/ordenes/{orden}/repuestos', [OrdenAccionController::class, 'repuesto'])->can('ordenes.trabajar')->name('panel.ordenes.repuestos.store');
+Route::post('/panel/ordenes/{orden}/repuestos/{repuesto}/devolver', [OrdenAccionController::class, 'devolverRepuesto'])->can('ordenes.trabajar')->name('panel.ordenes.repuestos.devolver');
+Route::post('/panel/ordenes/{orden}/pruebas', [OrdenAccionController::class, 'pruebas'])->can('ordenes.trabajar')->name('panel.ordenes.pruebas');
+Route::post('/panel/ordenes/{orden}/adjuntos', [OrdenAccionController::class, 'adjuntos'])->can('ordenes.editar')->name('panel.ordenes.adjuntos.store');
+Route::get('/panel/ordenes/{orden}/adjuntos/{adjunto}', [OrdenAccionController::class, 'verAdjunto'])->can('ordenes.ver')->name('panel.ordenes.adjuntos.show');
+Route::post('/panel/ordenes/{orden}/pagos', [OrdenAccionController::class, 'pago'])->can('ordenes.cobrar')->name('panel.ordenes.pagos');
+Route::post('/panel/ordenes/{orden}/devolucion-dinero', [OrdenAccionController::class, 'devolucionDinero'])->can('ordenes.devolver_dinero')->name('panel.ordenes.devolucion');
+Route::post('/panel/ordenes/{orden}/entrega', [OrdenAccionController::class, 'entrega'])->can('ordenes.entregar')->name('panel.ordenes.entrega');
+Route::post('/panel/ordenes/{orden}/credencial', [OrdenCredencialController::class, 'registrar'])->can('credenciales.registrar')->name('panel.ordenes.credencial.store');
+Route::post('/panel/ordenes/{orden}/credencial/ver', [OrdenCredencialController::class, 'ver'])->middleware('throttle:10,1')->name('panel.ordenes.credencial.ver');
+Route::delete('/panel/ordenes/{orden}/credencial', [OrdenCredencialController::class, 'eliminar'])->can('credenciales.registrar')->name('panel.ordenes.credencial.destroy');
+
+// Ventas: no se borran; se anulan (con motivo) o se devuelven en parte.
+Route::get('/panel/ventas', [VentaController::class, 'index'])->can('ventas.ver')->name('panel.ventas.index');
+Route::get('/panel/ventas/nueva', [VentaController::class, 'create'])->can('ventas.crear')->name('panel.ventas.create');
+Route::post('/panel/ventas', [VentaController::class, 'store'])->can('ventas.crear')->name('panel.ventas.store');
+Route::get('/panel/ventas/{venta}', [VentaController::class, 'show'])->can('ventas.ver')->name('panel.ventas.show');
+Route::post('/panel/ventas/{venta}/pagos', [VentaController::class, 'pago'])->can('ventas.cobrar')->name('panel.ventas.pagos');
+Route::post('/panel/ventas/{venta}/anular', [VentaController::class, 'anular'])->can('ventas.anular')->name('panel.ventas.anular');
+Route::post('/panel/ventas/{venta}/devoluciones', [VentaController::class, 'devolucion'])->can('ventas.devolver')->name('panel.ventas.devoluciones');
+Route::put('/panel/ventas/{venta}/devoluciones/items/{item}', [VentaController::class, 'resolverItem'])->whereNumber(['venta', 'item'])->can('ventas.devolver')->name('panel.ventas.devoluciones.resolver');
+
+// Etapa 13: Ajustes (siempre sobre la base real), preferencias, logos y simulador.
+Route::get('/panel/ajustes', [AjustesController::class, 'index'])->name('panel.ajustes');
+Route::put('/panel/ajustes/colores', [AjustesController::class, 'colores'])->can('ajustes.sistema')->name('panel.ajustes.colores');
+Route::put('/panel/ajustes/negocio', [AjustesController::class, 'negocio'])->can('ajustes.negocio')->name('panel.ajustes.negocio');
+Route::put('/panel/ajustes/telefonos', [AjustesController::class, 'telefonos'])->can('ajustes.negocio')->name('panel.ajustes.telefonos');
+Route::delete('/panel/ajustes/colores', [AjustesController::class, 'restaurarColores'])->can('ajustes.sistema')->name('panel.ajustes.colores.restaurar');
+Route::post('/panel/ajustes/logos/{tipo}', [AjustesController::class, 'logo'])->can('ajustes.sistema')->name('panel.ajustes.logo');
+Route::delete('/panel/ajustes/logos/{tipo}', [AjustesController::class, 'quitarLogo'])->can('ajustes.sistema')->name('panel.ajustes.logo.quitar');
+Route::post('/panel/ajustes/tipos-trabajo', [AjustesController::class, 'tipoStore'])->can('ajustes.negocio')->name('panel.ajustes.tipos.store');
+Route::put('/panel/ajustes/tipos-trabajo/{tipo}', [AjustesController::class, 'tipoUpdate'])->whereNumber('tipo')->can('ajustes.negocio')->name('panel.ajustes.tipos.update');
+// Etapa 22: tipos de equipo y catálogo de fallas.
+Route::post('/panel/ajustes/tipos-equipo', [AjustesController::class, 'equipoStore'])->can('ajustes.negocio')->name('panel.ajustes.equipos.store');
+Route::put('/panel/ajustes/tipos-equipo/{tipo}', [AjustesController::class, 'equipoUpdate'])->whereNumber('tipo')->can('ajustes.negocio')->name('panel.ajustes.equipos.update');
+Route::post('/panel/ajustes/tipos-equipo/{tipo}/fallas', [AjustesController::class, 'fallaStore'])->whereNumber('tipo')->can('ajustes.negocio')->name('panel.ajustes.fallas.store');
+Route::put('/panel/ajustes/fallas/{falla}', [AjustesController::class, 'fallaUpdate'])->whereNumber('falla')->can('ajustes.negocio')->name('panel.ajustes.fallas.update');
+Route::post('/panel/ajustes/medios-pago', [AjustesController::class, 'medioStore'])->can('ajustes.negocio')->name('panel.ajustes.medios.store');
+Route::put('/panel/ajustes/medios-pago/{medio}', [AjustesController::class, 'medioUpdate'])->whereNumber('medio')->can('ajustes.negocio')->name('panel.ajustes.medios.update');
+Route::get('/panel/ajustes/preferencias', [PreferenciasController::class, 'index'])->name('panel.ajustes.preferencias');
+// Etapa 20: modo simple / avanzado (preferencia de presentación de cada usuario; no da permisos).
+Route::put('/panel/preferencias/modo', ModoVistaController::class)->name('panel.preferencias.modo');
+Route::put('/panel/ajustes/simulacion', [PreferenciasController::class, 'simulacion'])->can('simulacion.usar')->name('panel.ajustes.simulacion');
+Route::get('/panel/marca/logo/{tipo}', [MarcaController::class, 'logo'])->name('panel.marca.logo');
+Route::get('/panel/simulacion', [SimulacionController::class, 'estado'])->can('simulacion.usar')->name('panel.simulacion.estado');
+Route::post('/panel/simulacion/control', [SimulacionController::class, 'control'])->can('simulacion.usar')->name('panel.simulacion.control');
+Route::get('/panel/simulacion/reinicio', [SimulacionController::class, 'reinicio'])->can('simulacion.usar')->name('panel.simulacion.reinicio'); // etapa 21
+// Etapa R0: el navegador ya no ejecuta pasos (el motor corre en el servidor); solo consulta el historial.
+Route::get('/panel/simulacion/eventos', [SimulacionController::class, 'eventos'])->can('simulacion.usar')->name('panel.simulacion.eventos');
+// Bloque 1 (R1–R2): reloj virtual, corridas, historial y puntos de control.
+Route::post('/panel/simulacion/reloj', [SimulacionController::class, 'reloj'])->can('simulacion.usar')->name('panel.simulacion.reloj');
+Route::get('/panel/simulacion/centro', [CorridasController::class, 'centro'])->can('simulacion.usar')->name('panel.simulacion.centro');
+Route::get('/panel/simulacion/corridas', [CorridasController::class, 'index'])->can('simulacion.usar')->name('panel.simulacion.corridas');
+Route::get('/panel/simulacion/corridas/formulario', [CorridasController::class, 'formulario'])->can('simulacion.usar')->name('panel.simulacion.corridas.formulario');
+Route::get('/panel/simulacion/corridas/comparar', [CorridasController::class, 'comparar'])->can('simulacion.usar')->name('panel.simulacion.corridas.comparar');
+Route::post('/panel/simulacion/corridas', [CorridasController::class, 'store'])->can('simulacion.usar')->name('panel.simulacion.corridas.store');
+Route::get('/panel/simulacion/corridas/{corrida}', [CorridasController::class, 'show'])->whereNumber('corrida')->can('simulacion.usar')->name('panel.simulacion.corridas.show');
+Route::post('/panel/simulacion/corridas/{corrida}/accion', [CorridasController::class, 'accion'])->whereNumber('corrida')->can('simulacion.usar')->name('panel.simulacion.corridas.accion');
+Route::post('/panel/simulacion/puntos', [CorridasController::class, 'crearPunto'])->can('simulacion.usar')->name('panel.simulacion.puntos.store');
+Route::get('/panel/simulacion/puntos/comparar', [CorridasController::class, 'compararPuntos'])->can('simulacion.usar')->name('panel.simulacion.puntos.comparar');
+Route::get('/panel/simulacion/puntos/{punto}/verificar', [CorridasController::class, 'verificarPunto'])->whereNumber('punto')->can('simulacion.usar')->name('panel.simulacion.puntos.verificar');
+Route::post('/panel/simulacion/puntos/{punto}/recuperar', [CorridasController::class, 'recuperarPunto'])->whereNumber('punto')->can('simulacion.usar')->name('panel.simulacion.puntos.recuperar');
+// Bloque 2 (R3–R5): empleados virtuales, comportamiento y nómina de la simulación.
+Route::get('/panel/simulacion/personal', [PersonalController::class, 'estado'])->can('simulacion.usar')->name('panel.simulacion.personal');
+Route::put('/panel/simulacion/personal', [PersonalController::class, 'configurar'])->can('simulacion.usar')->name('panel.simulacion.personal.configurar');
+Route::post('/panel/simulacion/personal/accion', [PersonalController::class, 'accion'])->can('simulacion.usar')->name('panel.simulacion.personal.accion');
+Route::get('/panel/simulacion/nomina', [PersonalController::class, 'nomina'])->can('simulacion.usar')->name('panel.simulacion.nomina');
+Route::post('/panel/simulacion/empleados', [PersonalController::class, 'store'])->can('simulacion.usar')->name('panel.simulacion.empleados.store');
+Route::get('/panel/simulacion/empleados/{empleado}', [PersonalController::class, 'show'])->whereNumber('empleado')->can('simulacion.usar')->name('panel.simulacion.empleados.show');
+Route::put('/panel/simulacion/empleados/{empleado}', [PersonalController::class, 'update'])->whereNumber('empleado')->can('simulacion.usar')->name('panel.simulacion.empleados.update');
+Route::post('/panel/simulacion/empleados/{empleado}/estado', [PersonalController::class, 'estadoLaboral'])->whereNumber('empleado')->can('simulacion.usar')->name('panel.simulacion.empleados.estado');
+// Bloque 3 (R6–R8): clientes virtuales, escenarios combinables e intervenciones (solo base demo).
+Route::get('/panel/simulacion/negocio', [NegocioController::class, 'estado'])->can('simulacion.usar')->name('panel.simulacion.negocio');
+Route::get('/panel/simulacion/clientes', [NegocioController::class, 'clientes'])->can('simulacion.usar')->name('panel.simulacion.clientes');
+Route::post('/panel/simulacion/clientes', [NegocioController::class, 'crearCliente'])->can('simulacion.usar')->name('panel.simulacion.clientes.store');
+Route::get('/panel/simulacion/clientes/{cliente}', [NegocioController::class, 'cliente'])->whereNumber('cliente')->can('simulacion.usar')->name('panel.simulacion.clientes.show');
+Route::put('/panel/simulacion/clientes/{cliente}', [NegocioController::class, 'actualizarCliente'])->whereNumber('cliente')->can('simulacion.usar')->name('panel.simulacion.clientes.update');
+Route::put('/panel/simulacion/perfiles', [NegocioController::class, 'perfiles'])->can('simulacion.usar')->name('panel.simulacion.perfiles');
+Route::post('/panel/simulacion/escenarios', [NegocioController::class, 'crearEscenario'])->can('simulacion.usar')->name('panel.simulacion.escenarios.store');
+Route::put('/panel/simulacion/escenarios/{escenario}', [NegocioController::class, 'actualizarEscenario'])->whereNumber('escenario')->can('simulacion.usar')->name('panel.simulacion.escenarios.update');
+Route::post('/panel/simulacion/escenarios/{escenario}/estado', [NegocioController::class, 'estadoEscenario'])->whereNumber('escenario')->can('simulacion.usar')->name('panel.simulacion.escenarios.estado');
+Route::post('/panel/simulacion/intervenciones', [NegocioController::class, 'intervenir'])->can('simulacion.usar')->name('panel.simulacion.intervenciones.store');
+Route::post('/panel/simulacion/intervenciones/{intervencion}/cancelar', [NegocioController::class, 'cancelarIntervencion'])->whereNumber('intervencion')->can('simulacion.usar')->name('panel.simulacion.intervenciones.cancelar');
+// Bloque 4 (R9–R10): informes, comparación avanzada y espectador (solo lectura).
+Route::get('/panel/simulacion/informes', [InformesController::class, 'informe'])->can('simulacion.usar')->name('panel.simulacion.informes');
+Route::get('/panel/simulacion/espectador', [InformesController::class, 'espectador'])->can('simulacion.usar')->name('panel.simulacion.espectador');
+Route::get('/panel/simulacion/espectador/historial', [InformesController::class, 'espectadorHistorial'])->can('simulacion.usar')->name('panel.simulacion.espectador.historial');
+Route::get('/panel/simulacion/espectador/empleados/{empleado}', [InformesController::class, 'espectadorEmpleado'])->whereNumber('empleado')->can('simulacion.usar')->name('panel.simulacion.espectador.empleado');
+Route::get('/panel/simulacion/espectador/actividades/{tarea}', [InformesController::class, 'espectadorActividad'])->whereNumber('tarea')->can('simulacion.usar')->name('panel.simulacion.espectador.actividad');
+
+// Etapa 14: presencia, centro de operaciones, análisis y roles.
+Route::post('/panel/presencia/latido', [PresenciaController::class, 'latido'])->middleware('throttle:90,1')->name('panel.presencia.latido');
+Route::post('/panel/presencia/salir', [PresenciaController::class, 'salir'])->middleware('throttle:90,1')->name('panel.presencia.salir');
+Route::get('/panel/operaciones', [OperacionesController::class, 'index'])->can('actividad.ver')->name('panel.operaciones');
+Route::get('/panel/operaciones/novedades', [OperacionesController::class, 'novedades'])->middleware('throttle:120,1')->can('actividad.ver')->name('panel.operaciones.novedades');
+Route::get('/panel/operaciones/historial', [OperacionesController::class, 'historial'])->can('actividad.ver')->name('panel.operaciones.historial');
+Route::post('/panel/operaciones/leidas', [OperacionesController::class, 'leidas'])->can('actividad.ver')->name('panel.operaciones.leidas');
+Route::get('/panel/analisis', [AnalisisController::class, 'index'])->can('analisis.ver')->name('panel.analisis');
+// Etapa 17E: rendimiento de técnicos, vendedores y del negocio.
+Route::get('/panel/rendimiento', [RendimientoController::class, 'index'])->can('analisis.ver')->name('panel.rendimiento');
+
+// Etapa 19: finanzas y contabilidad de gestión (las reglas y permisos se aplican aquí y en los servicios).
+Route::get('/panel/finanzas/caja', [CajaController::class, 'index'])->can('finanzas.ver')->name('panel.finanzas.caja');
+Route::post('/panel/finanzas/caja', [CajaController::class, 'store'])->can('finanzas.registrar')->name('panel.finanzas.caja.store');
+Route::post('/panel/finanzas/caja/{movimiento}/anular', [CajaController::class, 'anular'])->can('finanzas.anular')->name('panel.finanzas.caja.anular');
+Route::get('/panel/finanzas/gastos', [GastoController::class, 'index'])->can('finanzas.ver')->name('panel.finanzas.gastos');
+Route::post('/panel/finanzas/gastos', [GastoController::class, 'store'])->can('finanzas.registrar')->name('panel.finanzas.gastos.store');
+Route::post('/panel/finanzas/gastos/{gasto}/anular', [GastoController::class, 'anular'])->can('finanzas.anular')->name('panel.finanzas.gastos.anular');
+Route::get('/panel/finanzas/gastos/{gasto}/comprobante', [GastoController::class, 'comprobante'])->can('finanzas.ver')->name('panel.finanzas.gastos.comprobante');
+Route::post('/panel/finanzas/categorias', [GastoController::class, 'categoriaStore'])->can('contabilidad.administrar')->name('panel.finanzas.categorias.store');
+Route::put('/panel/finanzas/categorias/{categoria}', [GastoController::class, 'categoriaUpdate'])->can('contabilidad.administrar')->name('panel.finanzas.categorias.update');
+Route::get('/panel/finanzas/costos', [CostoController::class, 'index'])->can('finanzas.ver')->name('panel.finanzas.costos');
+Route::post('/panel/finanzas/costos', [CostoController::class, 'store'])->can('finanzas.costos')->name('panel.finanzas.costos.store');
+Route::post('/panel/ordenes/{orden}/costos', [CostoController::class, 'ordenStore'])->can('finanzas.costos')->name('panel.ordenes.costos.store');
+Route::post('/panel/orden-costos/{costo}/revertir', [CostoController::class, 'ordenRevertir'])->can('finanzas.costos')->name('panel.ordenes.costos.revertir');
+Route::get('/panel/finanzas/proveedores', [ProveedorCuentaController::class, 'index'])->can('finanzas.ver')->name('panel.finanzas.proveedores');
+Route::get('/panel/finanzas/proveedores/{proveedor}', [ProveedorCuentaController::class, 'show'])->can('finanzas.ver')->name('panel.finanzas.proveedores.show');
+Route::post('/panel/finanzas/proveedores/{proveedor}/movimientos', [ProveedorCuentaController::class, 'store'])->can('finanzas.registrar')->name('panel.finanzas.proveedores.store');
+Route::post('/panel/finanzas/proveedor-movimientos/{movimiento}/revertir', [ProveedorCuentaController::class, 'revertir'])->can('finanzas.anular')->name('panel.finanzas.proveedores.revertir');
+Route::get('/panel/finanzas/informes', [InformeController::class, 'index'])->can('finanzas.ver')->name('panel.finanzas.informes');
+Route::get('/panel/contabilidad', [ContabilidadController::class, 'index'])->can('contabilidad.ver')->name('panel.contabilidad');
+Route::post('/panel/contabilidad/asientos', [ContabilidadController::class, 'store'])->can('contabilidad.administrar')->name('panel.contabilidad.asientos.store');
+Route::post('/panel/contabilidad/asientos/{asiento}/revertir', [ContabilidadController::class, 'revertir'])->can('contabilidad.administrar')->name('panel.contabilidad.asientos.revertir');
+Route::post('/panel/contabilidad/sincronizar', [ContabilidadController::class, 'sincronizar'])->can('contabilidad.administrar')->name('panel.contabilidad.sincronizar');
+Route::put('/panel/contabilidad/cargos-manuales', [ContabilidadController::class, 'cargosManuales'])->can('contabilidad.administrar')->name('panel.contabilidad.cargos-manuales'); // etapa 21.9
+Route::post('/panel/contabilidad/cuentas', [ContabilidadController::class, 'cuentaStore'])->can('contabilidad.administrar')->name('panel.contabilidad.cuentas.store');
+Route::put('/panel/contabilidad/cuentas/{cuenta}', [ContabilidadController::class, 'cuentaUpdate'])->can('contabilidad.administrar')->name('panel.contabilidad.cuentas.update');
+Route::post('/panel/contabilidad/periodos/cerrar', [ContabilidadController::class, 'cerrar'])->can('contabilidad.administrar')->name('panel.contabilidad.cerrar');
+Route::post('/panel/contabilidad/periodos/reabrir', [ContabilidadController::class, 'reabrir'])->can('contabilidad.administrar')->name('panel.contabilidad.reabrir');
+
+// Etapa 16A: Administración → Usuarios (roles, permisos individuales, estado y sesiones).
+// Los permisos y roles pasaron de Ajustes a esta pantalla. Siempre sobre la base real.
+Route::get('/panel/usuarios', [UsuarioController::class, 'index'])->can('usuarios.administrar')->name('panel.usuarios.index');
+Route::post('/panel/usuarios', [UsuarioController::class, 'store'])->can('usuarios.administrar')->name('panel.usuarios.store');
+Route::put('/panel/usuarios/{usuario}', [UsuarioController::class, 'update'])->whereNumber('usuario')->can('usuarios.administrar')->name('panel.usuarios.update');
+Route::put('/panel/usuarios/{usuario}/permisos', [UsuarioController::class, 'permiso'])->whereNumber('usuario')->can('usuarios.administrar')->name('panel.usuarios.permisos');
+Route::put('/panel/usuarios/{usuario}/nivel', [UsuarioController::class, 'nivel'])->whereNumber('usuario')->can('usuarios.administrar')->name('panel.usuarios.nivel');
+Route::patch('/panel/usuarios/{usuario}/estado', [UsuarioController::class, 'estado'])->whereNumber('usuario')->can('usuarios.administrar')->name('panel.usuarios.estado');
+Route::post('/panel/usuarios/{usuario}/sesiones', [UsuarioController::class, 'cerrarSesiones'])->whereNumber('usuario')->can('usuarios.administrar')->name('panel.usuarios.sesiones');
+Route::post('/panel/usuarios/{usuario}/invitacion', [UsuarioController::class, 'invitacion'])->whereNumber('usuario')->middleware('throttle:10,1')->can('usuarios.administrar')->name('panel.usuarios.invitacion');
+Route::get('/panel/fotos-demo/{archivo}', [FotosDemoController::class, 'mostrar'])->where('archivo', '[a-z0-9-]+\.(jpg|jpeg|png|webp)')->name('panel.fotos-demo');
 
 // Rustas de CashTrackr (CashTrackr Routes)
-
-            
+// Etapa 17A: módulo heredado, ajeno al negocio. No se borra (tablas y datos quedan), pero
+// todas sus rutas exigen sesión y la capacidad «cashtrackr.usar», que ningún rol del negocio
+// trae (solo Admin programador, que tiene todas).
+Route::middleware(['auth', 'can:cashtrackr.usar'])->group(function () {
 
     Route::get('/dashboard', [BudgetController::class, 'index'])->name('dashboard');
-    
+
     // Rutas de creación de presupuestos (Create Budgets)
     Route::get('/budgets/create', [BudgetController::class, 'create'])->name('budgets.create');
     Route::post('/budgets', [BudgetController::class, 'store'])->name('budgets.store');
@@ -85,52 +398,53 @@ Route::get('/panel/inventario', [InventarioController::class, 'index'])->name('p
     Route::put('/budgets/{budget}', [BudgetController::class, 'update'])->name('budgets.update');
     Route::delete('/budgets/{budget}', [BudgetController::class, 'destroy'])->name('budgets.destroy');
 
-
     // Rutas de gastos (Expenses)
     Route::post('budget/{budget}/expenses', [ExpenseController::class, 'store'])->name('expenses.store');
     Route::put('budget/{budget}/expenses/{expense}', [ExpenseController::class, 'update'])->name('expenses.update');
     Route::delete('budget/{budget}/expenses/{expense}', [ExpenseController::class, 'destroy'])->name('expenses.destroy');
 
-    // Rutas de configuración (Settings Routes)
+});
+
+// Rutas de configuración (Settings Routes). Etapa 13: exigen sesión iniciada.
+Route::middleware('auth')->group(function () {
     Route::get('/settings/profile', [UpdateProfileController::class, 'edit'])->name('settings.profile');
     Route::put('/settings/profile', [UpdateProfileController::class, 'update'])->name('settings.profile.update');
     Route::get('/settings/password', [UpdatePasswordController::class, 'edit'])->name('settings.password');
     Route::put('/settings/password', [UpdatePasswordController::class, 'update'])->name('settings.password.update');
+});
 
+Route::middleware(['auth', 'verified', 'subscribed', 'can:cashtrackr.usar'])->group(function () {
+    // Rutas del agente de CashTrackr (CashTrackr Agent)
+    Route::post('/dashboard/budgets/{budget}/chat', [BudgetChatController::class, 'store'])->name('budget.chat');
+    Route::post('/dashboard/budgets/{budget}/scan-ticket', [TicketScanController::class, 'store'])->name('budget.scan-ticket');
 
+});
 
-    Route::middleware(['auth', 'verified', 'subscribed'])->group(function () {
-        // Rutas del agente de CashTrackr (CashTrackr Agent)
-        Route::post('/dashboard/budgets/{budget}/chat', [BudgetChatController::class, 'store'])->name('budget.chat');
-        Route::post('/dashboard/budgets/{budget}/scan-ticket', [TicketScanController::class, 'store'])->name('budget.scan-ticket');
+// Rutas de suscripción (Subscription Routes)
+Route::middleware(['auth', 'verified', 'can:cashtrackr.usar'])->group(function () {
+    Route::post('/subcription-checkout/{plan}', [SubscriptionCheckoutController::class, 'store'])->name('subscription.checkout')->whereIn('plan', ['monthly', 'yearly']);
 
-    });
+    Route::view('/billing/success', 'billings.success')->name('billing.success');
+    Route::view('/billing/cancel', 'billings.cancel')->name('billing.cancel');
 
-    // Rutas de suscripción (Subscription Routes)
-    Route::middleware(['auth', 'verified'])->group(function () {
-        Route::post('/subcription-checkout/{plan}', [SubscriptionCheckoutController::class, 'store'])->name('subscription.checkout')->whereIn('plan', ['monthly', 'yearly']);
+    Route::get('/plans', function () {
+        return Inertia::render('Pro/Plans');
+    })->name('plans');
 
-        Route::view('/billing/success', 'billings.success')->name('billing.success');
-        Route::view('/billing/cancel', 'billings.cancel')->name('billing.cancel');
+    Route::get('/subscription', [SubscriptionController::class, 'show'])
+        ->name('subscription.manage');
 
-        Route::get('/plans', function () {
-            return Inertia::render('Pro/Plans');
-        })->name('plans');
+    Route::post('/subscription/swap/{plan}', [SubscriptionController::class, 'swap'])
+        ->name('subscription.swap')
+        ->whereIn('plan', ['monthly', 'yearly']);
 
-        Route::get('/subscription', [SubscriptionController::class, 'show'])
-            ->name('subscription.manage');
+    Route::post('/subscription/cancel', [SubscriptionController::class, 'cancel'])
+        ->name('subscription.cancel');
 
-        Route::post('/subscription/swap/{plan}', [SubscriptionController::class, 'swap'])
-            ->name('subscription.swap')
-            ->whereIn('plan', ['monthly', 'yearly']);
+    Route::post('/subscription/resume', [SubscriptionController::class, 'resume'])
+        ->name('subscription.resume');
 
-        Route::post('/subscription/cancel', [SubscriptionController::class, 'cancel'])
-            ->name('subscription.cancel');
-
-        Route::post('/subscription/resume', [SubscriptionController::class, 'resume'])
-            ->name('subscription.resume');
-
-        Route::get('/billing', function (Request $request) {
-            return $request->user()->redirectToBillingPortal(route('dashboard'));
-        })->name('billing');
-    });
+    Route::get('/billing', function (Request $request) {
+        return $request->user()->redirectToBillingPortal(route('dashboard'));
+    })->name('billing');
+});

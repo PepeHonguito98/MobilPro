@@ -1,0 +1,10 @@
+marca;modelo_lista;dispositivo_id;modelo_catalogo;accion;justificacion
+SAMSUNG;A53;3421;Galaxy A53 5G;vincular;El Galaxy A53 solo existe en versión 5G (misma equivalencia que la etapa 8). «Galaxy A53 5G UW» (#3422) es la variante de Verizon, no aplica.
+XIAOMI;NOTE 12 PRO PLUS;3293;Redmi Note 12 Pro+;vincular;«PLUS» = «+». El Redmi Note 12 Pro+ solo existe en 5G. El catálogo también tiene «Redmi Note 12 Pro + 5G» (#3294), que es el mismo teléfono escrito distinto (duplicado previo del catálogo, no se toca), se usa #3293, cuya clave es note12pro+.
+TECNO;TECNO SPARC 30 5G;4435;TECNO SPARK 30 5G;vincular;«SPARC» es un error de tipeo de «SPARK». El catálogo tiene un único TECNO SPARK 30 5G.
+TECNO;TECNO GO 01;4442;TECNO SPARK Go 1;vincular;«GO 01» = TECNO SPARK Go 1 (misma equivalencia que «GO1» en la etapa 8). El catálogo también tiene «TECNO Mobile SPARK Go 1» (#4268), duplicado previo del mismo modelo.
+VIVO;VIVO Y04;;vivo Y04;crear;Modelo real que no está en el catálogo: vivo Y04 (anunciado el 26/02/2025, 4 GB + 64/128 GB, GSMArena y vivo.com). No es el «Y04e» (#5001) del catálogo.
+VIVO;VIVO Y11S;;vivo Y11s;crear;Modelo real que no está en el catálogo: vivo Y11s (2020, 4G, 3 GB + 32 GB, coincide con la lista). El catálogo solo tiene «Y11s 5G» (#5009), que es otro equipo.
+ZTE;ZTE BLADE A56 PRO;;ZTE Blade A56 Pro;crear;Modelo real que no está en el catálogo: ZTE Blade A56 Pro (2025, 4G, Tecnoblog y Alkosto lo listan con 128 GB). Ojo: las fuentes indican 4 o 6 GB de RAM, los «12 GB» de la lista probablemente suman RAM virtual. Revisar la RAM antes de cargarlo.
+ZTE;ZTE BLADE A75;;;revisar;Ambiguo: el catálogo tiene «ZTE Blade A75 4G» (#7038) y «ZTE Blade A75 5G» (#7039), los dos con versión 4 GB + 128 GB. La lista no dice cuál es. Confirmar 4G o 5G.
+VIVO;VIVO A5;;;revisar;No identificado: no se encontró un vivo «A5» (ni en el catálogo ni en fuentes públicas). Puede ser otro modelo de vivo o un OPPO A5. Confirmar el modelo exacto.

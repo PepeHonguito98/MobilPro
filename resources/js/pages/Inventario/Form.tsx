@@ -1,0 +1,445 @@
+/**
+ * Formulario de artículo (crear y editar): /panel/inventario/nuevo y /panel/inventario/{id}/editar.
+ *
+ * Lo renderiza ArticuloInventarioController. Laravel valida y guarda todo
+ * (artículo, compatibilidades y proveedores) en una sola transacción.
+ *
+ * Marca y modelos salen del CATÁLOGO (no hay texto libre):
+ * - Marca: de la tabla marcas (SelectorMarca), con alta confirmada si no existe.
+ * - Modelo principal: un dispositivo de esa marca (SelectorModelo), con alta confirmada.
+ * - Compatibles adicionales: dispositivos de cualquier marca (SelectorDispositivos).
+ * El texto original de los artículos migrados se muestra como referencia, sin editarse.
+ *
+ * "volver": URL del listado de donde vino el usuario (con sus filtros y página).
+ * Se envía junto con el formulario y, al guardar, Laravel redirige ahí con un
+ * cartel de éxito. Los enlaces "Volver" y "Cancelar" también la usan.
+ */
+import { Link, useForm } from '@inertiajs/react';
+import type { ComponentProps, FormEvent, ReactNode } from 'react';
+import { route } from 'ziggy-js';
+import { useState } from 'react';
+import SelectorDispositivos from '@/components/inventario/SelectorDispositivos';
+import SelectorMarca from '@/components/inventario/SelectorMarca';
+import SelectorModelo from '@/components/inventario/SelectorModelo';
+import SeccionPlegable, { hayError } from '@/components/ui/Seccion';
+import { FotoFicha } from '@/components/inventario/Unificado';
+import type { FotoDemo } from '@/components/inventario/Unificado';
+import AdminLayout from '@/layouts/AdminLayout';
+import type { DispositivoOpcion, MarcaOpcion, ProveedorDeArticulo, ProveedorOpcion } from '@/types/inventario';
+
+type ArticuloForm = {
+    id: number;
+    marca: MarcaOpcion | null;
+    principal: DispositivoOpcion | null;
+    texto_original: string | null;
+    descripcion: string | null;
+    precio_venta: number;
+    stock: number;
+    stock_minimo: number;
+    en_camino: number;
+    activo: boolean;
+    con_marco: boolean;
+    color: string | null;
+    calidad: string | null;
+    dispositivos: DispositivoOpcion[];
+    proveedores: ProveedorDeArticulo[];
+};
+
+type Props = {
+    /** Etapa 14: foto ilustrativa (solo en la demo). */
+    foto?: FotoDemo;
+    /** null = artículo nuevo. */
+    articulo: ArticuloForm | null;
+    /** URL (ya validada por Laravel) del listado al que se vuelve. */
+    volver: string;
+    marcas: MarcaOpcion[];
+    proveedores: ProveedorOpcion[];
+    calidades: string[];
+};
+
+/** Sugerencias del campo color (se puede escribir otro). Negro no aparece: es el valor por defecto. */
+const COLORES = ['Blanco', 'Azul', 'Dorado', 'Plata', 'Rojo', 'Verde', 'Violeta', 'Rosa', 'Gris'];
+
+const inputClase =
+    'h-10 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm text-gray-700 shadow-theme-xs focus:border-brand-300 focus:ring-3 focus:ring-brand-500/10 focus:outline-none';
+
+/** Etiqueta + control + mensaje de error de validación. */
+function Campo({ label, error, children }: { label: string; error?: string; children: ReactNode }) {
+    return (
+        <label className="block">
+            <span className="mb-1.5 block text-sm font-medium text-gray-700">{label}</span>
+            {children}
+            {error && <span className="mt-1 block text-xs text-red-500">{error}</span>}
+        </label>
+    );
+}
+
+/** Sección plegable compartida (etapa 13). */
+function Seccion(props: ComponentProps<typeof SeccionPlegable>) {
+    return <SeccionPlegable {...props} />;
+}
+
+export default function Form({ articulo, volver, marcas: marcasIniciales, proveedores, calidades, foto }: Props) {
+    const editando = articulo !== null;
+    // Las marcas creadas desde el formulario se suman a la lista sin recargar la página.
+    const [marcas, setMarcas] = useState(marcasIniciales);
+
+    // useForm guarda el estado del formulario y maneja envío, "procesando" y errores.
+    const { data, setData, post, put, processing, errors, transform } = useForm({
+        marca: articulo?.marca ?? (null as MarcaOpcion | null),
+        principal: articulo?.principal ?? (null as DispositivoOpcion | null),
+        descripcion: articulo?.descripcion ?? '',
+        precio_venta: articulo?.precio_venta ?? 0,
+        stock: articulo?.stock ?? 0,
+        stock_minimo: articulo?.stock_minimo ?? 0,
+        en_camino: articulo?.en_camino ?? 0,
+        activo: articulo?.activo ?? true,
+        con_marco: articulo?.con_marco ?? false,
+        color: articulo?.color ?? '', // vacío = negro
+        calidad: articulo?.calidad ?? '',
+        dispositivos: articulo?.dispositivos ?? ([] as DispositivoOpcion[]),
+        proveedores: articulo?.proveedores ?? ([] as ProveedorDeArticulo[]),
+        volver, // viaja con el formulario para que Laravel sepa a dónde volver
+    });
+
+    const err = errors as Record<string, string | undefined>;
+
+    // Laravel recibe solo ids: marca, modelo principal y compatibles adicionales.
+    transform(({ marca, principal, ...d }) => ({
+        ...d,
+        marca_id: marca?.id ?? null,
+        dispositivo_principal_id: principal?.id ?? null,
+        dispositivos: d.dispositivos.map((x) => x.id).filter((id) => id !== principal?.id),
+        proveedores: d.proveedores.map((p) => ({
+            ...p,
+            coste_usdt: p.coste_usdt === '' ? null : p.coste_usdt,
+        })),
+    }));
+
+    const enviar = (e: FormEvent) => {
+        e.preventDefault();
+        if (articulo) {
+            put(route('panel.inventario.update', articulo.id));
+        } else {
+            post(route('panel.inventario.store'));
+        }
+    };
+
+    const cambiarProveedor = (i: number, cambios: Partial<ProveedorDeArticulo>) =>
+        setData(
+            'proveedores',
+            data.proveedores.map((p, j) => {
+                if (j === i) {
+                    return { ...p, ...cambios };
+                }
+                // Solo un preferido: marcar uno desmarca los demás.
+                return cambios.preferido ? { ...p, preferido: false } : p;
+            }),
+        );
+
+    const idsProveedores = data.proveedores.map((p) => p.proveedor_id);
+    const errorDispositivos = Object.entries(err).find(([k]) => k.startsWith('dispositivos'))?.[1];
+
+    return (
+        <AdminLayout title={editando ? 'Editar artículo' : 'Nuevo artículo'}>
+            <form onSubmit={enviar} className="space-y-6" noValidate>
+                {foto && (
+                    <div className="max-w-sm">
+                        <FotoFicha foto={foto} alt={articulo?.texto_original ?? 'Módulo'} />
+                    </div>
+                )}
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                    <Link href={volver} className="text-sm text-gray-500 hover:text-gray-700">
+                        ← Volver al inventario
+                    </Link>
+                </div>
+
+                <Seccion titulo="Datos del artículo" obligatoria>
+                    <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                        <div>
+                            <span className="mb-1.5 block text-sm font-medium text-gray-700">Marca</span>
+                            <SelectorMarca
+                                marcas={marcas}
+                                valor={data.marca}
+                                onChange={(m) =>
+                                    setData((d) => ({
+                                        ...d,
+                                        marca: m,
+                                        // El principal tiene que ser de la marca: si cambia, se vuelve a elegir.
+                                        principal: d.principal && m && d.principal.marca === m.nombre ? d.principal : null,
+                                    }))
+                                }
+                                onCreada={(m) => setMarcas((lista) => [...lista, m].sort((a, b) => a.nombre.localeCompare(b.nombre)))}
+                                error={err.marca_id}
+                            />
+                        </div>
+                        <div>
+                            <span className="mb-1.5 block text-sm font-medium text-gray-700">Modelo principal</span>
+                            <SelectorModelo
+                                marca={data.marca}
+                                valor={data.principal}
+                                onChange={(p) =>
+                                    setData((d) => ({
+                                        ...d,
+                                        principal: p,
+                                        // Si estaba entre los adicionales, deja de estarlo (sin duplicar).
+                                        dispositivos: p ? d.dispositivos.filter((x) => x.id !== p.id) : d.dispositivos,
+                                    }))
+                                }
+                                error={err.dispositivo_principal_id}
+                            />
+                        </div>
+                        {articulo?.texto_original && (
+                            <p className="text-xs text-gray-500 md:col-span-2">
+                                Texto original (referencia, no se edita): <span className="font-medium text-gray-700">{articulo.texto_original}</span>
+                            </p>
+                        )}
+                        <Campo label="Calidad" error={err.calidad}>
+                            <select value={data.calidad} onChange={(e) => setData('calidad', e.target.value)} className={inputClase}>
+                                <option value="">Sin especificar</option>
+                                {calidades.map((c) => (
+                                    <option key={c} value={c}>
+                                        {c}
+                                    </option>
+                                ))}
+                            </select>
+                        </Campo>
+                        <Campo label="Color" error={err.color}>
+                            {/* Vacío = negro: se guarda NULL y no se muestra en el nombre. */}
+                            <input
+                                list="colores"
+                                value={data.color}
+                                placeholder="Negro (no se muestra)"
+                                onChange={(e) => setData('color', e.target.value)}
+                                className={inputClase}
+                            />
+                            <datalist id="colores">
+                                {COLORES.map((c) => (
+                                    <option key={c} value={c} />
+                                ))}
+                            </datalist>
+                        </Campo>
+                        <label className="flex items-center gap-3 text-sm text-gray-700">
+                            <input
+                                type="checkbox"
+                                checked={data.con_marco}
+                                onChange={(e) => setData('con_marco', e.target.checked)}
+                                className="size-4 accent-brand-500"
+                            />
+                            Con marco
+                        </label>
+                        <label className="flex items-center gap-3 text-sm text-gray-700">
+                            <input
+                                type="checkbox"
+                                checked={data.activo}
+                                onChange={(e) => setData('activo', e.target.checked)}
+                                className="size-4 accent-brand-500"
+                            />
+                            Activo
+                        </label>
+                        <div className="md:col-span-2">
+                            <Campo label="Descripción" error={err.descripcion}>
+                                <textarea
+                                    value={data.descripcion ?? ''}
+                                    onChange={(e) => setData('descripcion', e.target.value)}
+                                    rows={2}
+                                    className={`${inputClase} h-auto py-2`}
+                                />
+                            </Campo>
+                        </div>
+                    </div>
+                </Seccion>
+
+                <Seccion titulo="Precio y stock" obligatoria conError={hayError(err, 'precio_venta', 'stock', 'stock_minimo', 'en_camino')}>
+                    <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
+                        <Campo label="Precio de venta (ARS)" error={err.precio_venta}>
+                            <input
+                                type="number"
+                                min={0}
+                                step="0.01"
+                                value={data.precio_venta}
+                                onChange={(e) => setData('precio_venta', Number(e.target.value))}
+                                className={inputClase}
+                            />
+                        </Campo>
+                        <Campo label="Stock" error={err.stock}>
+                            <input
+                                type="number"
+                                min={0}
+                                value={data.stock}
+                                onChange={(e) => setData('stock', Number(e.target.value))}
+                                className={inputClase}
+                            />
+                        </Campo>
+                        <Campo label="Stock mínimo" error={err.stock_minimo}>
+                            <input
+                                type="number"
+                                min={0}
+                                value={data.stock_minimo}
+                                onChange={(e) => setData('stock_minimo', Number(e.target.value))}
+                                className={inputClase}
+                            />
+                        </Campo>
+                        <Campo label="En camino" error={err.en_camino}>
+                            <input
+                                type="number"
+                                min={0}
+                                value={data.en_camino}
+                                onChange={(e) => setData('en_camino', Number(e.target.value))}
+                                className={inputClase}
+                            />
+                        </Campo>
+                    </div>
+                </Seccion>
+
+                <Seccion
+                    titulo="Compatibles adicionales"
+                    abierta={data.dispositivos.length > 0}
+                    conError={Boolean(errorDispositivos)}
+                    resumen={data.dispositivos.length > 0 ? `${data.dispositivos.length} modelos` : 'Ninguno'}
+                >
+                    <SelectorDispositivos
+                        seleccionados={data.dispositivos}
+                        onChange={(d) => setData('dispositivos', d)}
+                        principalId={data.principal?.id ?? null}
+                        marcas={marcas}
+                        marcaArticulo={data.marca}
+                        error={errorDispositivos}
+                    />
+                </Seccion>
+
+                <Seccion
+                    titulo="Proveedores (coste en USDT)"
+                    abierta={data.proveedores.length > 0}
+                    conError={hayError(err, 'proveedores', 'proveedores.')}
+                    resumen={data.proveedores.length > 0 ? `${data.proveedores.length} asignados` : 'Sin proveedores'}
+                >
+                    <div className="space-y-3">
+                        {data.proveedores.length === 0 && <p className="text-sm text-gray-500">Sin proveedores asignados.</p>}
+                        {data.proveedores.map((p, i) => (
+                            <div key={i} className="grid grid-cols-1 items-start gap-3 rounded-lg border border-gray-200 p-3 md:grid-cols-12">
+                                <div className="md:col-span-3">
+                                    <select
+                                        value={p.proveedor_id}
+                                        onChange={(e) =>
+                                            cambiarProveedor(i, {
+                                                proveedor_id: e.target.value === '' ? '' : Number(e.target.value),
+                                            })
+                                        }
+                                        className={inputClase}
+                                        aria-label="Proveedor"
+                                    >
+                                        <option value="">Elegir proveedor…</option>
+                                        {proveedores.map((o) => (
+                                            <option key={o.id} value={o.id} disabled={o.id !== p.proveedor_id && idsProveedores.includes(o.id)}>
+                                                {o.nombre}
+                                            </option>
+                                        ))}
+                                    </select>
+                                    {err[`proveedores.${i}.proveedor_id`] && (
+                                        <span className="mt-1 block text-xs text-red-500">{err[`proveedores.${i}.proveedor_id`]}</span>
+                                    )}
+                                </div>
+                                <div className="md:col-span-2">
+                                    <input
+                                        type="number"
+                                        min={0}
+                                        step="0.01"
+                                        placeholder="Coste USDT"
+                                        value={p.coste_usdt ?? ''}
+                                        onChange={(e) =>
+                                            cambiarProveedor(i, {
+                                                coste_usdt: e.target.value === '' ? '' : Number(e.target.value),
+                                            })
+                                        }
+                                        className={inputClase}
+                                        aria-label="Coste USDT"
+                                    />
+                                    {err[`proveedores.${i}.coste_usdt`] && (
+                                        <span className="mt-1 block text-xs text-red-500">{err[`proveedores.${i}.coste_usdt`]}</span>
+                                    )}
+                                </div>
+                                <input
+                                    placeholder="Referencia (opcional)"
+                                    value={p.referencia ?? ''}
+                                    onChange={(e) => cambiarProveedor(i, { referencia: e.target.value })}
+                                    className={`${inputClase} md:col-span-2`}
+                                    aria-label="Referencia"
+                                />
+                                <input
+                                    placeholder="Observaciones (opcional)"
+                                    value={p.observaciones ?? ''}
+                                    onChange={(e) => cambiarProveedor(i, { observaciones: e.target.value })}
+                                    className={`${inputClase} md:col-span-3`}
+                                    aria-label="Observaciones"
+                                />
+                                <div className="flex h-10 items-center justify-between gap-2 md:col-span-2">
+                                    <label className="flex items-center gap-2 text-sm text-gray-700">
+                                        <input
+                                            type="radio"
+                                            name="preferido"
+                                            checked={p.preferido}
+                                            onChange={() => cambiarProveedor(i, { preferido: true })}
+                                            className="accent-brand-500"
+                                        />
+                                        Preferido
+                                    </label>
+                                    <button
+                                        type="button"
+                                        onClick={() =>
+                                            setData(
+                                                'proveedores',
+                                                data.proveedores.filter((_, j) => j !== i),
+                                            )
+                                        }
+                                        className="text-sm text-red-500 hover:text-red-600"
+                                    >
+                                        Quitar
+                                    </button>
+                                </div>
+                            </div>
+                        ))}
+                        {err.proveedores && <p className="text-xs text-red-500">{err.proveedores}</p>}
+
+                        <div className="flex flex-wrap items-center gap-3">
+                            <button
+                                type="button"
+                                onClick={() =>
+                                    setData('proveedores', [
+                                        ...data.proveedores,
+                                        {
+                                            proveedor_id: '',
+                                            coste_usdt: '',
+                                            referencia: '',
+                                            observaciones: '',
+                                            preferido: data.proveedores.length === 0,
+                                        },
+                                    ])
+                                }
+                                className="rounded-lg border border-gray-300 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50"
+                            >
+                                + Agregar proveedor
+                            </button>
+                            <Link href={route('panel.proveedores.index')} className="text-sm text-brand-500 hover:text-brand-600">
+                                Administrar proveedores
+                            </Link>
+                        </div>
+                    </div>
+                </Seccion>
+
+                <div className="flex justify-end gap-3">
+                    <Link href={volver} className="rounded-lg border border-gray-300 px-4 py-2 text-sm text-gray-700 hover:bg-gray-50">
+                        Cancelar
+                    </Link>
+                    <button
+                        type="submit"
+                        disabled={processing}
+                        className="rounded-lg bg-brand-500 px-4 py-2 text-sm font-medium text-white shadow-theme-xs hover:bg-brand-600 disabled:opacity-60"
+                    >
+                        {processing ? 'Guardando…' : editando ? 'Guardar cambios' : 'Crear artículo'}
+                    </button>
+                </div>
+            </form>
+        </AdminLayout>
+    );
+}
