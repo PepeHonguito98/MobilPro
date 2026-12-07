@@ -3,17 +3,22 @@
 /**
  * Registro y pantallas de cuenta (MobilPro).
  *
- * Etapa 16A: el registro público está CERRADO. Las rutas /register existen solo para que
- * los enlaces viejos no fallen: ningún pedido crea usuarios. Las reglas de contraseña que
- * usaba el registro ahora valen para restablecerla (y para la invitación), y se prueban
- * por esa vía. La consulta de contraseñas filtradas (uncompromised) se simula con Http::fake.
+ * El registro público se cerró en la etapa 16A y se reabrió a pedido: crea cuentas SIN rol
+ * (sin permisos) hasta que un administrador les asigne uno. Las reglas de contraseña
+ * (ReglasContrasena) son las mismas para registrarse, restablecerla, la invitación y
+ * «Cambiar contraseña». La consulta de contraseñas filtradas se simula con Http::fake.
  */
 
-use App\Http\Controllers\Auth\RegisterController;
+use App\Models\Auditoria;
 use App\Models\User;
+use App\Models\UsuarioPermiso;
+use App\Models\UsuarioRol;
+use App\Notifications\VerifyEmail;
+use App\Support\Permisos\Permisos;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Password;
 use Inertia\Testing\AssertableInertia as Assert;
 
@@ -51,27 +56,87 @@ beforeEach(function () {
     )]);
 });
 
-// ------------------------------------------------------------------ Registro cerrado
+// ------------------------------------------------------------------ Registro público (reabierto)
 
-test('la página de registro ya no existe: sin sesión manda al login con un aviso', function () {
+test('la página de registro es la de MobilPro', function () {
     $this->get(route('register'))
-        ->assertRedirect(route('login'))
-        ->assertSessionHas('error', RegisterController::AVISO);
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page->component('Registro/Registro'));
 });
 
-test('un POST directo al registro no crea usuarios (vacío, válido o duplicado)', function (array $datos) {
+test('registrarse crea la cuenta SIN rol, activa, con la contraseña cifrada, inicia sesión y pide verificar el email', function () {
+    $this->sinRolImplicito();
+    Notification::fake();
+
+    $this->post(route('register.store'), datosRegistro(['email' => '  Ana@Prueba.Invalid ']))
+        ->assertRedirect(route('verification.notice'));
+
+    $user = User::query()->where('email', 'ana@prueba.invalid')->sole();
+    $this->assertAuthenticatedAs($user);
+    expect($user->activo)->toBeTrue()
+        ->and($user->email_verified_at)->toBeNull()
+        ->and(Hash::check(CLAVE_VALIDA, $user->password))->toBeTrue()
+        ->and(UsuarioRol::query()->where('user_id', $user->id)->exists())->toBeFalse()
+        ->and(Permisos::rol($user))->toBeNull()
+        ->and(Permisos::capacidades($user))->toBe([])
+        ->and(Auditoria::query()->where('accion', 'usuario.registro')->where('entidad_id', $user->id)->exists())->toBeTrue();
+    Notification::assertSentTo($user, VerifyEmail::class);
+});
+
+test('nadie puede asignarse un rol, permisos o el estado desde el registro', function (array $extra) {
+    $this->sinRolImplicito();
+    Notification::fake();
+
+    $this->post(route('register.store'), datosRegistro($extra))->assertRedirect(route('verification.notice'));
+
+    $user = User::query()->where('email', 'ana@prueba.invalid')->sole();
+    expect(UsuarioRol::query()->where('user_id', $user->id)->exists())->toBeFalse()
+        ->and(UsuarioPermiso::query()->where('user_id', $user->id)->exists())->toBeFalse()
+        ->and(Permisos::rol($user))->toBeNull()
+        ->and(Permisos::esSuperadmin($user))->toBeFalse();
+})->with([
+    'admin_programador' => [['rol' => 'admin_programador']],
+    'administrador / socio' => [['rol' => 'socio', 'role' => 'admin']],
+    'técnico' => [['rol' => 'tecnico']],
+    'permisos y estado' => [['permisos' => ['usuarios.administrar'], 'activo' => '0', 'email_verified_at' => now()->toDateTimeString()]],
+]);
+
+test('un email ya registrado (sin distinguir mayúsculas) no crea otra cuenta', function () {
     User::factory()->create(['email' => 'existente@prueba.invalid']);
 
-    $this->post(route('register.store'), $datos)->assertRedirect(route('login'));
-    $this->postJson(route('register.store'), $datos)->assertRedirect(route('login'));
+    $this->post(route('register.store'), datosRegistro(['email' => 'EXISTENTE@prueba.invalid']))
+        ->assertSessionHasErrors(['email' => 'Ya existe una cuenta con ese email.']);
 
     expect(User::count())->toBe(1);
     $this->assertGuest();
+});
+
+test('el registro valida los datos y exige las reglas de contraseña de MobilPro', function (array $cambios, string $campo) {
+    $GLOBALS['claves_filtradas'] = ['Filtrada#2026'];
+
+    $this->post(route('register.store'), datosRegistro($cambios))->assertSessionHasErrors($campo);
+
+    expect(User::count())->toBe(0);
+    $this->assertGuest();
 })->with([
-    'vacío' => [[]],
-    'válido' => [['name' => 'Ana Pérez', 'email' => 'ana@prueba.invalid', 'password' => CLAVE_VALIDA, 'password_confirmation' => CLAVE_VALIDA]],
-    'duplicado' => [['name' => 'Ana', 'email' => 'existente@prueba.invalid', 'password' => CLAVE_VALIDA, 'password_confirmation' => CLAVE_VALIDA]],
+    'sin nombre' => [['name' => ''], 'name'],
+    'email inválido' => [['email' => 'no-es-un-email'], 'email'],
+    'corta' => [['password' => 'Ab#1', 'password_confirmation' => 'Ab#1'], 'password'],
+    'sin símbolo' => [['password' => 'Taller2026', 'password_confirmation' => 'Taller2026'], 'password'],
+    'no coincide' => [['password_confirmation' => 'Otra#2026x'], 'password'],
+    'filtrada' => [['password' => 'Filtrada#2026', 'password_confirmation' => 'Filtrada#2026'], 'password'],
 ]);
+
+test('si el email de verificación no se puede enviar, la cuenta queda creada y se avisa', function () {
+    Notification::shouldReceive('send')->andThrow(new RuntimeException('SMTP caído'));
+    Notification::shouldReceive('sendNow')->andThrow(new RuntimeException('SMTP caído'));
+
+    $this->post(route('register.store'), datosRegistro())
+        ->assertRedirect(route('verification.notice'))
+        ->assertSessionHas('error');
+
+    expect(User::query()->where('email', 'ana@prueba.invalid')->exists())->toBeTrue();
+});
 
 test('con sesión iniciada, el registro manda al panel sin cambiar la sesión', function () {
     $user = User::factory()->create();
@@ -84,12 +149,11 @@ test('con sesión iniciada, el registro manda al panel sin cambiar la sesión', 
     expect(User::count())->toBe(1);
 });
 
-test('el login ya no ofrece registrarse', function () {
-    $html = $this->get(route('login'))->assertOk()->getContent();
+test('el login ofrece registrarse', function () {
+    $this->get(route('login'))->assertOk();
 
-    expect($html)->not->toContain('Registrate')
-        ->and(file_get_contents(resource_path('js/pages/Login/Login.tsx')))->not->toContain("route('register')")
-        ->and(file_exists(resource_path('js/pages/Registro/Registro.tsx')))->toBeFalse();
+    expect(file_get_contents(resource_path('js/pages/Login/Login.tsx')))->toContain("route('register')")->toContain('Registrate')
+        ->and(file_exists(resource_path('js/pages/Registro/Registro.tsx')))->toBeTrue();
 });
 
 // ------------------------------------------------------------------ Verificación de email

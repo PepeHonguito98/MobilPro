@@ -28,6 +28,9 @@ class Auditoria extends Model
         // Etapa 22: nivel de autoridad individual y cambios de órdenes en una base sin la etapa 22.
         'usuario.nivel' => 'Ajustó el nivel de autoridad',
         'orden.cambio' => 'Cambió un dato de la orden',
+        // Reseteo selectivo de datos (Administración → Reseteo de datos) y registro público.
+        'datos.reseteo' => 'Reseteó datos (clientes, órdenes o ventas)',
+        'usuario.registro' => 'Se registró desde el formulario público',
     ];
 
     public const UPDATED_AT = null;

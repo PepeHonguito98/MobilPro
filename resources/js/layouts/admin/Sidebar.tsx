@@ -42,7 +42,9 @@ export default function Sidebar({ collapsed, mobileOpen, onNavigate }: Props) {
     // Etapa 16A: cada usuario ve solo las opciones de su rol (los grupos vacíos no se
     // muestran). Es solo visual: Laravel controla cada ruta.
     const puede = usePuede();
-    const visible = (item: NavItem) => !item.capacidad || puede(item.capacidad);
+    const rol = props.rol?.clave ?? null;
+    const visible = (item: NavItem) =>
+        (!item.capacidad || puede(item.capacidad)) && (!item.soloRol || item.soloRol === rol);
     const navGrupos = todosGrupos
         .map((g) => ({ ...g, items: g.items.filter(visible) }))
         .filter((g) => g.items.length > 0);

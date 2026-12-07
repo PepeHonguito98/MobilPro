@@ -44,6 +44,7 @@ use App\Http\Controllers\Panel\Ordenes\PactadasController;
 use App\Http\Controllers\Panel\Ordenes\SolicitudesController;
 use App\Http\Controllers\Panel\Ordenes\TableroController;
 use App\Http\Controllers\Panel\Proveedores\ProveedorController;
+use App\Http\Controllers\Panel\Reseteo\ReseteoDatosController;
 use App\Http\Controllers\Panel\Simulacion\CorridasController;
 use App\Http\Controllers\Panel\Simulacion\InformesController;
 use App\Http\Controllers\Panel\Simulacion\NegocioController;
@@ -72,10 +73,10 @@ Route::get('/', function () {
 // Rutas de autenticación (Authentication Routes)
 Route::get('/auth/login', [LoginController::class, 'index'])->name('login');
 Route::post('/auth/login', [LoginController::class, 'store'])->middleware('throttle:10,1')->name('login.store');
-// Etapa 16A: registro público cerrado. Las rutas siguen existiendo solo para redirigir
-// (al panel con sesión, al login sin ella); ninguna crea cuentas.
+// Registro público (reabierto después de la etapa 16A): crea cuentas SIN rol (sin permisos)
+// hasta que un administrador les asigne uno en Administración → Usuarios.
 Route::get('/auth/register', [RegisterController::class, 'index'])->name('register');
-Route::post('/auth/register', [RegisterController::class, 'store'])->name('register.store');
+Route::post('/auth/register', [RegisterController::class, 'store'])->middleware('throttle:5,1')->name('register.store');
 
 //
 
@@ -378,6 +379,11 @@ Route::put('/panel/usuarios/{usuario}/nivel', [UsuarioController::class, 'nivel'
 Route::patch('/panel/usuarios/{usuario}/estado', [UsuarioController::class, 'estado'])->whereNumber('usuario')->can('usuarios.administrar')->name('panel.usuarios.estado');
 Route::post('/panel/usuarios/{usuario}/sesiones', [UsuarioController::class, 'cerrarSesiones'])->whereNumber('usuario')->can('usuarios.administrar')->name('panel.usuarios.sesiones');
 Route::post('/panel/usuarios/{usuario}/invitacion', [UsuarioController::class, 'invitacion'])->whereNumber('usuario')->middleware('throttle:10,1')->can('usuarios.administrar')->name('panel.usuarios.invitacion');
+
+// Administración → Reseteo de datos: solo admin_programador (lo controla el controlador, que
+// también mira la vista previa de roles). Opera sobre la base operativa (demo con simulación).
+Route::get('/panel/reseteo-datos', [ReseteoDatosController::class, 'index'])->name('panel.reseteo.index');
+Route::post('/panel/reseteo-datos', [ReseteoDatosController::class, 'ejecutar'])->middleware('throttle:5,1')->name('panel.reseteo.ejecutar');
 Route::get('/panel/fotos-demo/{archivo}', [FotosDemoController::class, 'mostrar'])->where('archivo', '[a-z0-9-]+\.(jpg|jpeg|png|webp)')->name('panel.fotos-demo');
 
 // Rustas de CashTrackr (CashTrackr Routes)

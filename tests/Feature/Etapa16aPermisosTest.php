@@ -161,6 +161,9 @@ test('cada ruta del panel exige una capacidad, salvo una lista corta y revisada'
         'panel.preferencias.modo',
         // Vista previa de roles: el controlador exige el superadministrador (403 a cualquier otro).
         'panel.vista-previa-rol',
+        // Reseteo de datos: el controlador exige el rol admin_programador sin vista previa
+        // (no es una capacidad, para que no se pueda dar como permiso individual). Ver ReseteoDatosTest.
+        'panel.reseteo.index', 'panel.reseteo.ejecutar',
     ];
     $sinCan = collect(Route::getRoutes()->getRoutes())
         ->filter(fn ($r) => str_starts_with((string) $r->getName(), 'panel'))

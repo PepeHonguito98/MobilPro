@@ -11,6 +11,8 @@
  *                     (recarga completa). Inertia no puede mostrar Blade.
  * - capacidad: (etapa 16A) capacidad que hace falta para ver la opción (o una lista:
  *            alcanza con una). Solo oculta; Laravel vuelve a controlar la ruta.
+ * - soloRol: la opción se ve solo con ese rol (ej. Reseteo de datos: admin_programador).
+ *            También solo oculta: el controlador vuelve a controlar el rol.
  */
 import {
     BarChart3,
@@ -37,6 +39,7 @@ import {
     Users,
     Wallet,
     Wrench,
+    DatabaseZap,
 } from "lucide-react";
 import type { ReactNode } from "react";
 import {
@@ -51,6 +54,7 @@ export type NavItem = {
     icon: ReactNode;
     inertia: boolean;
     capacidad?: string | string[];
+    soloRol?: string;
 };
 
 export type NavGrupo = {
@@ -268,6 +272,13 @@ export const adminItems: NavItem[] = [
         icon: <UserCog className="size-5" />,
         inertia: true,
         capacidad: "usuarios.administrar",
+    },
+    {
+        label: "Reseteo de datos",
+        route: "panel.reseteo.index",
+        icon: <DatabaseZap className="size-5" />,
+        inertia: true,
+        soloRol: "admin_programador",
     },
 ];
 

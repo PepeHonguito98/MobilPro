@@ -168,8 +168,13 @@ export default function Login() {
                     </form>
 
                     <p className="mt-5 text-center text-sm text-gray-700 sm:text-start">
-                        {/* Etapa 16A: el registro público está cerrado. */}
-                        ¿No tenés cuenta? Pedísela al administrador del negocio.
+                        ¿No tenés cuenta?{' '}
+                        <Link
+                            href={route('register')}
+                            className="text-brand-500 hover:text-brand-600"
+                        >
+                            Registrate
+                        </Link>
                     </p>
                 </div>
             </div>
