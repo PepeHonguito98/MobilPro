@@ -13,10 +13,11 @@ final class CatalogoPersonal
     /** Rol del empleado virtual: texto, capacidades que admite y las que trae por defecto. */
     public const ROLES = [
         'tecnico' => ['texto' => 'Técnico', 'admite' => ['diagnostico', 'cotizacion', 'reparacion', 'control_calidad', 'recepcion', 'entrega', 'venta', 'atencion'],
-            'defecto' => ['diagnostico', 'cotizacion', 'reparacion', 'control_calidad']],
-        'vendedor' => ['texto' => 'Vendedor', 'admite' => ['venta', 'recepcion', 'entrega', 'atencion'], 'defecto' => ['venta', 'entrega']],
-        'recepcion' => ['texto' => 'Recepción', 'admite' => ['recepcion', 'entrega', 'atencion', 'venta'], 'defecto' => ['recepcion', 'entrega', 'atencion']],
-        'administrador' => ['texto' => 'Administración', 'admite' => ['mercaderia', 'ajuste_stock', 'supervision', 'atencion', 'recepcion', 'entrega', 'venta'],
+            // S7: en MobilPro el rol Técnico no prepara cotizaciones (cotizaciones.crear): por defecto las hace recepción o venta.
+            'defecto' => ['diagnostico', 'reparacion', 'control_calidad']],
+        'vendedor' => ['texto' => 'Vendedor', 'admite' => ['venta', 'recepcion', 'entrega', 'atencion', 'cotizacion'], 'defecto' => ['venta', 'entrega', 'cotizacion']],
+        'recepcion' => ['texto' => 'Recepción', 'admite' => ['recepcion', 'entrega', 'atencion', 'venta', 'cotizacion'], 'defecto' => ['recepcion', 'entrega', 'atencion', 'cotizacion']],
+        'administrador' => ['texto' => 'Administración', 'admite' => ['mercaderia', 'ajuste_stock', 'supervision', 'atencion', 'recepcion', 'entrega', 'venta', 'cotizacion'],
             'defecto' => ['mercaderia', 'ajuste_stock', 'supervision']],
     ];
 
@@ -130,6 +131,11 @@ final class CatalogoPersonal
         // costo estimado de un artículo sin costo de proveedor (% del precio de venta). No son los reales.
         'tipo_cambio_base' => 1200,
         'costo_estimado_pct' => 55,
+        // Fase 1 (S2/S3): el costo estimado sigue al dólar de la simulación; las compras se pagan a los
+        // días indicados; gasto fijo de cada día abierto (alquiler, servicios) registrado en Finanzas.
+        'costo_dolarizado' => true,
+        'plazo_pago_proveedor_dias' => 7,
+        'gasto_fijo_diario' => 0,
     ];
 
     public static function especialidadDe(?string $plantilla): ?string
@@ -176,6 +182,8 @@ final class CatalogoPersonal
             'objetivos' => $lista(self::OBJETIVOS),
             'horario' => self::horarioInicial(),
             'trabajos' => array_keys(GeneradorDemo::TRABAJOS),
+            // S6/S7: roles de MobilPro para el usuario del empleado y qué capacidades del simulador permite cada uno.
+            'roles_sistema' => UsuariosVirtuales::paraFormulario(),
         ];
     }
 }

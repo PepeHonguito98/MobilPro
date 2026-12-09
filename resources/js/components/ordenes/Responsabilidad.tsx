@@ -8,6 +8,7 @@
  * - Fallas del catálogo según el tipo de equipo (el texto del cliente no se toca).
  * - Observaciones internas (libres) e historial de cambios de datos.
  */
+import Chat from '@/components/chat/Chat';
 import { Link, useForm } from '@inertiajs/react';
 import type { FormEvent } from 'react';
 import { useState } from 'react';
@@ -156,7 +157,17 @@ export function DatosProtegidosPanel({ ordenId, datos, cerrada }: Pick<Props, 'o
     );
 }
 
-function EditarDato({ ordenId, dato, responsables, onClose }: { ordenId: number; dato: DatoProtegido; responsables: Etapa22Orden['responsables']; onClose: () => void }) {
+function EditarDato({
+    ordenId,
+    dato,
+    responsables,
+    onClose,
+}: {
+    ordenId: number;
+    dato: DatoProtegido;
+    responsables: Etapa22Orden['responsables'];
+    onClose: () => void;
+}) {
     const precio = typeof dato.editable === 'object' && dato.editable !== null ? dato.editable : null;
     const [modelo, setModelo] = useState<DispositivoOpcion | null>(null);
     const { data, setData, patch, transform, processing, errors } = useForm({
@@ -200,7 +211,13 @@ function EditarDato({ ordenId, dato, responsables, onClose }: { ordenId: number;
             </select>
         );
     } else if (dato.campo === 'estado_encendido' || dato.campo === 'variante') {
-        const ops = dato.campo === 'variante' ? [{ valor: '4G', texto: '4G' }, { valor: '5G', texto: '5G' }] : ENCENDIDO;
+        const ops =
+            dato.campo === 'variante'
+                ? [
+                      { valor: '4G', texto: '4G' },
+                      { valor: '5G', texto: '5G' },
+                  ]
+                : ENCENDIDO;
         control = (
             <select value={data.valor} onChange={(e) => setData('valor', e.target.value)} className={inputClase}>
                 <option value="">Sin dato</option>
@@ -222,10 +239,22 @@ function EditarDato({ ordenId, dato, responsables, onClose }: { ordenId: number;
                     ))}
                 </select>
                 {data.modalidad !== 'maximo' && (
-                    <input value={data.desde} onChange={(e) => setData('desde', e.target.value)} inputMode="decimal" placeholder={data.modalidad === 'rango' ? 'Desde' : 'Precio'} className={inputClase} />
+                    <input
+                        value={data.desde}
+                        onChange={(e) => setData('desde', e.target.value)}
+                        inputMode="decimal"
+                        placeholder={data.modalidad === 'rango' ? 'Desde' : 'Precio'}
+                        className={inputClase}
+                    />
                 )}
                 {data.modalidad !== 'fijo' && (
-                    <input value={data.hasta} onChange={(e) => setData('hasta', e.target.value)} inputMode="decimal" placeholder={data.modalidad === 'rango' ? 'Hasta' : 'Máximo'} className={inputClase} />
+                    <input
+                        value={data.hasta}
+                        onChange={(e) => setData('hasta', e.target.value)}
+                        inputMode="decimal"
+                        placeholder={data.modalidad === 'rango' ? 'Hasta' : 'Máximo'}
+                        className={inputClase}
+                    />
                 )}
             </div>
         );
@@ -251,8 +280,8 @@ function EditarDato({ ordenId, dato, responsables, onClose }: { ordenId: number;
                     <span className="mb-1.5 block text-sm font-medium text-gray-700">Nuevo valor</span>
                     {control}
                 </div>
-                <Campo label={pide ? 'Motivo (obligatorio)' : 'Motivo'} error={(errors as Record<string, string | undefined>).motivo}>
-                    <input value={data.motivo} onChange={(e) => setData('motivo', e.target.value)} className={inputClase} required={pide} minLength={pide ? 5 : undefined} />
+                <Campo label="Motivo (opcional)" error={(errors as Record<string, string | undefined>).motivo}>
+                    <input value={data.motivo} onChange={(e) => setData('motivo', e.target.value)} className={inputClase} />
                 </Campo>
                 <ErroresForm errores={{ ...(errors as Record<string, string | undefined>), motivo: undefined }} />
                 <div className="flex justify-end gap-2">
@@ -287,7 +316,9 @@ export function FallasOrden({ ordenId, datos, cerrada, puede }: Pick<Props, 'ord
                 )}
             </div>
             {!editando ? (
-                <p className="text-sm text-gray-800">{datos.fallas.length ? datos.fallas.map((f) => f.texto).join(', ') : 'Sin fallas del catálogo'}</p>
+                <p className="text-sm text-gray-800">
+                    {datos.fallas.length ? datos.fallas.map((f) => f.texto).join(', ') : 'Sin fallas del catálogo'}
+                </p>
             ) : (
                 <div className="space-y-2">
                     <div className="flex flex-wrap gap-1.5">
@@ -335,47 +366,23 @@ export function FallasOrden({ ordenId, datos, cerrada, puede }: Pick<Props, 'ord
 
 /** Observaciones internas (libres) e historial de cambios de datos. */
 export function NotasYCambios({ ordenId, datos, cerrada }: Pick<Props, 'ordenId' | 'datos' | 'cerrada'>) {
-    const { data, setData, post, processing, errors, reset } = useForm({ texto: '' });
-    const enviar = (e: FormEvent) => {
-        e.preventDefault();
-        post(route('panel.ordenes.notas', ordenId), { preserveScroll: true, onSuccess: () => reset() });
-    };
-
+    // P01 v2: las observaciones internas son el chat de la orden (se guardan como siempre, en orden_notas).
     return (
-        <Tarjeta id="notas" titulo="Observaciones internas y cambios">
-            {datos.puede_nota && !cerrada && (
-                <form onSubmit={enviar} className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-start">
-                    <label className="sr-only" htmlFor="nota-interna">
-                        Nueva observación interna
-                    </label>
-                    <textarea
-                        id="nota-interna"
-                        rows={2}
-                        value={data.texto}
-                        onChange={(e) => setData('texto', e.target.value)}
-                        placeholder="Observación para el equipo (no la ve el cliente)"
-                        className={areaClase}
-                    />
-                    <button type="submit" disabled={processing || data.texto.trim() === ''} className={`${botonPrimario} shrink-0`}>
-                        Agregar
-                    </button>
-                </form>
-            )}
-            {errors.texto && <p className="mb-2 text-xs text-red-500">{errors.texto}</p>}
-            {datos.notas.length > 0 ? (
-                <ul className="space-y-2">
-                    {datos.notas.map((n) => (
-                        <li key={n.id} className="rounded-lg bg-gray-50 px-3 py-2 text-sm">
-                            <p className="whitespace-pre-line text-gray-800">{n.texto}</p>
-                            <p className="text-xs text-gray-500">
-                                {n.usuario ?? 'Usuario'}, {n.fecha}
-                            </p>
-                        </li>
-                    ))}
-                </ul>
-            ) : (
-                <p className="text-sm text-gray-500">Todavía no hay observaciones internas.</p>
-            )}
+        <Tarjeta id="notas" titulo="Chat de la orden · interno, no lo ve el cliente">
+            <Chat
+                urlListar={route('panel.ordenes.chat', ordenId)}
+                urlEnviar={route('panel.ordenes.chat.enviar', ordenId)}
+                puedeEscribir={datos.puede_nota && !cerrada}
+                vacio="Todavía no hay mensajes en esta orden."
+                placeholder="Mensaje para el equipo (no lo ve el cliente)"
+            />
+            <p className="mt-2 text-xs text-gray-500">
+                También aparece en el{' '}
+                <Link href={route('panel.chat')} className="text-brand-600 underline">
+                    chat del taller
+                </Link>
+                .
+            </p>
 
             {datos.cambios.length > 0 && (
                 <div className="mt-4 border-t border-gray-100 pt-3">
@@ -384,8 +391,11 @@ export function NotasYCambios({ ordenId, datos, cerrada }: Pick<Props, 'ordenId'
                         {datos.cambios.map((c) => (
                             <li key={c.id}>
                                 <p className="text-gray-800">
-                                    <span className="font-medium">{c.campo}:</span> {c.anterior ?? 'Vacío'} → <span className="font-semibold">{c.nuevo ?? 'Vacío'}</span>
-                                    {c.solicitud_id && <span className="ml-2 rounded bg-amber-50 px-1.5 py-0.5 text-xs text-amber-800">Por solicitud aprobada</span>}
+                                    <span className="font-medium">{c.campo}:</span> {c.anterior ?? 'Vacío'} →{' '}
+                                    <span className="font-semibold">{c.nuevo ?? 'Vacío'}</span>
+                                    {c.solicitud_id && (
+                                        <span className="ml-2 rounded bg-amber-50 px-1.5 py-0.5 text-xs text-amber-800">Por solicitud aprobada</span>
+                                    )}
                                 </p>
                                 <p className="text-xs text-gray-500">
                                     {c.fecha}, {c.usuario ?? 'Sistema'} (nivel {c.nivel}){c.motivo && `: ${c.motivo}`}

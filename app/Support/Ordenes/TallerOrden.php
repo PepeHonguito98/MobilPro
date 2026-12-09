@@ -5,9 +5,11 @@ namespace App\Support\Ordenes;
 use App\Models\ArticuloInventario;
 use App\Models\OrdenReparacion;
 use App\Models\OrdenRepuesto;
+use App\Models\Proveedor;
 use App\Models\User;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
+use App\Support\Esquema\P01Complemento;
 use App\Support\Finanzas\Caja;
 use App\Support\Finanzas\Costos;
 use App\Support\Inventario\Stock;
@@ -62,6 +64,7 @@ final class TallerOrden
                 'costo_unitario' => $articulo ? Costos::actual('articulo', $articulo->id) : null,
                 'estado' => 'usado',
                 'user_id' => $usuario->id,
+                ...self::conProveedor($datos['proveedor_id'] ?? null),
             ]);
             if ($articulo) {
                 Stock::mover($articulo, -$datos['cantidad'], 'uso_reparacion', $repuesto, $usuario, "Orden {$orden->numero}", 'articulo_inventario_id');
@@ -71,9 +74,53 @@ final class TallerOrden
         });
     }
 
-    /** Repuesto no utilizado que vuelve: se reintegra el stock con un movimiento inverso (una sola vez). */
-    public static function devolverRepuesto(OrdenRepuesto $repuesto, string $motivo, User $usuario): void
+    /**
+     * P01 v3: repuesto que no está en el inventario (comprado afuera, del cliente…). Queda en la orden
+     * con su costo, SIN tocar el stock ni registrar movimiento. Su costo cuenta en el margen de la
+     * orden (Costos::margenOrden) pero no en el costo de mercaderías (Contabilidad: no salió del inventario).
+     */
+    public static function usarRepuestoExterno(OrdenReparacion $orden, string $descripcion, int $cantidad, string $costo, User $usuario, ?int $proveedorId = null): OrdenRepuesto
     {
+        if (! in_array($orden->estado, self::ESTADOS_REPUESTOS, true)) {
+            throw ValidationException::withMessages(['externos' => 'Los repuestos se registran durante el diagnóstico o la reparación.']);
+        }
+
+        return $orden->repuestos()->create([
+            'articulo_inventario_id' => null,
+            'descripcion' => mb_substr(trim($descripcion), 0, 150),
+            'cantidad' => max(1, $cantidad),
+            'precio_unitario' => null,
+            'costo_unitario' => $costo,
+            'estado' => 'usado',
+            'user_id' => $usuario->id,
+            ...self::conProveedor($proveedorId),
+        ]);
+    }
+
+    /**
+     * Complemento P01: proveedor del repuesto, opcional (no saberlo nunca impide registrar el repuesto).
+     * Solo en bases con la migración; uno que no existe se rechaza con un mensaje claro.
+     *
+     * @return array{proveedor_id?: ?int}
+     */
+    private static function conProveedor(mixed $proveedorId): array
+    {
+        if (! P01Complemento::migrada()) {
+            return [];
+        }
+        $id = $proveedorId === null || $proveedorId === '' ? null : (int) $proveedorId;
+        if ($id !== null && ! Proveedor::query()->whereKey($id)->exists()) {
+            throw ValidationException::withMessages(['proveedor_id' => 'El proveedor elegido ya no existe: elegí otro o dejalo vacío.']);
+        }
+
+        return ['proveedor_id' => $id];
+    }
+
+    /** Repuesto no utilizado que vuelve: se reintegra el stock con un movimiento inverso (una sola vez). */
+    public static function devolverRepuesto(OrdenRepuesto $repuesto, ?string $motivo, User $usuario): void
+    {
+        // P01d: motivo opcional (queda quién y cuándo en el repuesto).
+        $motivo = trim((string) $motivo) !== '' ? trim((string) $motivo) : null;
         DB::transaction(function () use ($repuesto, $motivo, $usuario) {
             $repuesto = OrdenRepuesto::query()->with('orden')->lockForUpdate()->findOrFail($repuesto->id);
             if ($repuesto->estado !== 'usado') {
@@ -82,7 +129,7 @@ final class TallerOrden
             $repuesto->update(['estado' => 'devuelto', 'devuelto_por' => $usuario->id, 'devuelto_at' => now(), 'motivo_devolucion' => $motivo]);
             if ($repuesto->articulo_inventario_id) {
                 Stock::mover(ArticuloInventario::findOrFail($repuesto->articulo_inventario_id), $repuesto->cantidad, 'devolucion_reparacion', $repuesto, $usuario,
-                    "Orden {$repuesto->orden->numero}: {$motivo}", 'motivo');
+                    "Orden {$repuesto->orden->numero}".($motivo !== null ? ": {$motivo}" : ''), 'motivo');
             }
         });
     }
@@ -131,14 +178,15 @@ final class TallerOrden
      *
      * @param  list<array{medio: string, importe: string}>  $pagos
      */
-    public static function registrarPagos(OrdenReparacion $orden, array $pagos, User $usuario, ?string $tipo = null, ?string $token = null, ?string $observaciones = null): void
+    public static function registrarPagos(OrdenReparacion $orden, array $pagos, User $usuario, ?string $tipo = null, ?string $token = null, ?string $observaciones = null, ?string $excedente = null): void
     {
-        PagosOrden::registrar($orden, $tipo, $pagos, $usuario, $token, $observaciones);
+        PagosOrden::registrar($orden, $tipo, $pagos, $usuario, $token, $observaciones, $excedente);
     }
 
     /** Devolución de dinero pagado por esta orden (no puede superar lo pagado). */
-    public static function devolverDinero(OrdenReparacion $orden, string $importe, string $motivo, User $usuario, string $medio = 'efectivo'): void
+    public static function devolverDinero(OrdenReparacion $orden, string $importe, ?string $motivo, User $usuario, string $medio = 'efectivo'): void
     {
+        $motivo = trim((string) $motivo) !== '' ? trim((string) $motivo) : null; // P01d: opcional
         // La orden queda bloqueada mientras se controla: dos devoluciones simultáneas no
         // pueden superar juntas lo pagado.
         Caja::exigirMedio($medio);
@@ -172,7 +220,14 @@ final class TallerOrden
             // Etapa 17A: pagos[] (uno o varios medios); se aceptan los campos de antes.
             $pagos = $datos['pagos'] ?? (! empty($datos['pago_importe']) ? [['importe' => $datos['pago_importe'], 'medio' => $datos['pago_medio'] ?? 'efectivo']] : []);
             if ($pagos !== []) {
-                self::registrarPagos($orden, $pagos, $usuario);
+                self::registrarPagos($orden, $pagos, $usuario, excedente: $datos['excedente'] ?? null);
+            }
+            // Reingreso por garantía: la entrega original se conserva y el cierre queda en el reingreso.
+            if (($reingreso = Reingresos::abierto($orden)) !== null) {
+                Reingresos::cerrar($reingreso, $orden, $datos, $usuario);
+                FlujoOrden::marcarEntregada($orden, $usuario, 'Retiró: '.$datos['retirado_por'].' (cierre del '.mb_strtolower(Reingresos::PREFIJO)." N.º {$reingreso->numero})");
+
+                return;
             }
             $totales = CuentaCorriente::totalesDeOrigen($orden);
             $orden->entrega()->create([
@@ -180,7 +235,12 @@ final class TallerOrden
                 'entregado_por' => $usuario->id,
                 'retirado_por' => $datos['retirado_por'],
                 'retirado_documento' => $datos['retirado_documento'] ?? null,
-                'estado_final' => $datos['estado_final'],
+                // P01 v2: opcional en la pantalla; la columna exige texto, así que se usa el resultado de la orden.
+                'estado_final' => filled($datos['estado_final'] ?? null) ? $datos['estado_final'] : match ($orden->estado) {
+                    'listo_para_retirar' => 'Reparado.',
+                    'sin_reparacion' => 'Se devuelve sin reparar.',
+                    default => 'Orden cancelada: se devuelve el equipo.',
+                },
                 'trabajos_realizados' => $datos['trabajos_realizados'] ?? $orden->reparacion_trabajo,
                 'importe_final' => $totales['cargado'],
                 'importe_pagado' => $totales['pagado'],

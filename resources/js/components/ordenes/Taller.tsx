@@ -10,7 +10,10 @@ import { route } from 'ziggy-js';
 import { Campo, Modal, botonPrimario, botonSecundario, inputClase } from '@/components/clientes/ui';
 import { Dato, ErroresForm, Select, Tarjeta, areaClase } from '@/components/ordenes/comun';
 import BuscadorProducto from '@/components/operaciones/BuscadorProducto';
+import SelectorProveedor from '@/components/ordenes/SelectorProveedor';
+import type { ProveedorElegido } from '@/components/ordenes/SelectorProveedor';
 import { usePuede } from '@/lib/permisos';
+import { moneda } from '@/types/clientes';
 import type { OpcionesOrden, OrdenDetalle, ProductoOpcion } from '@/types/operaciones';
 
 type Props = { orden: OrdenDetalle; opciones: OpcionesOrden; cerrada: boolean };
@@ -40,13 +43,24 @@ export function Diagnostico({ orden, opciones, cerrada }: Props) {
             ) : (
                 <>
                     <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                        <Dato label="Diagnóstico">{ultimo.diagnostico}</Dato>
-                        <Dato label="Falla encontrada">{ultimo.falla_encontrada}</Dato>
-                        <Dato label="Causa probable">{ultimo.causa_probable}</Dato>
-                        <Dato label="Mediciones">{ultimo.mediciones}</Dato>
-                        <Dato label="Procedimiento propuesto">{ultimo.procedimiento}</Dato>
-                        <Dato label="Repuestos necesarios">{ultimo.repuestos_necesarios}</Dato>
-                        <Dato label="Observaciones">{ultimo.observaciones}</Dato>
+                        {(
+                            [
+                                ['Diagnóstico', ultimo.diagnostico],
+                                ['Procedimiento propuesto', ultimo.procedimiento],
+                                ['Repuestos necesarios', ultimo.repuestos_necesarios],
+                                ['Falla encontrada', ultimo.falla_encontrada],
+                                ['Causa probable', ultimo.causa_probable],
+                                ['Mediciones', ultimo.mediciones],
+                                ['Observaciones', ultimo.observaciones],
+                            ] as [string, string | null][]
+                        )
+                            // P01b: solo lo que se completó (el diagnóstico siempre).
+                            .filter(([l, v]) => l === 'Diagnóstico' || (v ?? '').trim() !== '')
+                            .map(([l, v]) => (
+                                <Dato key={l} label={l}>
+                                    {v}
+                                </Dato>
+                            ))}
                     </dl>
                     <p className="mt-2 text-xs text-gray-500">
                         {ultimo.tecnico ?? 'Sin técnico'} · {ultimo.fecha}
@@ -75,7 +89,7 @@ export function Diagnostico({ orden, opciones, cerrada }: Props) {
 
 function FormDiagnostico({ orden, opciones, onClose }: { orden: OrdenDetalle; opciones: OpcionesOrden; onClose: () => void }) {
     const previo = orden.diagnosticos[0];
-    const { data, setData, post, processing, errors } = useForm({
+    const { data, setData, post, processing, errors, transform } = useForm({
         diagnostico: previo?.diagnostico ?? '',
         falla_encontrada: previo?.falla_encontrada ?? '',
         causa_probable: previo?.causa_probable ?? '',
@@ -85,40 +99,66 @@ function FormDiagnostico({ orden, opciones, onClose }: { orden: OrdenDetalle; op
         observaciones: previo?.observaciones ?? '',
         tecnico_id: orden.tecnico_id ? String(orden.tecnico_id) : '',
     });
-    const campos: [keyof typeof data, string][] = [
-        ['diagnostico', 'Diagnóstico'],
-        ['falla_encontrada', 'Falla encontrada'],
+    // P01b: lo esencial primero (diagnóstico; procedimiento y repuestos opcionales). El resto, en «Más datos».
+    const principales: [keyof typeof data, string][] = [
+        ['procedimiento', 'Procedimiento propuesto (opcional)'],
+        ['repuestos_necesarios', 'Repuestos necesarios (opcional)'],
+    ];
+    const extra: [keyof typeof data, string][] = [
+        ['falla_encontrada', 'Falla encontrada (detalle)'],
         ['causa_probable', 'Causa probable'],
         ['mediciones', 'Mediciones o pruebas realizadas'],
-        ['procedimiento', 'Procedimiento propuesto'],
-        ['repuestos_necesarios', 'Repuestos necesarios'],
         ['observaciones', 'Observaciones'],
     ];
+    const err = errors as Record<string, string | undefined>;
+    const conExtra = extra.some(([c]) => (previo?.[c as keyof typeof previo] ?? '') !== '' || err[c]) || Boolean(err.tecnico_id);
+    const area = (c: keyof typeof data, t: string, filas: number) => (
+        <Campo key={c} label={t} error={err[c]}>
+            <textarea value={data[c]} onChange={(e) => setData(c, e.target.value)} rows={filas} className={areaClase} />
+        </Campo>
+    );
+    // P01b: confirmar los datos del equipo en el mismo paso (requisito para enviar la cotización).
+    const necesitaVerificar =
+        !!orden.verificacion_equipo?.disponible && orden.verificacion_equipo.estado === 'pendiente' && !orden.p01?.modelo_a_confirmar;
+    const [confirmarEquipo, setConfirmarEquipo] = useState(true);
     const enviar = (e: FormEvent) => {
         e.preventDefault();
+        transform((d) => ({ ...d, confirmar_equipo: necesitaVerificar && confirmarEquipo }));
         post(route('panel.ordenes.diagnostico', orden.id), { preserveScroll: true, onSuccess: onClose });
     };
 
     return (
         <Modal abierto titulo="Diagnóstico técnico" onClose={onClose}>
             <form onSubmit={enviar} className="space-y-3">
-                {campos.map(([c, t]) => (
-                    <Campo key={c} label={t} error={(errors as Record<string, string>)[c]}>
-                        <textarea
-                            value={data[c]}
-                            onChange={(e) => setData(c, e.target.value)}
-                            rows={c === 'diagnostico' ? 3 : 2}
-                            className={areaClase}
+                {area('diagnostico', 'Diagnóstico / falla encontrada', 3)}
+                {principales.map(([c, t]) => area(c, t, 2))}
+                <details open={conExtra} className="rounded-lg border border-gray-200 px-3 py-2">
+                    <summary className="cursor-pointer text-sm font-medium text-gray-700">Más datos (opcional)</summary>
+                    <div className="mt-3 space-y-3">
+                        {extra.map(([c, t]) => area(c, t, 2))}
+                        <Campo label="Lo diagnosticó" ayuda="Vacío: vos." error={err.tecnico_id}>
+                            <Select
+                                valor={data.tecnico_id}
+                                onChange={(v) => setData('tecnico_id', v)}
+                                opciones={[{ valor: '', texto: 'Yo' }, ...opciones.tecnicos]}
+                            />
+                        </Campo>
+                    </div>
+                </details>
+                {necesitaVerificar && (
+                    <label className="flex items-start gap-2 rounded-lg bg-gray-50 px-3 py-2 text-sm text-gray-700">
+                        <input
+                            type="checkbox"
+                            checked={confirmarEquipo}
+                            onChange={(e) => setConfirmarEquipo(e.target.checked)}
+                            className="mt-0.5 size-4"
                         />
-                    </Campo>
-                ))}
-                <Campo label="Técnico" error={errors.tecnico_id}>
-                    <Select
-                        valor={data.tecnico_id}
-                        onChange={(v) => setData('tecnico_id', v)}
-                        opciones={[{ valor: '', texto: 'Yo' }, ...opciones.tecnicos]}
-                    />
-                </Campo>
+                        <span>
+                            Confirmo que el equipo es <strong>{orden.equipo}</strong>
+                            <span className="block text-xs text-gray-500">Verificación técnica: hace falta para enviar la cotización.</span>
+                        </span>
+                    </label>
+                )}
                 <p className="text-xs text-gray-500">Se guarda como una versión nueva: los diagnósticos anteriores se conservan.</p>
                 <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
                     <button type="button" onClick={onClose} className={botonSecundario}>
@@ -145,83 +185,120 @@ export function Reparacion({ orden, opciones, cerrada }: Props) {
     });
     // Correcciones funcionales: con el reloj automático los minutos se calculan (no se escriben).
     const automatico = Boolean(orden.control_calidad?.disponible);
+    // P01b: inicio, fin y técnico los registra el sistema; solo se tocan para corregirlos.
+    const [corrigiendo, setCorrigiendo] = useState(false);
+    const err = errors as Record<string, string | undefined>;
+    const conErrorExtra = ['reparacion_inicio', 'reparacion_fin', 'reparacion_tecnico_id', 'reparacion_minutos', 'reparacion_observaciones'].some(
+        (c) => err[c],
+    );
+    const minutos = automatico ? Math.floor((orden.reloj?.trabajado ?? 0) / 60) : r.minutos;
     const enviar = (e: FormEvent) => {
         e.preventDefault();
-        if (automatico) transform((d) => ({ ...d, reparacion_minutos: null }));
+        transform((d) => {
+            const salida: Record<string, string | null> = {
+                reparacion_trabajo: d.reparacion_trabajo,
+                reparacion_observaciones: d.reparacion_observaciones,
+            };
+            if (corrigiendo || conErrorExtra) {
+                salida.reparacion_inicio = d.reparacion_inicio;
+                salida.reparacion_fin = d.reparacion_fin;
+                salida.reparacion_tecnico_id = d.reparacion_tecnico_id;
+                if (!automatico) salida.reparacion_minutos = d.reparacion_minutos;
+            }
+            return salida;
+        });
         put(route('panel.ordenes.reparacion', orden.id), { preserveScroll: true });
     };
 
     return (
         <Tarjeta id="reparacion" titulo="Reparación">
             <form onSubmit={enviar} className="space-y-3">
-                <Campo label="Trabajo realizado" error={errors.reparacion_trabajo}>
+                <Campo label="Trabajo realizado" error={err.reparacion_trabajo}>
                     <textarea
                         value={data.reparacion_trabajo}
                         onChange={(e) => setData('reparacion_trabajo', e.target.value)}
                         rows={3}
                         disabled={cerrada}
+                        placeholder="Qué se hizo en el equipo"
                         className={areaClase}
                     />
                 </Campo>
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
-                    <Campo label="Inicio" error={errors.reparacion_inicio}>
-                        <input
-                            type="datetime-local"
-                            value={data.reparacion_inicio}
-                            onChange={(e) => setData('reparacion_inicio', e.target.value)}
-                            disabled={cerrada}
-                            className={inputClase}
-                        />
-                    </Campo>
-                    <Campo label="Fin" error={errors.reparacion_fin}>
-                        <input
-                            type="datetime-local"
-                            value={data.reparacion_fin}
-                            onChange={(e) => setData('reparacion_fin', e.target.value)}
-                            disabled={cerrada}
-                            className={inputClase}
-                        />
-                    </Campo>
-                    <Campo
-                        label="Minutos trabajados"
-                        ayuda={automatico ? 'Se calculan solos con el reloj de la orden.' : undefined}
-                        error={errors.reparacion_minutos}
-                    >
-                        <input
-                            type="number"
-                            min={0}
-                            value={automatico ? String(Math.floor((orden.reloj?.trabajado ?? 0) / 60)) : data.reparacion_minutos}
-                            onChange={(e) => setData('reparacion_minutos', e.target.value)}
-                            disabled={cerrada || automatico}
-                            readOnly={automatico}
-                            className={inputClase}
-                        />
-                    </Campo>
-                    <Campo label="Técnico" error={errors.reparacion_tecnico_id}>
-                        <select
-                            value={data.reparacion_tecnico_id}
-                            onChange={(e) => setData('reparacion_tecnico_id', e.target.value)}
-                            disabled={cerrada}
-                            className={inputClase}
-                        >
-                            <option value="">Sin indicar</option>
-                            {opciones.tecnicos.map((t) => (
-                                <option key={t.valor} value={t.valor}>
-                                    {t.texto}
-                                </option>
-                            ))}
-                        </select>
-                    </Campo>
-                </div>
-                <Campo label="Observaciones técnicas" error={errors.reparacion_observaciones}>
-                    <textarea
-                        value={data.reparacion_observaciones}
-                        onChange={(e) => setData('reparacion_observaciones', e.target.value)}
-                        rows={2}
-                        disabled={cerrada}
-                        className={areaClase}
-                    />
-                </Campo>
+                {/* P01b: lo que ya registró el sistema, sin pedirlo de nuevo. */}
+                <p className="text-xs text-gray-500">
+                    {[
+                        r.inicio_texto ? `Inicio ${r.inicio_texto}` : 'Inicio: al guardar (o cuando se tomó la orden)',
+                        r.fin_texto ? `Fin ${r.fin_texto}` : null,
+                        minutos !== null && minutos !== undefined ? `${minutos} min trabajados` : null,
+                        r.tecnico ? `Técnico: ${r.tecnico}` : orden.tecnico ? `Técnico: ${orden.tecnico}` : null,
+                    ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                </p>
+                <details
+                    open={corrigiendo || conErrorExtra}
+                    onToggle={(e) => setCorrigiendo((e.target as HTMLDetailsElement).open)}
+                    className="rounded-lg border border-gray-200 px-3 py-2"
+                >
+                    <summary className="cursor-pointer text-sm font-medium text-gray-700">Observaciones y corregir datos (opcional)</summary>
+                    <div className="mt-3 space-y-3">
+                        <Campo label="Observaciones técnicas" error={err.reparacion_observaciones}>
+                            <textarea
+                                value={data.reparacion_observaciones}
+                                onChange={(e) => setData('reparacion_observaciones', e.target.value)}
+                                rows={2}
+                                disabled={cerrada}
+                                className={areaClase}
+                            />
+                        </Campo>
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                            <Campo label="Inicio" error={err.reparacion_inicio}>
+                                <input
+                                    type="datetime-local"
+                                    value={data.reparacion_inicio}
+                                    onChange={(e) => setData('reparacion_inicio', e.target.value)}
+                                    disabled={cerrada}
+                                    className={inputClase}
+                                />
+                            </Campo>
+                            <Campo label="Fin" error={err.reparacion_fin}>
+                                <input
+                                    type="datetime-local"
+                                    value={data.reparacion_fin}
+                                    onChange={(e) => setData('reparacion_fin', e.target.value)}
+                                    disabled={cerrada}
+                                    className={inputClase}
+                                />
+                            </Campo>
+                            {!automatico && (
+                                <Campo label="Minutos trabajados" error={err.reparacion_minutos}>
+                                    <input
+                                        type="number"
+                                        min={0}
+                                        value={data.reparacion_minutos}
+                                        onChange={(e) => setData('reparacion_minutos', e.target.value)}
+                                        disabled={cerrada}
+                                        className={inputClase}
+                                    />
+                                </Campo>
+                            )}
+                            <Campo label="Técnico" error={err.reparacion_tecnico_id}>
+                                <select
+                                    value={data.reparacion_tecnico_id}
+                                    onChange={(e) => setData('reparacion_tecnico_id', e.target.value)}
+                                    disabled={cerrada}
+                                    className={inputClase}
+                                >
+                                    <option value="">Sin indicar</option>
+                                    {opciones.tecnicos.map((t) => (
+                                        <option key={t.valor} value={t.valor}>
+                                            {t.texto}
+                                        </option>
+                                    ))}
+                                </select>
+                            </Campo>
+                        </div>
+                    </div>
+                </details>
                 {!cerrada && (
                     <div className="flex justify-end">
                         <button type="submit" disabled={processing || !isDirty} className={botonPrimario}>
@@ -264,8 +341,22 @@ export function Repuestos({ orden }: { orden: OrdenDetalle }) {
                                 <span className={r.estado === 'devuelto' ? 'text-gray-400 line-through' : 'font-medium text-gray-800'}>
                                     {r.cantidad} × {r.descripcion}
                                 </span>
+                                {/* P01 v3: repuesto comprado afuera: no descontó stock, su costo queda en la orden. */}
+                                {r.externo && (
+                                    <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 align-middle text-xs font-semibold text-amber-900">
+                                        Fuera de inventario
+                                        {r.costo_unitario !== null && r.costo_unitario !== undefined && (
+                                            <span className="font-normal">· costo {moneda(r.costo_unitario)} c/u</span>
+                                        )}
+                                    </span>
+                                )}
                                 <span className="block text-xs text-gray-500">
-                                    {r.inventario ? 'Del inventario (stock descontado)' : 'Registrado sin inventario'} · {r.usuario} · {r.fecha}
+                                    {r.inventario
+                                        ? 'Del inventario (stock descontado)'
+                                        : r.externo
+                                          ? 'No descontó stock'
+                                          : 'Registrado sin inventario'}{' '}
+                                    {r.proveedor && ` · Proveedor: ${r.proveedor}`} · {r.usuario} · {r.fecha}
                                 </span>
                                 {r.estado === 'devuelto' && (
                                     <span className="block text-xs font-medium text-gray-600">
@@ -291,8 +382,13 @@ export function Repuestos({ orden }: { orden: OrdenDetalle }) {
 function UsarRepuesto({ orden, onClose }: { orden: OrdenDetalle; onClose: () => void }) {
     const [producto, setProducto] = useState<ProductoOpcion | null>(null);
     const [libre, setLibre] = useState(false);
+    // Complemento P01: proveedor opcional del repuesto.
+    const [proveedor, setProveedor] = useState<ProveedorElegido | null>(null);
     const { data, setData, post, processing, errors, transform } = useForm({ articulo_inventario_id: '', descripcion: '', cantidad: '1' });
-    transform((d) => (libre ? { ...d, articulo_inventario_id: '' } : { ...d, descripcion: '' }));
+    transform((d) => ({
+        ...(libre ? { ...d, articulo_inventario_id: '' } : { ...d, descripcion: '' }),
+        ...(orden.proveedor_repuesto ? { proveedor_id: proveedor?.id ?? null } : {}),
+    }));
 
     const enviar = (e: FormEvent) => {
         e.preventDefault();
@@ -345,6 +441,13 @@ function UsarRepuesto({ orden, onClose }: { orden: OrdenDetalle; onClose: () => 
                 <Campo label="Cantidad" error={errors.cantidad}>
                     <input type="number" min={1} value={data.cantidad} onChange={(e) => setData('cantidad', e.target.value)} className={inputClase} />
                 </Campo>
+                {orden.proveedor_repuesto && (
+                    <SelectorProveedor
+                        valor={proveedor}
+                        onChange={setProveedor}
+                        error={(errors as Record<string, string | undefined>).proveedor_id}
+                    />
+                )}
                 {!libre && <p className="text-xs text-gray-600">Al confirmar se descuenta del stock y queda el movimiento asociado a esta orden.</p>}
                 <ErroresForm errores={{ a: errors.articulo_inventario_id }} />
                 <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
@@ -369,7 +472,7 @@ function DevolverRepuesto({ orden, repuestoId, onClose }: { orden: OrdenDetalle;
     return (
         <Modal abierto titulo="Devolver repuesto no utilizado" onClose={onClose}>
             <form onSubmit={enviar} className="space-y-4">
-                <Campo label="Motivo" error={errors.motivo}>
+                <Campo label="Motivo (opcional)" error={errors.motivo}>
                     <input
                         value={data.motivo}
                         onChange={(e) => setData('motivo', e.target.value)}
@@ -525,7 +628,7 @@ export function Fotos({ orden, cerrada }: { orden: OrdenDetalle; cerrada: boolea
     };
 
     return (
-        <Tarjeta id="fotos" titulo="Fotos (privadas)">
+        <Tarjeta id="fotos" titulo="Fotografías (privadas)">
             {orden.adjuntos.length === 0 ? (
                 <p className="text-sm text-gray-500">Sin fotos.</p>
             ) : (

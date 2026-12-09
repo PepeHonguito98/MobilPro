@@ -46,6 +46,7 @@ use App\Support\Simulacion\Personal\ComportamientoEmpleados;
 use App\Support\Simulacion\Personal\Empleados;
 use App\Support\Simulacion\Personal\Nomina;
 use App\Support\Simulacion\Personal\Personal;
+use App\Support\Simulacion\Personal\UsuariosVirtuales;
 use App\Support\Simulacion\Tiempo\RelojNegocio;
 use App\Support\Simulacion\Tiempo\RelojVirtual;
 use Carbon\CarbonImmutable;
@@ -184,18 +185,23 @@ function b2HuellaReal(): array
 
 // ================================================================== R3 — empleados virtuales
 
-test('R3: crear, editar, activar y desactivar empleados; validación; no se crean usuarios ni se tocan roles', function () {
+// S6 reemplaza la regla de R3 «un empleado virtual no es un usuario»: ahora cada empleado tiene su
+// usuario en la base DEMO (nunca en la real) con su rol de MobilPro; los usuarios y roles reales no cambian.
+test('R3/S6: crear, editar, activar y desactivar empleados; validación; cada uno con su usuario en la demo y ningún rol real tocado', function () {
     $real = b2HuellaReal();
     $usuariosDemo = ModoDemo::usar(fn () => User::query()->count());
 
     $e = b2Empleado(['nombre' => 'Lucía', 'apellido' => 'Romero', 'rol' => 'vendedor', 'capacidades' => ['venta', 'entrega'], 'modalidad' => 'jornal', 'sueldo' => 30000]);
-    expect($e->actor_id)->toBe(1_000_004)->and($e->etiqueta())->toBe('Lucía Romero (Vendedor)')->and($e->especialidades)->toBe([]);
+    expect($e->actor_id)->toBe(UsuariosVirtuales::idPara($e))->and($e->etiqueta())->toBe('Lucía Romero (Vendedor)')->and($e->especialidades)->toBe([])
+        ->and(ModoDemo::usar(fn () => UsuariosVirtuales::rolDe($e)))->toBe('vendedor')
+        ->and(ModoDemo::usar(fn () => User::query()->find($e->actor_id)?->name))->toBe('Lucía Romero');
 
     ModoDemo::usar(function () use ($e) {
         // Editar: cambia el rol (y con él la identidad con la que opera) y la productividad.
         $e2 = Empleados::actualizar($e, b2Datos(['nombre' => 'Lucía', 'apellido' => 'Romero', 'rol' => 'recepcion', 'capacidades' => ['recepcion', 'entrega', 'atencion'],
             'productividad' => 120, 'modalidad' => 'jornal', 'sueldo' => 32000]));
-        expect($e2->rol)->toBe('recepcion')->and($e2->actor_id)->toBe(1_000_005)->and($e2->productividad)->toBe(120)->and((string) $e2->sueldo)->toBe('32000.00');
+        expect($e2->rol)->toBe('recepcion')->and($e2->actor_id)->toBe(UsuariosVirtuales::idPara($e))->and($e2->productividad)->toBe(120)->and((string) $e2->sueldo)->toBe('32000.00')
+            ->and(UsuariosVirtuales::rolDe($e2))->toBe('vendedor');
 
         // Validación: sin sueldo, capacidad que el rol no admite, salida antes de la entrada, sin días.
         $errores = function (array $datos) {
@@ -216,14 +222,15 @@ test('R3: crear, editar, activar y desactivar empleados; validación; no se crea
         // Activar y desactivar.
         expect(Empleados::cambiarEstado($e2, 'inactivo'))->toContain('Desactivado')
             ->and($e2->fresh()->estado_laboral)->toBe('inactivo')
+            ->and(User::query()->find($e2->actor_id)->activo)->toBeFalse()
             ->and(fn () => Empleados::cambiarEstado($e2->fresh(), 'inactivo'))->toThrow(ValidationException::class);
         Empleados::cambiarEstado($e2->fresh(), 'activo');
-        expect($e2->fresh()->estado_laboral)->toBe('activo')
+        expect($e2->fresh()->estado_laboral)->toBe('activo')->and(User::query()->find($e2->actor_id)->activo)->toBeTrue()
             ->and(SimulacionEvento::query()->where('codigo', 'personal.estado')->count())->toBe(2);
     });
 
-    // Ningún usuario nuevo (ni en la demo ni en la real) y ningún rol tocado.
-    expect(ModoDemo::usar(fn () => User::query()->count()))->toBe($usuariosDemo)->and(b2HuellaReal())->toBe($real);
+    // Un solo usuario nuevo, en la demo (los intentos inválidos no crean nada); en la real, ni usuarios ni roles.
+    expect(ModoDemo::usar(fn () => User::query()->count()))->toBe($usuariosDemo + 1)->and(b2HuellaReal())->toBe($real);
 });
 
 test('R3: el panel del centro crea, edita y desactiva empleados con permiso; sin permiso o sin simulación no opera', function () {
@@ -451,7 +458,8 @@ test('R4: flujo completo con los servicios reales: recepción, toma, diagnóstic
     $real = b2HuellaReal();
     b2Corrida(['inicio' => '2026-12-07T08:55']);
     b2Activar();
-    $recep = b2Empleado(['nombre' => 'Camila', 'apellido' => 'Ríos', 'rol' => 'recepcion', 'capacidades' => ['recepcion', 'entrega', 'atencion', 'venta'],
+    // S7: en MobilPro el rol Técnico no crea cotizaciones (cotizaciones.crear): la prepara recepción.
+    $recep = b2Empleado(['nombre' => 'Camila', 'apellido' => 'Ríos', 'rol' => 'recepcion', 'capacidades' => ['recepcion', 'entrega', 'atencion', 'venta', 'cotizacion'],
         'habilidades' => ['atencion' => 5, 'ventas' => 5], 'comisiones' => ['ventas_pct' => 5]]);
     $tec = b2Empleado(['nombre' => 'Martín', 'apellido' => 'Herrera', 'experiencia_meses' => 90, 'habilidades' => ['tecnica' => 5, 'calidad' => 5],
         'comisiones' => ['reparaciones_pct' => 10, 'por_orden' => 1000]]);
@@ -477,6 +485,7 @@ test('R4: flujo completo con los servicios reales: recepción, toma, diagnóstic
         expect($codigos)->toContain(in_array('cotizacion.aprobada', $codigos, true) ? 'cotizacion.aprobada' : 'cotizacion.rechazada')
             ->and(SimulacionEvento::query()->where('codigo', 'orden.recibida')->value('actor'))->toBe('Camila Ríos (Recepción)')
             ->and(SimulacionEvento::query()->where('codigo', 'orden.diagnosticada')->value('actor'))->toBe('Martín Herrera (Técnico)')
+            ->and(SimulacionEvento::query()->where('codigo', 'cotizacion.enviada')->value('actor'))->toBe('Camila Ríos (Recepción)')
             ->and(SimulacionAsignacion::query()->where('orden_id', $orden->id)->value('empleado_id'))->toBe($tec->id);
         // Ventas reales y comisión calculada sobre la venta hecha.
         $ventas = SimulacionEmpleadoTarea::query()->where('empleado_id', $recep->id)->where('tipo', 'venta')->where('estado', 'completada')->get();

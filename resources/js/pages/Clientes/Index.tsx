@@ -7,12 +7,15 @@
  * (llamar, WhatsApp…) y el estado de la cuenta corriente con su saldo.
  */
 import { Link, router } from '@inertiajs/react';
-import { ChevronRight, Plus } from 'lucide-react';
+import { ChevronRight, Plus, User } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { route } from 'ziggy-js';
 import AccionesContacto from '@/components/clientes/AccionesContacto';
 import { AvisoExito, botonPrimario } from '@/components/clientes/ui';
 import FiltrosPanel from '@/components/ui/Filtros';
+import Paginacion from '@/components/ui/Paginacion';
+import VistaRegistros, { SelectorVista, useModoVista } from '@/components/ui/VistaRegistros';
+import type { Registro } from '@/components/ui/VistaRegistros';
 import AdminLayout from '@/layouts/AdminLayout';
 import { usePuede } from '@/lib/permisos';
 import { ESTADOS_CUENTA, claseSaldo, textoSaldo } from '@/types/clientes';
@@ -58,8 +61,18 @@ export default function Index({ clientes, filtros, estados, totales }: Props) {
     const aplicar = (cambios: Partial<Filtros> & { page?: number }) => {
         const params = { ...filtros, page: 1, ...cambios };
         const limpios = Object.fromEntries(Object.entries(params).filter(([, v]) => v !== '' && v !== null));
-        router.get(route('panel.clientes.index'), limpios, { preserveState: true, preserveScroll: true, replace: true });
+        // Cambiar solo de página no recalcula los totales: se piden solo los clientes.
+        const soloPagina = Object.keys(cambios).every((k) => k === 'page');
+        router.get(route('panel.clientes.index'), limpios, {
+            preserveState: true,
+            preserveScroll: true,
+            replace: true,
+            ...(soloPagina ? { only: ['clientes', 'filtros'] } : {}),
+        });
     };
+
+    // Modo de vista; «Detalles» es la lista de siempre (contacto, acciones y cuenta corriente).
+    const [modo, setModo] = useModoVista('clientes', 'detalles');
 
     // Buscador: espera 400 ms después de la última tecla.
     const primeraVez = useRef(true);
@@ -73,13 +86,31 @@ export default function Index({ clientes, filtros, estados, totales }: Props) {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [buscar]);
 
-    const { current_page, last_page } = clientes;
+    const vacio =
+        clientes.total === 0 && filtros.buscar === '' && filtrosActivos === 0
+            ? 'Todavía no hay clientes. Usá «Nuevo cliente» para cargar el primero.'
+            : 'No hay clientes que coincidan con la búsqueda o los filtros.';
+
+    const registros: Registro[] = clientes.data.map((c) => ({
+        id: c.id,
+        titulo: c.nombre_completo,
+        subtitulo: c.contacto ? `${c.contacto.tipo_texto}: ${c.contacto.valor}` : 'Sin contacto',
+        icono: <User />,
+        etiquetas: [
+            ...(c.dado_de_baja ? [{ texto: 'De baja' }] : []),
+            ...(c.cuenta ? [{ texto: ESTADOS_CUENTA[c.cuenta.estado].texto, clase: ESTADOS_CUENTA[c.cuenta.estado].clase }] : []),
+        ],
+        destacado:
+            c.cuenta && c.cuenta.estado !== 'sin_movimientos' ? <span className={claseSaldo(c.cuenta)}>{textoSaldo(c.cuenta)}</span> : undefined,
+        datos: c.contacto?.etiqueta ? [{ etiqueta: 'Contacto', valor: c.contacto.etiqueta }] : [],
+        href: route('panel.clientes.show', c.id),
+    }));
 
     return (
         <AdminLayout title="Clientes">
             <AvisoExito />
 
-            <div className="rounded-2xl border border-gray-200 bg-white">
+            <div id="listado-clientes" className="scroll-mt-20 rounded-2xl border border-gray-200 bg-white">
                 <div className="flex flex-col gap-4 border-b border-gray-200 p-5 md:p-6">
                     <div className="flex items-start justify-between gap-3">
                         <div>
@@ -90,12 +121,15 @@ export default function Index({ clientes, filtros, estados, totales }: Props) {
                                 {totales && totales.a_favor > 0 && ` · ${totales.a_favor} con dinero a favor`}
                             </p>
                         </div>
-                        {puede('clientes.crear') && (
-                            <Link href={route('panel.clientes.create')} className={`${botonPrimario} shrink-0`}>
-                                <Plus className="size-4" aria-hidden="true" />
-                                <span>Nuevo cliente</span>
-                            </Link>
-                        )}
+                        <div className="flex shrink-0 items-center gap-2">
+                            <SelectorVista modo={modo} onCambiar={setModo} />
+                            {puede('clientes.crear') && (
+                                <Link href={route('panel.clientes.create')} className={`${botonPrimario} shrink-0`}>
+                                    <Plus className="size-4" aria-hidden="true" />
+                                    <span className="hidden sm:inline">Nuevo cliente</span>
+                                </Link>
+                            )}
+                        </div>
                     </div>
 
                     {/* Búsqueda (siempre visible) y panel de filtros (etapa 14: componente común) */}
@@ -158,107 +192,81 @@ export default function Index({ clientes, filtros, estados, totales }: Props) {
                     </FiltrosPanel>
                 </div>
 
-                <ul className="divide-y divide-gray-100">
-                    {clientes.data.map((c) => (
-                        <li key={c.id} className="flex items-center gap-3 px-4 py-3 sm:px-6">
-                            <Link
-                                href={route('panel.clientes.show', c.id)}
-                                className="group min-w-0 flex-1 focus-visible:rounded focus-visible:ring-2 focus-visible:ring-brand-500/30 focus-visible:outline-none"
-                            >
-                                <span className="flex items-center gap-1.5">
-                                    <span className="truncate text-sm font-medium text-gray-800 group-hover:text-brand-600">{c.nombre_completo}</span>
-                                    {c.dado_de_baja && (
-                                        <span className="shrink-0 rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-medium text-gray-500">
-                                            De baja
+                <div className="border-b border-gray-100 px-4 py-2.5 sm:px-6">
+                    <Paginacion pagina={clientes} onIr={(page) => aplicar({ page })} nombre={['cliente', 'clientes']} ubicacion="arriba" />
+                </div>
+
+                <VistaRegistros
+                    modo={modo}
+                    registros={registros}
+                    vacio={vacio}
+                    detalles={
+                        <ul className="divide-y divide-gray-100">
+                            {clientes.data.map((c) => (
+                                <li key={c.id} className="flex items-center gap-3 px-4 py-3 sm:px-6">
+                                    <Link
+                                        href={route('panel.clientes.show', c.id)}
+                                        className="group min-w-0 flex-1 focus-visible:rounded focus-visible:ring-2 focus-visible:ring-brand-500/30 focus-visible:outline-none"
+                                    >
+                                        <span className="flex items-center gap-1.5">
+                                            <span className="truncate text-sm font-medium text-gray-800 group-hover:text-brand-600">
+                                                {c.nombre_completo}
+                                            </span>
+                                            {c.dado_de_baja && (
+                                                <span className="shrink-0 rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-medium text-gray-500">
+                                                    De baja
+                                                </span>
+                                            )}
+                                        </span>
+                                        <span className="block truncate text-xs text-gray-500">
+                                            {c.contacto ? (
+                                                <>
+                                                    {c.contacto.tipo_texto}: {c.contacto.valor}
+                                                    {c.contacto.etiqueta && <span className="text-gray-400"> · {c.contacto.etiqueta}</span>}
+                                                </>
+                                            ) : (
+                                                <span className="text-gray-400">Sin contacto</span>
+                                            )}
+                                        </span>
+                                    </Link>
+                                    {c.contacto && (
+                                        <span className="hidden sm:inline-flex">
+                                            <AccionesContacto acciones={c.contacto.acciones} valor={c.contacto.valor} />
                                         </span>
                                     )}
-                                </span>
-                                <span className="block truncate text-xs text-gray-500">
-                                    {c.contacto ? (
-                                        <>
-                                            {c.contacto.tipo_texto}: {c.contacto.valor}
-                                            {c.contacto.etiqueta && <span className="text-gray-400"> · {c.contacto.etiqueta}</span>}
-                                        </>
-                                    ) : (
-                                        <span className="text-gray-400">Sin contacto</span>
+                                    {c.cuenta && (
+                                        <div className="flex shrink-0 flex-col items-end gap-0.5 text-right">
+                                            <span className={`text-sm font-medium whitespace-nowrap tabular-nums ${claseSaldo(c.cuenta)}`}>
+                                                {c.cuenta.estado === 'sin_movimientos' ? '—' : textoSaldo(c.cuenta)}
+                                            </span>
+                                            <span
+                                                className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${ESTADOS_CUENTA[c.cuenta.estado].clase}`}
+                                            >
+                                                {ESTADOS_CUENTA[c.cuenta.estado].texto}
+                                            </span>
+                                        </div>
                                     )}
-                                </span>
-                            </Link>
-                            {c.contacto && (
-                                <span className="hidden sm:inline-flex">
-                                    <AccionesContacto acciones={c.contacto.acciones} valor={c.contacto.valor} />
-                                </span>
-                            )}
-                            {c.cuenta && (
-                                <div className="flex shrink-0 flex-col items-end gap-0.5 text-right">
-                                    <span className={`text-sm font-medium whitespace-nowrap tabular-nums ${claseSaldo(c.cuenta)}`}>
-                                        {c.cuenta.estado === 'sin_movimientos' ? '—' : textoSaldo(c.cuenta)}
-                                    </span>
-                                    <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${ESTADOS_CUENTA[c.cuenta.estado].clase}`}>
-                                        {ESTADOS_CUENTA[c.cuenta.estado].texto}
-                                    </span>
-                                </div>
-                            )}
-                            <Link
-                                href={route('panel.clientes.show', c.id)}
-                                aria-label={`Ver ficha de ${c.nombre_completo}`}
-                                className="shrink-0 text-gray-400 hover:text-brand-600"
-                            >
-                                <ChevronRight className="size-5" aria-hidden="true" />
-                            </Link>
-                        </li>
-                    ))}
-                    {clientes.data.length === 0 && (
-                        <li className="px-4 py-10 text-center text-sm text-gray-500">
-                            {clientes.total === 0 && filtros.buscar === '' && filtrosActivos === 0
-                                ? 'Todavía no hay clientes. Usá «Nuevo cliente» para cargar el primero.'
-                                : 'No hay clientes que coincidan con la búsqueda o los filtros.'}
-                        </li>
-                    )}
-                </ul>
-
-                {/* Paginación */}
-                <div className="flex flex-col items-center justify-between gap-3 border-t border-gray-200 px-5 py-4 sm:flex-row md:px-6">
-                    <div className="flex items-center gap-2 text-sm text-gray-500">
-                        <span>Mostrar</span>
-                        <select
-                            value={filtros.por_pagina}
-                            onChange={(e) => aplicar({ por_pagina: Number(e.target.value) })}
-                            className={`${selectClase} h-9`}
-                            aria-label="Clientes por página"
-                        >
-                            {[10, 25, 50, 100].map((n) => (
-                                <option key={n} value={n}>
-                                    {n}
-                                </option>
+                                    <Link
+                                        href={route('panel.clientes.show', c.id)}
+                                        aria-label={`Ver ficha de ${c.nombre_completo}`}
+                                        className="shrink-0 text-gray-400 hover:text-brand-600"
+                                    >
+                                        <ChevronRight className="size-5" aria-hidden="true" />
+                                    </Link>
+                                </li>
                             ))}
-                        </select>
-                        <span>
-                            {clientes.from ?? 0}–{clientes.to ?? 0} de {clientes.total}
-                        </span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                        <button
-                            type="button"
-                            disabled={current_page <= 1}
-                            onClick={() => aplicar({ page: current_page - 1 })}
-                            className="rounded-lg border border-gray-300 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50 disabled:opacity-40"
-                        >
-                            Anterior
-                        </button>
-                        <span className="text-sm text-gray-600">
-                            Página {current_page} de {last_page}
-                        </span>
-                        <button
-                            type="button"
-                            disabled={current_page >= last_page}
-                            onClick={() => aplicar({ page: current_page + 1 })}
-                            className="rounded-lg border border-gray-300 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50 disabled:opacity-40"
-                        >
-                            Siguiente
-                        </button>
-                    </div>
-                </div>
+                            {clientes.data.length === 0 && <li className="px-4 py-10 text-center text-sm text-gray-500">{vacio}</li>}
+                        </ul>
+                    }
+                />
+
+                <Paginacion
+                    pagina={clientes}
+                    onIr={(page) => aplicar({ page })}
+                    nombre={['cliente', 'clientes']}
+                    porPagina={{ valor: filtros.por_pagina, onCambiar: (n) => aplicar({ por_pagina: n }) }}
+                    ancla="listado-clientes"
+                />
             </div>
         </AdminLayout>
     );

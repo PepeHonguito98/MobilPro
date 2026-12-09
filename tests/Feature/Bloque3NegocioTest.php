@@ -418,7 +418,8 @@ test('R6/R7 integración: la respuesta a la cotización depende del cliente: ace
     b3Corrida(['inicio' => '2026-12-07T09:00']);
     b3Activar();
     b3Empleado(['nombre' => 'Tito', 'capacidades' => ['diagnostico', 'cotizacion', 'reparacion']]);
-    b3Empleado(['nombre' => 'Rosa', 'rol' => 'recepcion', 'capacidades' => ['atencion']]);
+    // S7: en MobilPro el rol Técnico no crea cotizaciones: la prepara recepción.
+    b3Empleado(['nombre' => 'Rosa', 'rol' => 'recepcion', 'capacidades' => ['atencion', 'cotizacion']]);
     ModoDemo::usar(fn () => Escenarios::crear(['nombre' => 'Proveedores', 'condiciones' => [['tipo' => 'precios_proveedores', 'intensidad' => 2]], 'prioridad' => 10, 'activo' => true]));
     $acepta = b3Cliente(['nombre' => 'Acepta', 'presupuesto' => 5000000, 'urgencia' => 5]);
     $rechaza = b3Cliente(['nombre' => 'Rechaza', 'presupuesto' => 1000, 'sensibilidad_precio' => 5, 'urgencia' => 1, 'fidelidad' => 0]);

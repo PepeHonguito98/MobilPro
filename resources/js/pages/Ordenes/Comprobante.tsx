@@ -5,7 +5,7 @@
  * Datos del taller y condiciones: config/taller.php (.env). Si no se cargaron
  * condiciones, no se imprime ninguna: el sistema no inventa textos legales.
  */
-import { Head } from '@inertiajs/react';
+import { Head, usePage } from '@inertiajs/react';
 import { Printer } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { moneda } from '@/types/clientes';
@@ -58,6 +58,7 @@ type Props = {
 };
 
 export default function Comprobante({ tipo, taller, condiciones, terminos_url, orden, logo }: Props & { logo?: string | null }) {
+    const estiloLogo = useEstiloLogo();
     const titulo = tipo === 'recepcion' ? 'Comprobante de recepción' : 'Comprobante de entrega';
     const principal = orden.cliente?.contactos.find((c) => c.principal) ?? orden.cliente?.contactos[0];
     const e = orden.entrega;
@@ -80,7 +81,9 @@ export default function Comprobante({ tipo, taller, condiciones, terminos_url, o
                 <header className="flex items-start justify-between gap-6 border-b-2 border-gray-800 pb-3">
                     <div>
                         {/* Etapa 13: logo de comprobantes de Ajustes > Apariencia (si no hay, el de config/taller.php). */}
-                        {(logo ?? taller.logo) && <img src={(logo ?? taller.logo)!} alt="" className="mb-1 h-12 max-w-[220px] object-contain" />}
+                        {(logo ?? taller.logo) && (
+                            <img src={(logo ?? taller.logo)!} alt="" style={estiloLogo} className="mb-1 w-auto object-contain" />
+                        )}
                         <p className="text-lg font-bold">{taller.nombre || 'Taller'}</p>
                         {taller.direccion && <p>{taller.direccion}</p>}
                         {(taller.telefono || taller.email) && <p>{[taller.telefono, taller.email].filter(Boolean).join(' · ')}</p>}
@@ -274,4 +277,10 @@ function Fila({ datos }: { datos: [string, string | null][] }) {
             ))}
         </p>
     );
+}
+
+/** P02: tamaño del logo de comprobantes elegido en Ajustes → Apariencia (base 48 px de alto). */
+function useEstiloLogo() {
+    const escala = (usePage().props.apariencia?.logos?.comprobante?.tamano ?? 100) / 100;
+    return { height: Math.round(48 * escala), maxWidth: Math.min(Math.round(220 * escala), 300) };
 }

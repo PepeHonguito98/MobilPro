@@ -8,12 +8,14 @@ use App\Models\EquipoVenta;
 use App\Models\Marca;
 use App\Support\Demo\FotosDemo;
 use App\Support\Equipos\PreferenciasEquipos;
+use App\Support\Inventario\ClasificacionInventario;
 use App\Support\Inventario\NombreArticulo;
 use App\Support\Inventario\RetornoInventario;
 use App\Support\Permisos\DatosEconomicos;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Attributes\Controllers\Middleware;
+use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -95,7 +97,16 @@ class EquipoVentaController extends Controller
         return Inertia::render('Equipos/Index', [
             'equipos' => $equipos,
             'filtros' => $filtros,
-            'marcas' => Marca::query()->whereHas('dispositivos', fn ($d) => $d->has('equiposVenta'))->orderBy('nombre')->get(['id', 'nombre']),
+            // Marcas con equipos a la venta y cuántos tiene cada una (navegación por marca).
+            'marcas' => Marca::query()
+                ->join('dispositivos', 'dispositivos.marca_id', '=', 'marcas.id')
+                ->join('equipos_venta', 'equipos_venta.dispositivo_id', '=', 'dispositivos.id')
+                ->groupBy('marcas.id', 'marcas.nombre')
+                ->orderBy('marcas.nombre')
+                ->get(['marcas.id', 'marcas.nombre', DB::raw('COUNT(equipos_venta.id) AS cantidad')])
+                ->map(fn ($m) => ['id' => $m->id, 'nombre' => $m->nombre, 'cantidad' => (int) $m->cantidad]),
+            // Barra Repuestos · Equipos · Insumos · Accesorios · Otros, con cantidades.
+            'clasificaciones' => ClasificacionInventario::resumen(),
             'pendientes' => [
                 'sin_stock_cargado' => EquipoVenta::whereNull('stock')->count(),
                 'a_revisar' => EquipoVenta::where('requiere_revision', true)->count(),

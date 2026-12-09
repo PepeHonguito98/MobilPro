@@ -18,11 +18,11 @@ import {
     BarChart3,
     BookOpen,
     Calculator,
-    CalendarClock,
     Inbox,
     ClipboardPlus,
     Kanban,
     Landmark,
+    MessagesSquare,
     Package,
     PieChart,
     Receipt,
@@ -38,8 +38,8 @@ import {
     UserPlus,
     Users,
     Wallet,
-    Wrench,
     DatabaseZap,
+    FlaskConical,
 } from "lucide-react";
 import type { ReactNode } from "react";
 import {
@@ -55,6 +55,8 @@ export type NavItem = {
     inertia: boolean;
     capacidad?: string | string[];
     soloRol?: string;
+    /** P01: otras rutas (y sus subpáginas) en las que la opción se marca como activa. */
+    activoEn?: string[];
 };
 
 export type NavGrupo = {
@@ -116,24 +118,21 @@ export const navGrupos: NavGrupo[] = [
         titulo: "Gestión",
         separador: true,
         items: [
+            // P01: un solo acceso al taller. El tablero enlaza a la búsqueda de órdenes y a las
+            // fechas pactadas; esas páginas siguen funcionando y marcan «Taller» como activo.
             {
-                label: "Órdenes de reparación",
-                route: "panel.ordenes.index",
-                icon: <Wrench className="size-6" />,
-                inertia: true,
-                capacidad: "ordenes.ver",
-            },
-            {
-                label: "Tablero del taller",
+                label: "Taller",
                 route: "panel.tablero",
                 icon: <Kanban className="size-6" />,
                 inertia: true,
                 capacidad: "ordenes.ver",
+                activoEn: ["panel.ordenes.index", "panel.pactadas"],
             },
+            // P01 v2: chat interno del taller (mensajes, avisos y notas de las órdenes).
             {
-                label: "Órdenes pactadas",
-                route: "panel.pactadas",
-                icon: <CalendarClock className="size-6" />,
+                label: "Chat del taller",
+                route: "panel.chat",
+                icon: <MessagesSquare className="size-6" />,
                 inertia: true,
                 capacidad: "ordenes.ver",
             },
@@ -157,14 +156,14 @@ export const navGrupos: NavGrupo[] = [
         titulo: "Inventario",
         items: [
             {
-                label: "Módulos",
+                label: "Repuestos",
                 route: "panel.inventario",
                 icon: <Package className="size-6" />,
                 inertia: true,
                 capacidad: "inventario.ver",
             },
             {
-                label: "Equipos a la venta",
+                label: "Equipos",
                 route: "panel.equipos.index",
                 icon: <Store className="size-6" />,
                 inertia: true,
@@ -272,6 +271,15 @@ export const adminItems: NavItem[] = [
         icon: <UserCog className="size-5" />,
         inertia: true,
         capacidad: "usuarios.administrar",
+    },
+    {
+        // R11: entrada estable al Centro de simulación. El panel flotante solo aparece con la
+        // simulación activa; desde acá se llega siempre y el Centro explica cómo activarla.
+        label: "Centro de simulación",
+        route: "panel.simulacion.centro",
+        icon: <FlaskConical className="size-5" />,
+        inertia: true,
+        capacidad: "simulacion.usar",
     },
     {
         label: "Reseteo de datos",

@@ -38,12 +38,20 @@ final class CatalogoEscenarios
         'competencia' => ['texto' => 'Competencia cercana', 'grupo' => 'comercial', 'eje' => null, 'descripcion' => 'Menos clientes, más sensibles al precio y menos regresos.'],
         'cambio_preferencias' => ['texto' => 'Cambio en las preferencias', 'grupo' => 'comercial', 'eje' => null, 'descripcion' => 'Los clientes se inclinan hacia comprar o hacia reparar.',
             'opciones' => ['compra' => 'Prefieren comprar', 'reparacion' => 'Prefieren reparar']],
+        // Fase 1 (S4): temporadas y fechas comerciales propias (antes se aproximaban con «temporada alta»).
+        'navidad' => ['texto' => 'Navidad y fiestas', 'grupo' => 'comercial', 'eje' => 'temporada', 'descripcion' => 'Más clientes que vienen a comprar regalos: equipos y accesorios, compras de más de un producto; menos reparaciones.'],
+        'dia_madre' => ['texto' => 'Día de la Madre', 'grupo' => 'comercial', 'eje' => 'fecha_comercial', 'descripcion' => 'Pico de compras de regalo (equipos y accesorios).'],
+        'dia_padre' => ['texto' => 'Día del Padre', 'grupo' => 'comercial', 'eje' => 'fecha_comercial', 'descripcion' => 'Pico de compras de regalo (equipos y accesorios).'],
+        'vuelta_clases' => ['texto' => 'Vuelta a clases', 'grupo' => 'comercial', 'eje' => 'fecha_comercial', 'descripcion' => 'Llegan equipos a reparar antes de empezar las clases y se venden accesorios.'],
+        'vacaciones' => ['texto' => 'Vacaciones', 'grupo' => 'comercial', 'eje' => 'temporada', 'descripcion' => 'Menos clientes (la gente viaja) y parte del personal se toma vacaciones.'],
         // Económicas
         'inflacion' => ['texto' => 'Inflación', 'grupo' => 'economica', 'eje' => null, 'descripcion' => '2 % mensual por nivel, acumulado mientras dura: suben las cotizaciones, los costos y los gastos; cae el poder adquisitivo.'],
         'variacion_costos' => ['texto' => 'Variación de costos', 'grupo' => 'economica', 'eje' => null, 'descripcion' => 'Sube el costo de reposición de la mercadería.'],
         'precios_proveedores' => ['texto' => 'Cambio de precios de proveedores', 'grupo' => 'economica', 'eje' => null, 'descripcion' => 'Los proveedores aumentan: sube la reposición y el precio de los repuestos cotizados.'],
         'poder_adquisitivo' => ['texto' => 'Caída del poder adquisitivo', 'grupo' => 'economica', 'eje' => null, 'descripcion' => 'El presupuesto de los clientes rinde menos y miran más el precio.'],
         'tipo_cambio' => ['texto' => 'Variación del tipo de cambio', 'grupo' => 'economica', 'eje' => null, 'descripcion' => 'Sube el dólar de la simulación (7 % por nivel): repuestos y reposición más caros. No toca el tipo de cambio real.'],
+        'medios_pago' => ['texto' => 'Cambio en los medios de pago', 'grupo' => 'economica', 'eje' => 'medios_pago', 'descripcion' => 'Los clientes pasan a pagar con otro medio (15 % por nivel de los que no tenían preferencia).',
+            'opciones' => ['tarjeta' => 'Más pagos con tarjeta', 'transferencia' => 'Más transferencias', 'efectivo' => 'Más pagos en efectivo']],
         'reduccion_margenes' => ['texto' => 'Reducción de márgenes', 'grupo' => 'economica', 'eje' => null, 'descripcion' => 'Costos más altos sin poder trasladarlos al precio.'],
         'aumento_gastos' => ['texto' => 'Aumento de gastos', 'grupo' => 'economica', 'eje' => null, 'descripcion' => 'Gasto operativo extra de $ 15.000 por nivel en cada día con el local abierto.'],
         'liquidez' => ['texto' => 'Problemas de liquidez', 'grupo' => 'economica', 'eje' => null, 'descripcion' => 'Se compra menos mercadería y los pedidos tardan más.'],
@@ -69,6 +77,8 @@ final class CatalogoEscenarios
         'costo_reposicion' => 1.0, 'tipo_cambio' => 1.0, 'poder_adquisitivo' => 1.0, 'sensibilidad_precio' => 0.0, 'regreso' => 1.0, 'duracion' => 1.0,
         'duracion_reparacion' => 1.0, 'sin_repuesto_pct' => 0, 'dias_proveedor' => 0, 'abastecimiento' => 1.0, 'solo_efectivo' => false,
         'sistema_caido' => false, 'ausentismo_pct' => 0, 'reclamos' => 1.0, 'pago_diferido_pct' => 0, 'gasto_diario' => 0,
+        // S4: compras de regalo (prefieren equipos/accesorios y llevan un producto más) y medio de pago preferido.
+        'regalos_pct' => 0, 'medio_preferido' => null, 'medio_pct' => 0,
     ];
 
     /** Topes de los factores combinados (para que ninguna combinación dé valores absurdos). */
@@ -77,6 +87,7 @@ final class CatalogoEscenarios
         'tipo_cambio' => [0.5, 5.0], 'poder_adquisitivo' => [0.2, 1.5], 'regreso' => [0.1, 2.0], 'duracion' => [0.5, 3.0], 'duracion_reparacion' => [0.5, 4.0],
         'abastecimiento' => [0.1, 1.0], 'reclamos' => [0.2, 5.0], 'descuento_pct' => [0, 40], 'sin_repuesto_pct' => [0, 90], 'dias_proveedor' => [0, 30],
         'ausentismo_pct' => [0, 60], 'pago_diferido_pct' => [0, 80], 'mezcla_reparacion' => [-60, 60], 'sensibilidad_precio' => [-2, 4],
+        'regalos_pct' => [0, 90], 'medio_pct' => [0, 90],
     ];
 
     public static function eje(string $tipo): string
@@ -105,6 +116,11 @@ final class CatalogoEscenarios
             'promociones' => ['descuento_pct' => $valor !== null ? (int) round($valor) : 5 * $i, 'conversion' => 1 + 0.08 * $i, 'llegadas' => 1 + 0.05 * $i],
             'competencia' => ['llegadas' => 1 - 0.06 * $i, 'sensibilidad_precio' => 0.4 * $i, 'regreso' => 1 - 0.08 * $i],
             'cambio_preferencias' => ['mezcla_reparacion' => ($opcion === 'reparacion' ? 1 : -1) * 8 * $i],
+            'navidad' => ['llegadas' => 1 + 0.12 * $i, 'conversion' => 1 + 0.06 * $i, 'regalos_pct' => 12 * $i, 'mezcla_reparacion' => -4 * $i],
+            'dia_madre', 'dia_padre' => ['llegadas' => 1 + 0.08 * $i, 'conversion' => 1 + 0.05 * $i, 'regalos_pct' => 10 * $i, 'mezcla_reparacion' => -3 * $i],
+            'vuelta_clases' => ['llegadas' => 1 + 0.07 * $i, 'mezcla_reparacion' => 5 * $i, 'regalos_pct' => 4 * $i],
+            'vacaciones' => ['llegadas' => 1 - 0.07 * $i, 'conversion' => 1 - 0.03 * $i, 'ausentismo_pct' => 3 * $i],
+            'medios_pago' => ['medio_preferido' => in_array($opcion, ['tarjeta', 'transferencia', 'efectivo'], true) ? $opcion : 'tarjeta', 'medio_pct' => 15 * $i],
             'inflacion' => (function () use ($i, $meses) {
                 $indice = (1 + 0.02 * $i) ** max(0.0, $meses);
 
@@ -144,6 +160,11 @@ final class CatalogoEscenarios
                     continue;
                 }
                 $neutro = self::NEUTROS[$k] ?? null;
+                if ($k === 'medio_preferido') {
+                    $f[$k] = $v; // un solo eje: prevalece la de mayor prioridad (no se combinan dos)
+
+                    continue;
+                }
                 if (is_bool($neutro)) {
                     $f[$k] = $f[$k] || (bool) $v;
                 } elseif (is_float($neutro) && $neutro === 1.0) {
@@ -158,7 +179,7 @@ final class CatalogoEscenarios
         }
         // La inflación también encarece los gastos operativos extra.
         $f['gasto_diario'] = (int) round($f['gasto_diario'] * $gastoIndice);
-        foreach (['dias_proveedor', 'sin_repuesto_pct', 'ausentismo_pct', 'pago_diferido_pct', 'mezcla_reparacion', 'descuento_pct'] as $k) {
+        foreach (['dias_proveedor', 'sin_repuesto_pct', 'ausentismo_pct', 'pago_diferido_pct', 'mezcla_reparacion', 'descuento_pct', 'regalos_pct', 'medio_pct'] as $k) {
             $f[$k] = (int) round($f[$k]);
         }
 
@@ -193,6 +214,12 @@ final class CatalogoEscenarios
         if ($f['gasto_diario'] > 0) {
             $lineas[] = 'Gasto operativo extra: $ '.number_format($f['gasto_diario'], 0, ',', '.').' por día abierto';
         }
+        if ($f['regalos_pct'] > 0) {
+            $lineas[] = "Compras de regalo (equipos y accesorios, un producto más): {$f['regalos_pct']} %";
+        }
+        if ($f['medio_preferido'] !== null && $f['medio_pct'] > 0) {
+            $lineas[] = 'Pagan con '.['tarjeta' => 'tarjeta', 'transferencia' => 'transferencia', 'efectivo' => 'efectivo'][$f['medio_preferido']].": {$f['medio_pct']} % de los que no tenían preferencia";
+        }
         if ($f['solo_efectivo']) {
             $lineas[] = 'Solo se cobra en efectivo';
         }
@@ -209,7 +236,9 @@ final class CatalogoEscenarios
             'grupos' => collect(self::GRUPOS)->map(fn ($t, $k) => ['valor' => $k, 'texto' => $t])->values()->all(),
             'condiciones' => collect(self::CONDICIONES)->map(fn ($c, $k) => ['valor' => $k, 'texto' => $c['texto'], 'grupo' => $c['grupo'], 'eje' => self::eje($k),
                 'descripcion' => $c['descripcion'], 'opciones' => isset($c['opciones']) ? collect($c['opciones'])->map(fn ($t, $v) => ['valor' => $v, 'texto' => $t])->values()->all() : null,
-                'valor' => $c['valor'] ?? null])->values()->all(),
+                // R11: antes se llamaba «valor» y pisaba la clave de la condición (mismo índice del
+                // arreglo), por eso la interfaz mandaba el texto y el alta de escenarios daba 422.
+                'campo_valor' => $c['valor'] ?? null])->values()->all(),
         ];
     }
 }

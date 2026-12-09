@@ -202,7 +202,7 @@ export function SeccionInformes({ version }: { version: number }) {
 
     return (
         <Panel
-            titulo="13. Informes e indicadores"
+            titulo="Informes e indicadores"
             ayuda="Resultados de una corrida calculados con las operaciones confirmadas en la base de demostración (no con eventos sueltos). Elegí corrida, período y filtros."
             acciones={<Boton onClick={() => cargar(filtros)} deshabilitado={cargando} icono={<RefreshCw className={`size-4 ${cargando ? "animate-spin" : ""}`} />} texto="Actualizar" />}
         >
@@ -269,10 +269,10 @@ function BarraFiltros({
     o: Opciones;
     limpiar: () => void;
 }) {
-    const sel = "h-9 rounded-lg border border-gray-300 bg-white px-2 text-sm";
+    const sel = "h-9 w-full max-w-full min-w-0 rounded-lg border border-gray-300 bg-white px-2 text-sm";
     const lista = (k: keyof Filtros, texto: string, opciones: Opcion[]) =>
         opciones.length > 0 && (
-            <label className="flex flex-col text-xs text-gray-600">
+            <label className="flex min-w-0 max-w-full flex-col text-xs text-gray-600">
                 {texto}
                 <select value={filtros[k]} onChange={(e) => poner(k, e.target.value)} className={sel}>
                     <option value="">Todos</option>
@@ -288,7 +288,7 @@ function BarraFiltros({
 
     return (
         <div className="flex flex-wrap items-end gap-2">
-            <label className="flex flex-col text-xs text-gray-600">
+            <label className="flex min-w-0 max-w-full flex-col text-xs text-gray-600">
                 Corrida
                 <select value={filtros.corrida_id || String(actual)} onChange={(e) => poner("corrida_id", e.target.value)} className={sel}>
                     {corridas.map((c) => (
@@ -298,11 +298,11 @@ function BarraFiltros({
                     ))}
                 </select>
             </label>
-            <label className="flex flex-col text-xs text-gray-600">
+            <label className="flex min-w-0 max-w-full flex-col text-xs text-gray-600">
                 Desde
                 <input type="date" min={o.periodo.desde} max={o.periodo.hasta} value={filtros.desde} onChange={(e) => poner("desde", e.target.value)} className={sel} />
             </label>
-            <label className="flex flex-col text-xs text-gray-600">
+            <label className="flex min-w-0 max-w-full flex-col text-xs text-gray-600">
                 Hasta
                 <input type="date" min={o.periodo.desde} max={o.periodo.hasta} value={filtros.hasta} onChange={(e) => poner("hasta", e.target.value)} className={sel} />
             </label>

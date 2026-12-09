@@ -1,34 +1,75 @@
 /**
- * Inventario unificado (etapa 14): pestañas «Módulos» y «Equipos a la venta» (cada una
- * con sus datos y reglas, en sus páginas de siempre) y las fotos ilustrativas de la demo.
+ * Inventario unificado: barra de clasificación comercial (Repuestos · Equipos · Insumos ·
+ * Accesorios · Otros), los íconos de cada clasificación y categoría, y las fotos
+ * ilustrativas de la demo. Equipos tiene su propia página (equipos a la venta); las demás
+ * son la misma página de artículos filtrada por clasificación.
  */
 import { Link } from '@inertiajs/react';
-import { Package, Store } from 'lucide-react';
+import { BatteryFull, Boxes, CircuitBoard, Cpu, Droplets, Headphones, Layers, MonitorSmartphone, PanelTop, Smartphone } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 import { route } from 'ziggy-js';
 
 export type FotoDemo = { url: string; credito: string } | null | undefined;
 
-export function PestanasInventario({ actual }: { actual: 'modulos' | 'equipos' }) {
-    const pestanas = [
-        { clave: 'modulos', texto: 'Módulos', href: route('panel.inventario'), icono: <Package className="size-4" aria-hidden /> },
-        { clave: 'equipos', texto: 'Equipos a la venta', href: route('panel.equipos.index'), icono: <Store className="size-4" aria-hidden /> },
-    ] as const;
+export type Clasificacion = { clave: 'repuestos' | 'equipos' | 'insumos' | 'accesorios' | 'otros'; texto: string; cantidad: number };
 
+/** Ícono de cada clasificación (los mismos en la barra y en los listados). */
+export const ICONO_CLASIFICACION: Record<Clasificacion['clave'], LucideIcon> = {
+    repuestos: Cpu,
+    equipos: Smartphone,
+    insumos: Droplets,
+    accesorios: Headphones,
+    otros: Boxes,
+};
+
+/** Ícono de cada categoría de artículo (las de Repuestos tienen el suyo). */
+export const ICONO_CATEGORIA: Record<string, LucideIcon> = {
+    modulo: MonitorSmartphone,
+    glass: PanelTop,
+    bateria: BatteryFull,
+    subplaca: CircuitBoard,
+    tapa: Layers,
+    insumo: Droplets,
+    accesorio: Headphones,
+    otro: Boxes,
+};
+
+export function IconoCategoria({ categoria, className = 'size-5' }: { categoria?: string | null; className?: string }) {
+    const Icono = ICONO_CATEGORIA[categoria ?? 'modulo'] ?? Cpu;
+    return <Icono className={className} aria-hidden="true" />;
+}
+
+export function PestanasInventario({ actual, clasificaciones }: { actual: Clasificacion['clave']; clasificaciones: Clasificacion[] }) {
     return (
-        <nav aria-label="Inventario" className="mb-4 flex gap-1 rounded-xl border border-gray-200 bg-white p-1 sm:w-fit">
-            {pestanas.map((p) => (
-                <Link
-                    key={p.clave}
-                    href={p.href}
-                    aria-current={actual === p.clave ? 'page' : undefined}
-                    className={`inline-flex flex-1 items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-medium sm:flex-none ${
-                        actual === p.clave ? 'bg-brand-500 text-white shadow-theme-xs' : 'text-gray-600 hover:bg-gray-100'
-                    }`}
-                >
-                    {p.icono}
-                    {p.texto}
-                </Link>
-            ))}
+        <nav aria-label="Clasificación del inventario" className="custom-scrollbar mb-4 overflow-x-auto">
+            <div className="flex w-max min-w-full gap-1 rounded-xl border border-gray-200 bg-white p-1 sm:min-w-0">
+                {clasificaciones.map((c) => {
+                    const Icono = ICONO_CLASIFICACION[c.clave];
+                    const activa = actual === c.clave;
+                    return (
+                        <Link
+                            key={c.clave}
+                            href={
+                                c.clave === 'equipos'
+                                    ? route('panel.equipos.index')
+                                    : route('panel.inventario', c.clave === 'repuestos' ? {} : { clasificacion: c.clave })
+                            }
+                            aria-current={activa ? 'page' : undefined}
+                            className={`inline-flex flex-1 items-center justify-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium whitespace-nowrap sm:flex-none ${
+                                activa ? 'bg-brand-500 text-white shadow-theme-xs' : 'text-gray-600 hover:bg-gray-100'
+                            }`}
+                        >
+                            <Icono className="size-4" aria-hidden="true" />
+                            {c.texto}
+                            <span
+                                className={`rounded-full px-1.5 text-xs tabular-nums ${activa ? 'bg-white/20 text-white' : 'bg-gray-100 text-gray-500'}`}
+                            >
+                                {c.cantidad}
+                            </span>
+                        </Link>
+                    );
+                })}
+            </div>
         </nav>
     );
 }

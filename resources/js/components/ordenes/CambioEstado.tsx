@@ -2,7 +2,7 @@
  * Cambio de estado de una orden. Muestra solo los estados permitidos desde el actual;
  * los que tienen un requisito pendiente (aprobación, control de calidad) se ven
  * deshabilitados con el motivo. La excepción administrativa permite saltear las reglas
- * con una explicación obligatoria, y queda marcada en el historial.
+ * (P01d: la explicación es opcional) y queda marcada en el historial con usuario y fecha.
  * «Entregado» no está acá: se registra con la entrega.
  */
 import { useForm } from '@inertiajs/react';
@@ -87,7 +87,7 @@ export default function CambioEstado({
                         ))}
                     </fieldset>
                 )}
-                <Campo label={excepcion ? 'Motivo de la excepción (obligatorio)' : 'Observación (opcional)'} error={errors.observacion}>
+                <Campo label={excepcion ? 'Motivo de la excepción (opcional)' : 'Observación (opcional)'} error={errors.observacion}>
                     <textarea value={data.observacion} onChange={(e) => setData('observacion', e.target.value)} rows={2} className={areaClase} />
                 </Campo>
                 {(errors as Record<string, string | undefined>).excepcion && (

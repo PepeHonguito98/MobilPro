@@ -24,9 +24,13 @@ class VentaDetalle extends Model
         return $this->belongsTo(Venta::class);
     }
 
-    /** El artículo (articulos_inventario) o el equipo (equipos_venta) vendido. */
+    /** El artículo (articulos_inventario) o el equipo (equipos_venta) vendido; null en una línea «Otro». */
     public function producto(): ?Model
     {
+        if ($this->producto_tipo === 'otro' || $this->producto_id === null) {
+            return null;
+        }
+
         return $this->producto_tipo === 'equipo'
             ? EquipoVenta::find($this->producto_id)
             : ArticuloInventario::find($this->producto_id);

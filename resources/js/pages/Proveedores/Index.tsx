@@ -1,13 +1,20 @@
 /**
  * Proveedores (/panel/proveedores): lista, alta y edición en la misma página.
  * Los costes por artículo se cargan desde el formulario de cada artículo.
+ * Búsqueda por nombre, paginación y modos de vista comunes; la edición en la fila
+ * está en el modo «Detalles».
  */
 import { router, useForm, usePage } from '@inertiajs/react';
-import { useState } from 'react';
+import { Truck } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { route } from 'ziggy-js';
+import Paginacion from '@/components/ui/Paginacion';
+import VistaRegistros, { SelectorVista, useModoVista } from '@/components/ui/VistaRegistros';
+import type { Registro } from '@/components/ui/VistaRegistros';
 import AdminLayout from '@/layouts/AdminLayout';
 import { usePuede } from '@/lib/permisos';
+import type { Paginado } from '@/types/inventario';
 
 /** Un proveedor tal como lo manda ProveedorController::index(). */
 type Proveedor = {
@@ -94,7 +101,45 @@ function FilaProveedor({ proveedor, puedeEditar }: { proveedor: Proveedor; puede
     );
 }
 
-export default function Index({ proveedores }: { proveedores: Proveedor[] }) {
+type Filtros = { buscar: string; por_pagina: number };
+
+export default function Index({ proveedores, filtros }: { proveedores: Paginado<Proveedor>; filtros: Filtros }) {
+    const [modo, setModo] = useModoVista('proveedores', 'detalles');
+    const [buscar, setBuscar] = useState(filtros.buscar);
+
+    const aplicar = (cambios: Partial<Filtros> & { page?: number }) => {
+        const params = { ...filtros, page: 1, ...cambios };
+        const limpios = Object.fromEntries(Object.entries(params).filter(([, v]) => v !== '' && v !== null));
+        router.get(route('panel.proveedores.index'), limpios, {
+            preserveState: true,
+            preserveScroll: true,
+            replace: true,
+            only: ['proveedores', 'filtros'],
+        });
+    };
+
+    // Buscador: espera 400 ms después de la última tecla.
+    const primeraVez = useRef(true);
+    useEffect(() => {
+        if (primeraVez.current) {
+            primeraVez.current = false;
+            return;
+        }
+        const t = setTimeout(() => aplicar({ buscar }), 400);
+        return () => clearTimeout(t);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [buscar]);
+
+    const vacio = filtros.buscar === '' && proveedores.total === 0 ? 'Todavía no hay proveedores.' : 'No hay proveedores con ese nombre.';
+    const registros: Registro[] = proveedores.data.map((p) => ({
+        id: p.id,
+        titulo: p.nombre,
+        subtitulo: p.articulos === 1 ? '1 artículo' : `${p.articulos} artículos`,
+        icono: <Truck />,
+        etiquetas: [{ texto: p.activo ? 'Activo' : 'Inactivo', clase: p.activo ? 'bg-green-50 text-green-700' : 'bg-gray-100 text-gray-500' }],
+        datos: [{ etiqueta: 'Artículos', valor: p.articulos }],
+    }));
+
     // flash.success = mensaje que deja Laravel después de crear/editar/activar.
     const { flash } = usePage().props;
     // Etapa 16A: crear, editar y activar exigen "proveedores.editar".
@@ -109,15 +154,26 @@ export default function Index({ proveedores }: { proveedores: Proveedor[] }) {
 
     return (
         <AdminLayout title="Proveedores">
-            <div className="rounded-2xl border border-gray-200 bg-white">
+            <div id="listado-proveedores" className="scroll-mt-20 rounded-2xl border border-gray-200 bg-white">
                 <div className="flex flex-col gap-4 border-b border-gray-200 p-5 md:p-6">
                     <div className="flex flex-wrap items-start justify-between gap-3">
                         <div>
                             <h2 className="text-lg font-semibold text-gray-800">Proveedores</h2>
                             <p className="text-sm text-gray-500">El coste en USDT de cada proveedor se carga en el formulario de cada artículo.</p>
                         </div>
-                        {flash.success && <span className="text-sm text-green-700">{flash.success}</span>}
+                        <div className="flex items-center gap-3">
+                            {flash.success && <span className="text-sm text-green-700">{flash.success}</span>}
+                            <SelectorVista modo={modo} onCambiar={setModo} />
+                        </div>
                     </div>
+                    <input
+                        type="search"
+                        value={buscar}
+                        onChange={(e) => setBuscar(e.target.value)}
+                        placeholder="Buscar proveedor…"
+                        aria-label="Buscar proveedor"
+                        className={`${inputClase} w-full`}
+                    />
                     {puedeEditar && (
                         <form onSubmit={crear} className="flex flex-wrap items-start gap-2">
                             <div>
@@ -140,30 +196,49 @@ export default function Index({ proveedores }: { proveedores: Proveedor[] }) {
                     )}
                 </div>
 
-                <div className="custom-scrollbar overflow-x-auto">
-                    <table className="w-full min-w-[500px]">
-                        <thead className="border-b border-gray-200 bg-gray-50">
-                            <tr>
-                                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500">Nombre</th>
-                                <th className="px-4 py-3 text-right text-xs font-medium text-gray-500">Artículos</th>
-                                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500">Estado</th>
-                                <th className="px-4 py-3 text-right text-xs font-medium text-gray-500">Acciones</th>
-                            </tr>
-                        </thead>
-                        <tbody className="divide-y divide-gray-100">
-                            {proveedores.map((p) => (
-                                <FilaProveedor key={p.id} proveedor={p} puedeEditar={puedeEditar} />
-                            ))}
-                            {proveedores.length === 0 && (
-                                <tr>
-                                    <td colSpan={4} className="px-4 py-10 text-center text-sm text-gray-500">
-                                        Todavía no hay proveedores.
-                                    </td>
-                                </tr>
-                            )}
-                        </tbody>
-                    </table>
+                <div className="border-b border-gray-100 px-4 py-2.5 sm:px-6">
+                    <Paginacion pagina={proveedores} onIr={(page) => aplicar({ page })} nombre={['proveedor', 'proveedores']} ubicacion="arriba" />
                 </div>
+
+                <VistaRegistros
+                    modo={modo}
+                    registros={registros}
+                    vacio={vacio}
+                    detalles={
+                        <div className="custom-scrollbar overflow-x-auto">
+                            <table className="w-full min-w-[500px]">
+                                <thead className="border-b border-gray-200 bg-gray-50">
+                                    <tr>
+                                        <th className="px-4 py-3 text-left text-xs font-medium text-gray-500">Nombre</th>
+                                        <th className="px-4 py-3 text-right text-xs font-medium text-gray-500">Artículos</th>
+                                        <th className="px-4 py-3 text-left text-xs font-medium text-gray-500">Estado</th>
+                                        <th className="px-4 py-3 text-right text-xs font-medium text-gray-500">Acciones</th>
+                                    </tr>
+                                </thead>
+                                <tbody className="divide-y divide-gray-100">
+                                    {proveedores.data.map((p) => (
+                                        <FilaProveedor key={p.id} proveedor={p} puedeEditar={puedeEditar} />
+                                    ))}
+                                    {proveedores.data.length === 0 && (
+                                        <tr>
+                                            <td colSpan={4} className="px-4 py-10 text-center text-sm text-gray-500">
+                                                {vacio}
+                                            </td>
+                                        </tr>
+                                    )}
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                />
+
+                <Paginacion
+                    pagina={proveedores}
+                    onIr={(page) => aplicar({ page })}
+                    nombre={['proveedor', 'proveedores']}
+                    porPagina={{ valor: filtros.por_pagina, onCambiar: (n) => aplicar({ por_pagina: n }) }}
+                    ancla="listado-proveedores"
+                />
             </div>
         </AdminLayout>
     );

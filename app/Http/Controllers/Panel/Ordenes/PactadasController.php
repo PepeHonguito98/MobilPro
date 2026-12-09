@@ -107,9 +107,9 @@ class PactadasController extends Controller
         $d = $request->validate([
             'tipo' => ['required', Rule::in(array_keys(OrdenSolicitud::TIPOS))],
             'valor' => ['required', 'string', 'max:40'],
-            'motivo' => ['required', 'string', 'min:5', 'max:500'],
-        ], ['motivo.required' => 'Contá por qué pedís el cambio.', 'motivo.min' => 'Contá por qué pedís el cambio.']);
-        Pactos::solicitar($orden, $d['tipo'], $d['valor'], $d['motivo'], $request->user());
+            'motivo' => ['nullable', 'string', 'max:500'], // P01d: opcional
+        ]);
+        Pactos::solicitar($orden, $d['tipo'], $d['valor'], $d['motivo'] ?? null, $request->user());
 
         return back()->with('success', 'Solicitud enviada: queda pendiente de aprobación.');
     }

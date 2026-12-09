@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\Catalogo\IdentidadEquipo;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
 use Illuminate\Database\Eloquent\Builder;
@@ -60,7 +61,7 @@ class OrdenReparacion extends Model
         'esperando_aprobacion' => ['esperando_repuesto', 'pendiente_reparacion', 'en_reparacion', 'sin_reparacion', 'cancelado'],
         'esperando_repuesto' => ['pendiente_reparacion', 'en_reparacion', 'esperando_aprobacion', 'sin_reparacion', 'cancelado'],
         'pendiente_reparacion' => ['en_reparacion', 'esperando_repuesto', 'cancelado'],
-        'en_reparacion' => ['en_control_calidad', 'esperando_aprobacion', 'esperando_repuesto', 'sin_reparacion', 'cancelado'],
+        'en_reparacion' => ['listo_para_retirar', 'en_control_calidad', 'esperando_aprobacion', 'esperando_repuesto', 'sin_reparacion', 'cancelado'],
         'en_control_calidad' => ['listo_para_retirar', 'en_reparacion'],
         'listo_para_retirar' => ['en_reparacion'],
         'sin_reparacion' => [],
@@ -104,6 +105,14 @@ class OrdenReparacion extends Model
 
     /** Precio estimado (etapa 15): no es un pago ni una cotización. */
     public const PRECIO_MODALIDADES = ['fijo' => 'Precio fijo', 'rango' => 'Precio aproximado', 'maximo' => 'Precio máximo'];
+
+    /** P01: elección «A cotizar» en la recepción; la orden se guarda sin precio (precio_modalidad null). */
+    public const PRECIO_A_COTIZAR = 'cotizar';
+
+    /** P01: equipo recibido sin el modelo exacto (lo confirma el técnico); no pide alta en el catálogo. */
+    public const MODELO_A_CONFIRMAR = 'Modelo a confirmar';
+
+    public const SOLICITUD_A_CONFIRMAR = 'a_confirmar';
 
     /**
      * Acceso al equipo (etapa 13). PIN, patrón y contraseña se guardan aparte y
@@ -199,6 +208,19 @@ class OrdenReparacion extends Model
         return $this->hasMany(OrdenPactoHistorial::class, 'orden_id')->orderByDesc('id');
     }
 
+    /** P01 v3: ¿se entregó sin reparar? El estado anterior a «Entregado» fue «Sin reparación» o «Cancelado». */
+    public function entregadaSinReparacion(): bool
+    {
+        if ($this->estado !== 'entregado') {
+            return false;
+        }
+        $paso = $this->relationLoaded('historial')
+            ? $this->historial->where('estado_nuevo', 'entregado')->sortByDesc('id')->first()
+            : $this->historial()->reorder()->where('estado_nuevo', 'entregado')->orderByDesc('id')->first(['id', 'estado_anterior']);
+
+        return in_array($paso?->estado_anterior, ['sin_reparacion', 'cancelado'], true);
+    }
+
     public function historial(): HasMany
     {
         return $this->hasMany(OrdenEstadoHistorial::class, 'orden_id')->orderBy('id');
@@ -272,6 +294,30 @@ class OrdenReparacion extends Model
         }
 
         return $nombre ?: ($this->equipo_no_catalogado ?? 'Equipo sin identificar');
+    }
+
+    /**
+     * P01c: nombre del equipo con el modelo vinculado hoy (si lo hay) y si no la foto del ingreso.
+     * Única composición «marca + modelo» para tableros y listados: antes se armaba a mano en
+     * cada lugar y salía «TCL TCL 40 SE» (el catálogo guarda el modelo con la marca).
+     */
+    public function nombreEquipoActual(): string
+    {
+        $d = $this->dispositivo;
+        if (! $d) {
+            return $this->nombreEquipo();
+        }
+
+        return Dispositivo::nombreVisible($d->marca?->nombre, IdentidadEquipo::etiqueta($d->modelo, $this->variante));
+    }
+
+    /** P01d: el trabajo escrito al elegir «Otro» («Cambio de FPC»), o null. */
+    public function trabajoDetallado(): ?string
+    {
+        $tipos = $this->relationLoaded('tiposTrabajo') ? $this->tiposTrabajo : $this->tiposTrabajo()->get();
+        $otro = $tipos->first(fn (TipoTrabajo $t) => TipoTrabajo::esOtro($t->nombre) && trim((string) $t->pivot->detalle) !== '');
+
+        return $otro ? trim((string) $otro->pivot->detalle) : null;
     }
 
     /** «$ 15.000», «Entre $ 10.000 y $ 15.000», «Hasta $ 20.000» o null (etapa 15). */

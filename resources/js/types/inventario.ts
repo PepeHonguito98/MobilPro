@@ -67,6 +67,8 @@ export type Paginado<T> = {
 /** Fila del listado de inventario (InventarioController::index). */
 export type ArticuloListado = {
     id: number;
+    /** Complemento P01: modulo | glass | bateria | subplaca | tapa (null sin la migración). */
+    categoria?: string | null;
     foto?: { url: string; credito: string } | null; // etapa 14: solo en la demo
     marca: string;
     modelo: string;

@@ -74,7 +74,9 @@ final class DatosProtegidos
         'tipos_trabajo' => 'Tipos de trabajo'];
 
     /** Otros campos con historial en orden_cambios (sin protección). */
-    public const OTROS = ['tipos_trabajo' => 'Tipos de trabajo', 'fallas' => 'Fallas', 'solicitud' => 'Solicitud', 'nota' => 'Nota'];
+    public const OTROS = ['tipos_trabajo' => 'Tipos de trabajo', 'fallas' => 'Fallas', 'solicitud' => 'Solicitud', 'nota' => 'Nota',
+        // P01 v3: trabajo realizado distinto de lo informado al cliente.
+        'reparacion_trabajo' => 'Trabajo realizado'];
 
     public static function etiqueta(string $campo): string
     {
@@ -240,10 +242,8 @@ final class DatosProtegidos
     public static function solicitar(OrdenReparacion $orden, string $campo, mixed $nuevo, User $usuario, ?string $motivo): OrdenSolicitud
     {
         Etapa22::exigir();
+        // P01d: el motivo es opcional (la columna no admite nulos: se guarda vacío).
         $motivo = trim((string) $motivo);
-        if (mb_strlen($motivo) < 5) {
-            throw ValidationException::withMessages(['motivo' => 'Este dato lo fijó alguien con más autoridad: contá por qué pedís el cambio (se genera una solicitud).']);
-        }
         if (OrdenSolicitud::query()->where('orden_id', $orden->id)->where('user_id', $usuario->id)->where('ambito', 'dato')->where('campo', $campo)
             ->whereIn('estado', ['pendiente', 'aclaracion'])->exists()) {
             throw ValidationException::withMessages(['campo' => 'Ya pediste un cambio de «'.self::etiqueta($campo).'» en esta orden y sigue sin resolver.']);
@@ -258,7 +258,7 @@ final class DatosProtegidos
         ]);
         self::registrarCambio($orden, 'solicitud', null, 'Pidió cambiar «'.self::etiqueta($campo).'» a: '.($propuesto ?? 'vacío'), $usuario, $motivo, $s);
         RegistroActividad::registrar('ordenes', 'solicitud_cambio', 'atencion', "{$usuario->name} pide cambiar ".mb_strtolower(self::etiqueta($campo))." en {$orden->numero}", [
-            'descripcion' => ($propuesto ?? 'vacío').' · '.$motivo, 'sujeto' => $orden, 'usuario' => $usuario,
+            'descripcion' => ($propuesto ?? 'vacío').($motivo !== '' ? ' · '.$motivo : ''), 'sujeto' => $orden, 'usuario' => $usuario,
         ]);
 
         return $s;
@@ -286,8 +286,9 @@ final class DatosProtegidos
                     ? 'La solicitud espera la aclaración de quien la pidió.' : 'La solicitud ya fue resuelta.']);
             }
             $respuesta = trim((string) $respuesta);
-            if ($decision !== 'aprobar' && mb_strlen($respuesta) < 5) {
-                throw ValidationException::withMessages(['respuesta' => $decision === 'rechazar' ? 'Explicá por qué se rechaza.' : 'Escribí qué necesitás que te aclaren.']);
+            // P01d: rechazar no exige motivo; pedir una aclaración sí necesita la pregunta.
+            if ($decision === 'aclaracion' && mb_strlen($respuesta) < 5) {
+                throw ValidationException::withMessages(['respuesta' => 'Escribí qué necesitás que te aclaren.']);
             }
             $orden = OrdenReparacion::query()->lockForUpdate()->findOrFail($s->orden_id);
             if ($decision === 'aprobar') {

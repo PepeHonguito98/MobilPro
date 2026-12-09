@@ -121,18 +121,21 @@ test('la orden guarda la variante del catálogo y el código elegido, y rechaza 
 
 // --- 5 y 8. Encendido y elementos recibidos ------------------------------------------
 
-test('encendido (solo Sí o No) y los tres elementos recibidos son obligatorios y se guardan por separado', function () {
-    e15Post(['estado_encendido' => null])->assertSessionHasErrors(['estado_encendido' => 'Seleccioná si el equipo enciende o no.']);
+// P01c: «¿Enciende?» y los elementos recibidos pasan a «Opciones avanzadas»: son opcionales.
+// Sin respuesta quedan «No probado» y sin registrar (null); si se responden, se guardan igual que antes.
+test('encendido (Sí o No) y los tres elementos recibidos son opcionales y se guardan por separado', function () {
     e15Post(['estado_encendido' => 'intermitente'])->assertSessionHasErrors('estado_encendido');
-    // «No sé» ya no es una respuesta válida al recibir.
-    e15Post(['estado_encendido' => 'no_probado'])->assertSessionHasErrors(['estado_encendido' => 'Seleccioná si el equipo enciende o no.']);
     $this->actingAs($this->user)->get(route('panel.ordenes.create'))
         ->assertInertia(fn (Assert $p) => $p->where('opciones.encendido_recepcion', [['valor' => 'enciende', 'texto' => 'Sí'], ['valor' => 'no_enciende', 'texto' => 'No']]));
-    e15Post(['porta_sim' => null, 'chip_memoria' => null, 'funda' => null])->assertSessionHasErrors(['porta_sim', 'chip_memoria', 'funda']);
     expect(OrdenReparacion::count())->toBe(0);
+    e15Post(['estado_encendido' => null, 'porta_sim' => null, 'chip_memoria' => null, 'funda' => null])->assertSessionHasNoErrors();
+    $sin = OrdenReparacion::query()->latest('id')->firstOrFail();
+    expect($sin->estado_encendido)->toBe('no_probado')
+        ->and([$sin->porta_sim, $sin->chip_memoria, $sin->funda])->toBe([null, null, null]);
+    // (El historial es de solo agregado: la orden no se borra; la siguiente es la más nueva.)
 
     e15Post(['estado_encendido' => 'no_enciende', 'porta_sim' => 'no', 'chip_memoria' => 'si', 'funda' => 'si'])->assertSessionHasNoErrors();
-    $o = OrdenReparacion::firstOrFail();
+    $o = OrdenReparacion::query()->latest('id')->firstOrFail();
     expect($o->estado_encendido)->toBe('no_enciende')
         ->and([$o->porta_sim, $o->chip_memoria, $o->funda])->toBe([false, true, true])
         ->and(collect($o->elementosRecibidos())->pluck('recibido', 'clave')->all())->toBe(['porta_sim' => false, 'chip_memoria' => true, 'funda' => true]);

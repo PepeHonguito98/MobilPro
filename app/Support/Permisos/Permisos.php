@@ -5,6 +5,9 @@ namespace App\Support\Permisos;
 use App\Models\User;
 use App\Models\UsuarioPermiso;
 use App\Models\UsuarioRol;
+use App\Support\Demo\ModoDemo;
+use App\Support\Demo\PreparadorDemo;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Roles y permisos de MobilPro (etapa 16A).
@@ -192,9 +195,18 @@ final class Permisos
             return self::$calculados[$usuario];
         }
 
-        $guardado = $usuario->exists ? UsuarioRol::query()->where('user_id', $usuario->id)->value('rol') : null;
-        $rol = isset(self::ROLES[$guardado]) ? $guardado : null;
-        if ($rol === null && $guardado === null && config('permisos.rol_implicito') !== null) {
+        // S6 (simulador): los actores y los empleados virtuales existen solo en la base demo; su rol
+        // y sus permisos individuales están en las tablas de la demo, sin rol implícito. Fuera de la
+        // demo no tienen ninguno (denegación por defecto).
+        $demo = $usuario->id !== null && $usuario->id > PreparadorDemo::ID_ACTORES;
+        $tabla = fn (string $t) => $demo && ModoDemo::activo() ? DB::connection(ModoDemo::CONEXION)->table($t) : null;
+        if ($demo) {
+            $guardado = $usuario->exists ? $tabla('usuario_roles')?->where('user_id', $usuario->id)->value('rol') : null;
+        } else {
+            $guardado = $usuario->exists ? UsuarioRol::query()->where('user_id', $usuario->id)->value('rol') : null;
+        }
+        $rol = $guardado !== null && isset(self::ROLES[$guardado]) ? $guardado : null;
+        if ($rol === null && $guardado === null && ! $demo && config('permisos.rol_implicito') !== null) {
             $rol = config('permisos.rol_implicito');
         }
         $activo = $usuario->activo ?? true;
@@ -203,9 +215,9 @@ final class Permisos
         if ($activo && $rol !== null) {
             $delRol = self::ROLES[$rol][2];
             $capacidades = $delRol === '*' ? array_keys(self::CAPACIDADES) : $delRol;
-            $individuales = $usuario->exists
-                ? UsuarioPermiso::query()->where('user_id', $usuario->id)->pluck('permiso')->all()
-                : [];
+            $individuales = ! $usuario->exists ? []
+                : ($demo ? ($tabla('usuario_permisos')?->where('user_id', $usuario->id)->pluck('permiso')->all() ?? [])
+                    : UsuarioPermiso::query()->where('user_id', $usuario->id)->pluck('permiso')->all());
             foreach ($individuales as $p) {
                 $capacidades = array_merge($capacidades, self::INDIVIDUALES[$p] ?? []);
             }

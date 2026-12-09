@@ -9,19 +9,23 @@ import { Link, router, usePage } from '@inertiajs/react';
 import { FlaskConical } from 'lucide-react';
 import { route } from 'ziggy-js';
 import { AvisoExito, inputClase } from '@/components/clientes/ui';
+import TableroUnico from '@/components/ordenes/TableroUnico';
 import TarjetaOrden from '@/components/ordenes/TarjetaOrden';
 import AdminLayout from '@/layouts/AdminLayout';
-import { usePuede } from '@/lib/permisos';
-import type { MisOrdenes, TarjetaOrden as Tarjeta } from '@/types/tablero';
+import type { MisOrdenes, SectoresTaller, TarjetaOrden as Tarjeta } from '@/types/tablero';
 
 type Props = {
-    vista: 'tablero' | 'disponibles' | 'mias' | 'otros' | 'intervencion';
-    filtros: { tecnico: string; prioridad: string };
+    vista: 'taller' | 'tablero' | 'disponibles' | 'mias' | 'otros' | 'intervencion';
+    filtros: { tecnico: string; prioridad: string; filtro?: string };
+    /** P01: tablero único por sectores (vista «taller», la predeterminada). */
+    sectores?: SectoresTaller;
+    puede_pactar?: boolean;
     columnas: { clave: Tarjeta['columna']; texto: string }[];
     tarjetas: Tarjeta[];
     recortado: boolean;
     mias: MisOrdenes | null;
     es_tecnico: boolean;
+    puede_tomar?: boolean;
     disponibles: number;
     de_otros: number;
     /** Etapa 22. */
@@ -49,7 +53,7 @@ export default function Index({
     tarjetas,
     recortado,
     mias,
-    es_tecnico,
+    puede_tomar,
     disponibles,
     de_otros,
     a_cargo,
@@ -58,14 +62,18 @@ export default function Index({
     tecnicos,
     prioridades,
     demo,
+    sectores,
+    puede_pactar,
 }: Props) {
-    const puedeTomar = usePuede()('ordenes.tomar') && es_tecnico;
+    // P01b: lo decide el servidor (técnicos y administradores; respeta la vista previa de roles).
+    const puedeTomar = !!puede_tomar;
     const errores = usePage().props.errors as Record<string, string | undefined>;
     const ir = (cambios: Partial<{ vista: string; tecnico: string; prioridad: string }>) =>
         router.get(route('panel.tablero'), { vista, ...filtros, ...cambios }, { preserveScroll: true, replace: true });
 
     const pestañas: [Props['vista'], string][] = [
-        ['tablero', 'Tablero'],
+        ['taller', 'Tablero del taller'],
+        ['tablero', 'Columnas'],
         ['disponibles', `Sin asignar (${disponibles})`],
         ['mias', a_cargo !== undefined ? `A mi cargo (${a_cargo})` : 'A mi cargo'],
         ['otros', `Asignadas a otros (${de_otros})`],
@@ -90,136 +98,150 @@ export default function Index({
                     {errores.orden}
                 </p>
             )}
-            <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <nav className="flex gap-1 overflow-x-auto rounded-xl bg-gray-100 p-1" aria-label="Vistas del tablero">
-                    {pestañas.map(([v, texto]) => (
-                        <button
-                            key={v}
-                            type="button"
-                            onClick={() => ir({ vista: v })}
-                            aria-current={vista === v ? 'page' : undefined}
-                            className={`rounded-lg px-3 py-1.5 text-sm font-medium whitespace-nowrap ${vista === v ? 'bg-white text-gray-800 shadow-theme-xs' : 'text-gray-600 hover:text-gray-800'}`}
-                        >
-                            {texto}
-                        </button>
-                    ))}
-                </nav>
-                {vista !== 'mias' && (
-                    <div className="flex gap-2">
-                        {vista === 'tablero' && (
-                            <select
-                                value={filtros.tecnico}
-                                onChange={(e) => ir({ tecnico: e.target.value })}
-                                aria-label="Técnico"
-                                className={`${inputClase} h-9 sm:w-44`}
-                            >
-                                <option value="">Todos los técnicos</option>
-                                <option value="-1">Sin técnico</option>
-                                {tecnicos.map((t) => (
-                                    <option key={t.valor} value={t.valor}>
-                                        {t.texto}
-                                    </option>
-                                ))}
-                            </select>
-                        )}
-                        <select
-                            value={filtros.prioridad}
-                            onChange={(e) => ir({ prioridad: e.target.value })}
-                            aria-label="Prioridad"
-                            className={`${inputClase} h-9 sm:w-40`}
-                        >
-                            <option value="">Toda prioridad</option>
-                            {Object.entries(prioridades).map(([v, t]) => (
-                                <option key={v} value={v}>
-                                    {t}
-                                </option>
-                            ))}
-                        </select>
-                    </div>
-                )}
-            </div>
-
-            {vista === 'tablero' && <Columnas columnas={columnas} tarjetas={tarjetas} puedeTomar={puedeTomar} />}
-            {vista === 'disponibles' && (
-                <Lista
-                    tarjetas={tarjetas}
+            {vista === 'taller' && sectores ? (
+                <TableroUnico
+                    sectores={sectores}
+                    filtros={filtros}
                     puedeTomar={puedeTomar}
-                    vacio="No hay trabajos disponibles: todas las órdenes del taller tienen técnico."
-                    ayuda={
-                        puedeTomar
-                            ? 'Tomá un trabajo para que quede a tu nombre. Si otro técnico lo toma antes, te avisamos.'
-                            : 'Solo los técnicos toman trabajos; para asignar uno, abrí la orden.'
-                    }
+                    supervisa={!!supervisa}
+                    tecnicos={tecnicos}
+                    recortado={recortado}
+                    puedePactar={!!puede_pactar}
                 />
-            )}
-            {vista === 'otros' && (
-                <Lista
-                    tarjetas={tarjetas}
-                    puedeTomar={false}
-                    vacio="Ninguna orden del taller está a cargo de otra persona."
-                    ayuda="Órdenes que ya tienen responsable: cada tarjeta muestra quién la tiene y en qué estado está."
-                />
-            )}
-            {vista === 'intervencion' && (
-                <Lista
-                    tarjetas={tarjetas}
-                    puedeTomar={false}
-                    vacio="Nada requiere intervención ahora."
-                    ayuda={
-                        supervisa
-                            ? 'Solicitudes sin resolver, asignaciones a quien ya no puede recibir órdenes y órdenes atrasadas sin técnico.'
-                            : 'Tus solicitudes que esperan una aclaración y tus órdenes atrasadas.'
-                    }
-                />
-            )}
-            {vista === 'mias' && mias && 'recibidas' in mias && (
-                <div className="space-y-6">
-                    {mias.supervisadas && mias.supervisadas.length > 0 && (
-                        <section>
-                            <h2 className="text-sm font-semibold text-gray-800">
-                                Supervisadas <span className="font-normal text-gray-500">({mias.supervisadas.length})</span>
-                            </h2>
-                            <p className="mb-2 text-xs text-gray-500">Sos responsable y las repara otra persona.</p>
-                            <Lista tarjetas={mias.supervisadas} puedeTomar={false} vacio="Nada por acá." />
-                        </section>
+            ) : (
+                <>
+                    <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                        <nav className="flex gap-1 overflow-x-auto rounded-xl bg-gray-100 p-1" aria-label="Vistas del tablero">
+                            {pestañas.map(([v, texto]) => (
+                                <button
+                                    key={v}
+                                    type="button"
+                                    onClick={() => ir({ vista: v })}
+                                    aria-current={vista === v ? 'page' : undefined}
+                                    className={`rounded-lg px-3 py-1.5 text-sm font-medium whitespace-nowrap ${vista === v ? 'bg-white text-gray-800 shadow-theme-xs' : 'text-gray-600 hover:text-gray-800'}`}
+                                >
+                                    {texto}
+                                </button>
+                            ))}
+                        </nav>
+                        {vista !== 'mias' && (
+                            <div className="flex gap-2">
+                                {vista === 'tablero' && (
+                                    <select
+                                        value={filtros.tecnico}
+                                        onChange={(e) => ir({ tecnico: e.target.value })}
+                                        aria-label="Técnico"
+                                        className={`${inputClase} h-9 sm:w-44`}
+                                    >
+                                        <option value="">Todos los técnicos</option>
+                                        <option value="-1">Sin técnico</option>
+                                        {tecnicos.map((t) => (
+                                            <option key={t.valor} value={t.valor}>
+                                                {t.texto}
+                                            </option>
+                                        ))}
+                                    </select>
+                                )}
+                                <select
+                                    value={filtros.prioridad}
+                                    onChange={(e) => ir({ prioridad: e.target.value })}
+                                    aria-label="Prioridad"
+                                    className={`${inputClase} h-9 sm:w-40`}
+                                >
+                                    <option value="">Toda prioridad</option>
+                                    {Object.entries(prioridades).map(([v, t]) => (
+                                        <option key={v} value={v}>
+                                            {t}
+                                        </option>
+                                    ))}
+                                </select>
+                            </div>
+                        )}
+                    </div>
+
+                    {vista === 'tablero' && <Columnas columnas={columnas} tarjetas={tarjetas} puedeTomar={puedeTomar} />}
+                    {vista === 'disponibles' && (
+                        <Lista
+                            tarjetas={tarjetas}
+                            puedeTomar={puedeTomar}
+                            vacio="No hay trabajos disponibles: todas las órdenes del taller tienen técnico."
+                            ayuda={
+                                puedeTomar
+                                    ? 'Tomá un trabajo para que quede a tu nombre. Si otro técnico lo toma antes, te avisamos.'
+                                    : 'Solo los técnicos toman trabajos; para asignar uno, abrí la orden.'
+                            }
+                        />
                     )}
-                    <Lista
-                        tarjetas={mias.recibidas}
-                        puedeTomar={false}
-                        vacio="No tenés órdenes recibidas sin entregar."
-                        ayuda="Órdenes que recibiste vos y siguen en el taller."
-                    />
-                </div>
+                    {vista === 'otros' && (
+                        <Lista
+                            tarjetas={tarjetas}
+                            puedeTomar={false}
+                            vacio="Ninguna orden del taller está a cargo de otra persona."
+                            ayuda="Órdenes que ya tienen responsable: cada tarjeta muestra quién la tiene y en qué estado está."
+                        />
+                    )}
+                    {vista === 'intervencion' && (
+                        <Lista
+                            tarjetas={tarjetas}
+                            puedeTomar={false}
+                            vacio="Nada requiere intervención ahora."
+                            ayuda={
+                                supervisa
+                                    ? 'Solicitudes sin resolver, asignaciones a quien ya no puede recibir órdenes y órdenes atrasadas sin técnico.'
+                                    : 'Tus solicitudes que esperan una aclaración y tus órdenes atrasadas.'
+                            }
+                        />
+                    )}
+                    {vista === 'mias' && mias && 'recibidas' in mias && (
+                        <div className="space-y-6">
+                            {mias.supervisadas && mias.supervisadas.length > 0 && (
+                                <section>
+                                    <h2 className="text-sm font-semibold text-gray-800">
+                                        Supervisadas <span className="font-normal text-gray-500">({mias.supervisadas.length})</span>
+                                    </h2>
+                                    <p className="mb-2 text-xs text-gray-500">Sos responsable y las repara otra persona.</p>
+                                    <Lista tarjetas={mias.supervisadas} puedeTomar={false} vacio="Nada por acá." />
+                                </section>
+                            )}
+                            <Lista
+                                tarjetas={mias.recibidas}
+                                puedeTomar={false}
+                                vacio="No tenés órdenes recibidas sin entregar."
+                                ayuda="Órdenes que recibiste vos y siguen en el taller."
+                            />
+                        </div>
+                    )}
+                    {vista === 'mias' && mias && !('recibidas' in mias) && (
+                        <div className="space-y-6">
+                            {SECCIONES_TECNICO.map(([clave, titulo, ayuda]) => {
+                                const lista = (mias as Record<string, Tarjeta[] | undefined>)[clave] ?? [];
+                                if (clave === 'supervisadas' && lista.length === 0) return null;
+                                return (
+                                    <section key={clave}>
+                                        <h2 className="text-sm font-semibold text-gray-800">
+                                            {titulo} <span className="font-normal text-gray-500">({lista.length})</span>
+                                        </h2>
+                                        <p className="mb-2 text-xs text-gray-500">{ayuda}</p>
+                                        <Lista tarjetas={lista} puedeTomar={puedeTomar} vacio="Nada por acá." />
+                                    </section>
+                                );
+                            })}
+                        </div>
+                    )}
+                    {recortado && (
+                        <p className="mt-3 text-xs text-gray-500">
+                            Se muestran las primeras 400 órdenes. Usá los filtros o el listado de órdenes para ver el resto.
+                        </p>
+                    )}
+                    <p className="mt-4 text-xs text-gray-500">
+                        ¿Buscás una orden puntual? Usá el{' '}
+                        <Link href={route('panel.ordenes.index')} className="text-brand-600 hover:underline">
+                            listado de órdenes
+                        </Link>
+                        .
+                    </p>
+                </>
             )}
-            {vista === 'mias' && mias && !('recibidas' in mias) && (
-                <div className="space-y-6">
-                    {SECCIONES_TECNICO.map(([clave, titulo, ayuda]) => {
-                        const lista = (mias as Record<string, Tarjeta[] | undefined>)[clave] ?? [];
-                        if (clave === 'supervisadas' && lista.length === 0) return null;
-                        return (
-                            <section key={clave}>
-                                <h2 className="text-sm font-semibold text-gray-800">
-                                    {titulo} <span className="font-normal text-gray-500">({lista.length})</span>
-                                </h2>
-                                <p className="mb-2 text-xs text-gray-500">{ayuda}</p>
-                                <Lista tarjetas={lista} puedeTomar={puedeTomar} vacio="Nada por acá." />
-                            </section>
-                        );
-                    })}
-                </div>
-            )}
-            {recortado && (
-                <p className="mt-3 text-xs text-gray-500">
-                    Se muestran las primeras 400 órdenes. Usá los filtros o el listado de órdenes para ver el resto.
-                </p>
-            )}
-            <p className="mt-4 text-xs text-gray-500">
-                ¿Buscás una orden puntual? Usá el{' '}
-                <Link href={route('panel.ordenes.index')} className="text-brand-600 hover:underline">
-                    listado de órdenes
-                </Link>
-                .
-            </p>
         </AdminLayout>
     );
 }

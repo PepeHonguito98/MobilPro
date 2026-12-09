@@ -25,8 +25,10 @@
 import { Head, usePage } from '@inertiajs/react';
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
+import Requisitos from '@/components/Requisitos';
 import PanelSimulacion, { AvisoSimulacion } from '@/components/simulacion/PanelSimulacion';
 import { aplicarTema } from '@/lib/tema';
+import { fijarNombreTitulo } from '@/lib/titulo';
 import Header from './admin/Header';
 import PanelProgramador, { AvisoVistaPrevia } from './admin/PanelProgramador';
 import Sidebar from './admin/Sidebar';
@@ -40,6 +42,8 @@ export default function AdminLayout({ title, children }: Props) {
     const [collapsed, setCollapsed] = useState(false);
     const [mobileOpen, setMobileOpen] = useState(false);
     const { apariencia, simulacion } = usePage().props;
+    // Antes de <Head>: el título de la pestaña lleva el nombre de la identidad activa.
+    fijarNombreTitulo(apariencia?.nombre_comercial);
 
     useEffect(() => {
         if (apariencia) {
@@ -59,46 +63,31 @@ export default function AdminLayout({ title, children }: Props) {
 
     return (
         <div className="min-h-screen">
-            {/* <title> del navegador. "MobilPro - " lo agrega inertia.tsx. */}
+            {/* <title> del navegador: «título - nombre comercial de la identidad activa» (app.tsx). */}
             <Head title={title} />
 
-            <Sidebar
-                collapsed={collapsed}
-                mobileOpen={mobileOpen}
-                onNavigate={() => setMobileOpen(false)}
-            />
+            <Sidebar collapsed={collapsed} mobileOpen={mobileOpen} onNavigate={() => setMobileOpen(false)} />
 
             {/* Fondo oscuro detrás del menú en móvil; al tocarlo se cierra. */}
-            {mobileOpen && (
-                <div
-                    className="fixed inset-0 z-40 bg-gray-900/50 lg:hidden"
-                    onClick={() => setMobileOpen(false)}
-                />
-            )}
+            {mobileOpen && <div className="fixed inset-0 z-40 bg-gray-900/50 lg:hidden" onClick={() => setMobileOpen(false)} />}
 
-            {/* Columna derecha: se corre a la derecha el ancho del sidebar. */}
-            <div
-                className={`transition-all duration-300 ${collapsed ? 'lg:ml-[90px]' : 'lg:ml-[290px]'}`}
-            >
+            {/* Columna derecha: se corre a la derecha el ancho del sidebar. overflow-x-clip: la página
+                nunca se desplaza de costado; lo ancho se desplaza dentro de su propio contenedor. */}
+            <div className={`min-w-0 overflow-x-clip transition-all duration-300 ${collapsed ? 'lg:ml-[90px]' : 'lg:ml-[290px]'}`}>
                 {/* Aviso y barra superior quedan juntos fijos arriba al hacer scroll. */}
                 <div className="sticky top-0 z-30">
-                    {simulacion?.solicitada && (
-                        <AvisoSimulacion activa={simulacion.activa} />
-                    )}
+                    {simulacion?.solicitada && <AvisoSimulacion activa={simulacion.activa} />}
                     <AvisoVistaPrevia />
-                    <Header
-                        title={title}
-                        mobileOpen={mobileOpen}
-                        onToggleSidebar={toggleSidebar}
-                    />
+                    <Header title={title} mobileOpen={mobileOpen} onToggleSidebar={toggleSidebar} />
                 </div>
 
-                <main className="mx-auto w-full max-w-screen-2xl p-4 md:p-6">
-                    {children}
-                </main>
+                <main className="mx-auto w-full max-w-screen-2xl p-4 md:p-6">{children}</main>
             </div>
 
             {simulacion?.activa && <PanelSimulacion />}
+
+            {/* P01c: una acción bloqueada muestra todo lo que falta y lleva a cada solución. */}
+            <Requisitos />
 
             {/* Solo para el programador (superadministrador); para el resto no se dibuja. */}
             <PanelProgramador />

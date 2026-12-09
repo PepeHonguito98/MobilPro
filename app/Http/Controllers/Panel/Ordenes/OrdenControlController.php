@@ -83,13 +83,11 @@ class OrdenControlController extends Controller
         return back()->with('success', "Orden {$orden->numero} lista para retirar.");
     }
 
-    /** «Sin reparación»: con motivo obligatorio (queda en el historial con usuario y fecha). */
+    /** «Sin reparación»: P01d, motivo opcional (el historial guarda usuario y fecha igual). */
     public function sinReparacion(Request $request, OrdenReparacion $orden): RedirectResponse
     {
-        $datos = $request->validate(['motivo' => ['required', 'string', 'min:'.Finalizacion::MINIMO_MOTIVO, 'max:2000']], [
-            'motivo.*' => 'Escribí el motivo por el que el equipo queda sin reparación (al menos '.Finalizacion::MINIMO_MOTIVO.' caracteres).',
-        ]);
-        FlujoOrden::cambiar($orden, 'sin_reparacion', $datos['motivo'], $request->user());
+        $datos = $request->validate(['motivo' => ['nullable', 'string', 'max:2000']]);
+        FlujoOrden::cambiar($orden, 'sin_reparacion', $datos['motivo'] ?? null, $request->user());
 
         return back()->with('success', "Orden {$orden->numero}: sin reparación.");
     }

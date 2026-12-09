@@ -124,6 +124,32 @@ final class CredencialesEquipo
         });
     }
 
+    /**
+     * P01: el PATRÓN lo consulta todo usuario operativo de la orden (recibe, edita o trabaja) sin
+     * volver a escribir su contraseña: el técnico lo necesita a cada rato para probar el equipo.
+     * PIN y contraseña siguen exigiendo «credenciales.ver» y la confirmación de 15 minutos.
+     * Cada acceso queda registrado igual, y el dato sigue sin salir en comprobantes ni mensajes.
+     */
+    public static function puedeVer(User $usuario, ?string $metodo): bool
+    {
+        if ($usuario->can('credenciales.ver')) {
+            return true;
+        }
+
+        return $metodo === 'patron' && ($usuario->can('ordenes.trabajar') || $usuario->can('ordenes.crear') || $usuario->can('ordenes.editar'));
+    }
+
+    public static function requiereConfirmacion(?string $metodo): bool
+    {
+        return $metodo !== 'patron';
+    }
+
+    /** P01: el técnico también puede registrar un patrón (por ejemplo, si el cliente lo pasa después). */
+    public static function puedeRegistrar(User $usuario, string $metodo): bool
+    {
+        return $usuario->can('credenciales.registrar') || ($metodo === 'patron' && $usuario->can('ordenes.trabajar'));
+    }
+
     /** ¿Confirmó su contraseña hace menos de 15 minutos? */
     public static function confirmacionVigente(?int $momento): bool
     {
@@ -194,7 +220,9 @@ final class CredencialesEquipo
             'registrada_el' => $c->created_at?->timezone('America/Argentina/Buenos_Aires')->format('d/m/Y H:i'),
             'eliminada_el' => $c->eliminada_at?->timezone('America/Argentina/Buenos_Aires')->format('d/m/Y H:i'),
             'motivo_eliminacion' => $c->motivo_eliminacion,
-            'puede_ver' => $usuario->tieneCapacidad('credenciales.ver'),
+            'puede_ver' => self::puedeVer($usuario, $c->metodo),
+            'sin_confirmacion' => ! self::requiereConfirmacion($c->metodo),
+            'puede_registrar_patron' => self::puedeRegistrar($usuario, 'patron'),
             'accesos' => OrdenCredencialAcceso::query()->where('orden_id', $orden->id)->with('usuario:id,name')->orderByDesc('id')->limit(10)->get()
                 ->map(fn (OrdenCredencialAcceso $a) => [
                     'accion' => OrdenCredencialAcceso::ACCIONES[$a->accion] ?? $a->accion,

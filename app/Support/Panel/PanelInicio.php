@@ -16,6 +16,7 @@ use App\Support\Ordenes\Pactos;
 use App\Support\Ordenes\TableroTaller;
 use App\Support\Ordenes\Tecnicos;
 use App\Support\Permisos\Permisos;
+use App\Support\Simulacion\Tiempo\RelojNegocio;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
@@ -40,7 +41,7 @@ final class PanelInicio
             default => 'sin_rol',
         };
         $puede = fn (string $c) => $u->can($c);
-        $hoy = Carbon::now(CuentaCorriente::ZONA)->startOfDay();
+        $hoy = RelojNegocio::operativo()->setTimezone(CuentaCorriente::ZONA)->startOfDay(); // S9: hora virtual durante una corrida
         $b = [];
 
         if (in_array($tipo, ['admin', 'socio'], true)) {
@@ -130,7 +131,7 @@ final class PanelInicio
     private static function resumen(callable $puede): array
     {
         $porEstado = OrdenReparacion::query()->selectRaw('estado, COUNT(*) AS n')->groupBy('estado')->pluck('n', 'estado');
-        $hoy = Carbon::now(CuentaCorriente::ZONA);
+        $hoy = RelojNegocio::operativo()->setTimezone(CuentaCorriente::ZONA);
         [$ini, $fin] = Indicadores::limites($hoy, $hoy);
         $ventas = DB::table('ventas')->where('estado', '!=', 'anulada')->whereBetween('fecha', [$ini, $fin]);
 
@@ -171,7 +172,7 @@ final class PanelInicio
         }
         // Etapa 18: pactos vencidos o por vencer, solicitudes por resolver y aclaraciones pedidas.
         if ($puede('ordenes.ver')) {
-            $limite = Carbon::now(CuentaCorriente::ZONA)->addHours(Pactos::HORAS_PROXIMA)->format('Y-m-d H:i:s');
+            $limite = RelojNegocio::operativo()->setTimezone(CuentaCorriente::ZONA)->addHours(Pactos::HORAS_PROXIMA)->format('Y-m-d H:i:s');
             $pactos = OrdenReparacion::query()->whereNotNull('fecha_pactada')->where('fecha_pactada', '<', $limite)
                 ->whereNotIn('estado', ['listo_para_retirar', 'entregado', 'sin_reparacion', 'cancelado'])
                 ->when(Tecnicos::esTecnico($u), fn ($q) => $q->where('tecnico_id', $u->id))->count();
@@ -191,7 +192,7 @@ final class PanelInicio
                 $a[] = ['nivel' => 'alerta', 'texto' => "Te piden una aclaración en {$acl} ".($acl === 1 ? 'solicitud' : 'solicitudes'), 'ruta' => 'panel.pactadas', 'params' => []];
             }
         }
-        $viejas = OrdenReparacion::query()->where('estado', 'listo_para_retirar')->where('updated_at', '<', now()->subDays(30))->count();
+        $viejas = OrdenReparacion::query()->where('estado', 'listo_para_retirar')->where('updated_at', '<', RelojNegocio::operativo()->subDays(30))->count();
         if ($viejas > 0 && ($puede('ordenes.entregar') || $puede('analisis.ver'))) {
             $a[] = ['nivel' => 'alerta', 'texto' => "{$viejas} ".($viejas === 1 ? 'equipo listo' : 'equipos listos').' sin retirar hace más de 30 días', 'ruta' => 'panel.ordenes.index', 'params' => ['estado' => 'listo_para_retirar']];
         }

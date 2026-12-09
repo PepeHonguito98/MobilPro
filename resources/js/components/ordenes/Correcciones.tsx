@@ -65,7 +65,11 @@ export function filasOrden(orden: OrdenDetalle): [string, ReactNode][] {
     ];
     if (cot && cot.total !== null) filas.push(['Cotización', `v${cot.version} · ${cot.estado_texto} · ${moneda(cot.total)}`]);
     if (p) {
-        filas.push(['Señado', moneda(p.senado)], ['Pagado', moneda(p.pagado)], ['Saldo', p.saldo === null ? 'Sin importe de referencia' : moneda(p.saldo)]);
+        filas.push(
+            ['Señado', moneda(p.senado)],
+            ['Pagado', moneda(p.pagado)],
+            ['Saldo', p.saldo === null ? 'Sin importe de referencia' : moneda(p.saldo)],
+        );
     }
     filas.push(
         ['Técnico', orden.tecnico ?? 'Sin asignar'],
@@ -233,7 +237,11 @@ export function VerificacionEquipoPanel({ orden, puede }: { orden: OrdenDetalle;
                         {v.estado !== 'pendiente' && '✓ '}
                         {v.estado_texto}
                     </span>
-                    {v.estado !== 'pendiente' && v.por && <span className="text-xs text-gray-600">Verificado por Técnico: {v.por} · {v.fecha}</span>}
+                    {v.estado !== 'pendiente' && v.por && (
+                        <span className="text-xs text-gray-600">
+                            Verificado por Técnico: {v.por} · {v.fecha}
+                        </span>
+                    )}
                 </p>
                 {puede && !cerrada && !editando && (
                     <div className="flex gap-2">
@@ -268,7 +276,9 @@ export function VerificacionEquipoPanel({ orden, puede }: { orden: OrdenDetalle;
                                     form.setData('dispositivo_id', d ? String(d.id) : String(v.valores.dispositivo_id ?? ''));
                                 }}
                             />
-                            <span className="text-xs text-gray-500">Actual: {v.datos.dispositivo_id ?? v.datos.equipo_no_catalogado ?? 'sin dato'}</span>
+                            <span className="text-xs text-gray-500">
+                                Actual: {v.datos.dispositivo_id ?? v.datos.equipo_no_catalogado ?? 'sin dato'}
+                            </span>
                         </Campo>
                     </div>
                     <Campo label="Versión" error={err.variante}>
@@ -371,9 +381,7 @@ export function ChecklistCalidad({ orden, puede }: { orden: OrdenDetalle; puede:
     if (!cc?.disponible) return null;
     const habilitado = puede && ['en_reparacion', 'en_control_calidad'].includes(orden.estado);
     const faltan = cc.items.filter((i) => i.obligatorio && !form.data.items[i.item]?.resultado);
-    const aprueba = cc.items.every(
-        (i) => !i.obligatorio || ['verificado', 'no_corresponde'].includes(form.data.items[i.item]?.resultado ?? ''),
-    );
+    const aprueba = cc.items.every((i) => !i.obligatorio || ['verificado', 'no_corresponde'].includes(form.data.items[i.item]?.resultado ?? ''));
     const err = form.errors as Record<string, string | undefined>;
     const poner = (item: string, cambio: Partial<Respuesta>) =>
         form.setData('items', { ...form.data.items, [item]: { ...form.data.items[item], ...cambio } });
@@ -386,7 +394,8 @@ export function ChecklistCalidad({ orden, puede }: { orden: OrdenDetalle; puede:
             acciones={
                 habilitado && !abierto ? (
                     <button type="button" onClick={() => setAbierto(true)} className={botonPrimario}>
-                        <ClipboardCheck className="size-4" aria-hidden /> {vigentes.some((c) => c.resultado === 'aprobado') ? 'Segundo control' : 'Hacer el checklist'}
+                        <ClipboardCheck className="size-4" aria-hidden />{' '}
+                        {vigentes.some((c) => c.resultado === 'aprobado') ? 'Segundo control' : 'Hacer el checklist'}
                     </button>
                 ) : null
             }
@@ -406,6 +415,21 @@ export function ChecklistCalidad({ orden, puede }: { orden: OrdenDetalle; puede:
                     }}
                     className="space-y-2"
                 >
+                    {/* P01b: en el celular, un toque marca todo; después se cambia lo que no se pudo verificar. */}
+                    <button
+                        type="button"
+                        onClick={() =>
+                            form.setData(
+                                'items',
+                                Object.fromEntries(
+                                    cc.items.map((i) => [i.item, { ...form.data.items[i.item], resultado: 'verificado' } as Respuesta]),
+                                ),
+                            )
+                        }
+                        className={botonSecundario}
+                    >
+                        <CheckCircle2 className="size-4" aria-hidden /> Marcar todo verificado
+                    </button>
                     <ul className="divide-y divide-gray-100 rounded-lg border border-gray-200">
                         {cc.items.map((i) => {
                             const r = form.data.items[i.item];
@@ -450,7 +474,11 @@ export function ChecklistCalidad({ orden, puede }: { orden: OrdenDetalle; puede:
                                             value={r.observacion}
                                             onChange={(e) => poner(i.item, { observacion: e.target.value })}
                                             maxLength={250}
-                                            placeholder={r.resultado === 'no_verificado' && i.obligatorio ? 'Por qué no se pudo verificar (obligatorio)' : 'Observación (opcional)'}
+                                            placeholder={
+                                                r.resultado === 'no_verificado' && i.obligatorio
+                                                    ? 'Por qué no se pudo verificar (obligatorio)'
+                                                    : 'Observación (opcional)'
+                                            }
                                             className={`${inputClase} mt-1.5 h-9`}
                                         />
                                     )}
@@ -459,7 +487,10 @@ export function ChecklistCalidad({ orden, puede }: { orden: OrdenDetalle; puede:
                             );
                         })}
                     </ul>
-                    <Campo label={aprueba ? 'Observaciones (opcional)' : 'Qué falta o qué falla (obligatorio si no aprueba)'} error={err.observaciones ?? err.control}>
+                    <Campo
+                        label={aprueba ? 'Observaciones (opcional)' : 'Qué falta o qué falla (obligatorio si no aprueba)'}
+                        error={err.observaciones ?? err.control}
+                    >
                         <textarea
                             value={form.data.observaciones}
                             onChange={(e) => form.setData('observaciones', e.target.value)}
@@ -538,8 +569,20 @@ export function ChecklistCalidad({ orden, puede }: { orden: OrdenDetalle; puede:
                 cambios={[
                     ['Resultado', aprueba ? 'Aprobado' : 'No aprobado (con observaciones)'],
                     ['Verificados', String(cc.items.filter((i) => form.data.items[i.item]?.resultado === 'verificado').length)],
-                    ['No verificados', cc.items.filter((i) => form.data.items[i.item]?.resultado === 'no_verificado').map((i) => i.texto).join(', ') || 'Ninguno'],
-                    ['No corresponde', cc.items.filter((i) => form.data.items[i.item]?.resultado === 'no_corresponde').map((i) => i.texto).join(', ') || 'Ninguno'],
+                    [
+                        'No verificados',
+                        cc.items
+                            .filter((i) => form.data.items[i.item]?.resultado === 'no_verificado')
+                            .map((i) => i.texto)
+                            .join(', ') || 'Ninguno',
+                    ],
+                    [
+                        'No corresponde',
+                        cc.items
+                            .filter((i) => form.data.items[i.item]?.resultado === 'no_corresponde')
+                            .map((i) => i.texto)
+                            .join(', ') || 'Ninguno',
+                    ],
                     ['Observaciones', form.data.observaciones || '—'],
                 ]}
                 filas={filasOrden(orden)}
@@ -582,7 +625,12 @@ export function AccionesFinales({ orden, trabaja }: { orden: OrdenDetalle; traba
     const [editandoMotivo, setEditandoMotivo] = useState(false);
     const envio = useEnvioUnico();
     const form = useForm({ motivo: '', observacion: '' });
-    if (!req || !orden.control_calidad?.disponible || !trabaja || ['entregado', 'cancelado', 'sin_reparacion', 'listo_para_retirar'].includes(orden.estado)) {
+    if (
+        !req ||
+        !orden.control_calidad?.disponible ||
+        !trabaja ||
+        ['entregado', 'cancelado', 'sin_reparacion', 'listo_para_retirar'].includes(orden.estado)
+    ) {
         return null;
     }
     const enTaller = ['en_reparacion', 'en_control_calidad'].includes(orden.estado);
@@ -620,7 +668,7 @@ export function AccionesFinales({ orden, trabaja }: { orden: OrdenDetalle; traba
                 </div>
                 <div className="rounded-lg border border-gray-200 p-3">
                     <p className="text-sm font-medium text-gray-800">Sin reparación</p>
-                    <p className="text-xs text-gray-600">Con motivo obligatorio. Queda en el historial con tu usuario y la fecha.</p>
+                    <p className="text-xs text-gray-600">El motivo es opcional. Queda en el historial con tu usuario y la fecha.</p>
                     <button
                         type="button"
                         disabled={!req.sin_reparacion_posible}
@@ -653,14 +701,12 @@ export function AccionesFinales({ orden, trabaja }: { orden: OrdenDetalle; traba
                 <form
                     onSubmit={(e) => {
                         e.preventDefault();
-                        if (form.data.motivo.trim().length >= 10) {
-                            setEditandoMotivo(false);
-                            setAccion('sin_reparacion');
-                        }
+                        setEditandoMotivo(false);
+                        setAccion('sin_reparacion');
                     }}
                     className="space-y-3"
                 >
-                    <Campo label="Motivo" ayuda="Por qué el equipo no se repara (al menos 10 caracteres)." error={err.motivo ?? err.observacion}>
+                    <Campo label="Motivo (opcional)" ayuda="Por qué el equipo no se repara." error={err.motivo ?? err.observacion}>
                         <textarea
                             value={form.data.motivo}
                             onChange={(e) => form.setData('motivo', e.target.value)}
@@ -674,7 +720,7 @@ export function AccionesFinales({ orden, trabaja }: { orden: OrdenDetalle; traba
                         <button type="button" onClick={() => (setEditandoMotivo(false), form.reset())} className={botonSecundario}>
                             Cancelar
                         </button>
-                        <button type="submit" disabled={form.data.motivo.trim().length < 10} className={botonPrimario}>
+                        <button type="submit" className={botonPrimario}>
                             Revisar
                         </button>
                     </div>
@@ -737,7 +783,9 @@ export function ResumenPagosPanel({ resumen }: { resumen: ResumenPagos }) {
                 </p>
             )}
             {Number(resumen.anteriores_sin_detalle) > 0 && (
-                <p className="mt-1 text-xs text-gray-500">Incluye {moneda(resumen.anteriores_sin_detalle)} cobrados antes del detalle por medio de pago.</p>
+                <p className="mt-1 text-xs text-gray-500">
+                    Incluye {moneda(resumen.anteriores_sin_detalle)} cobrados antes del detalle por medio de pago.
+                </p>
             )}
             {resumen.por_medio.length > 0 && (
                 <div className="mt-3">

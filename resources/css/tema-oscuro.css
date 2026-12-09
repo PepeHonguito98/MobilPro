@@ -211,6 +211,7 @@
     --color-superficie: oklch(21% 0.034 264.665);
     --color-secundario-suave: color-mix(in oklab, var(--color-secundario) 25%, var(--color-gray-50));
     --color-acento-suave: color-mix(in oklab, var(--color-acento) 22%, var(--color-gray-50));
+    --color-acento-texto: #fb6514;
 }
 
 /* Superficies blancas (tarjetas, modales, menús, campos) → gris oscuro; el texto blanco sigue blanco. */
@@ -220,6 +221,10 @@
 }
 .dark .bg-white\/95 {
     background-color: color-mix(in oklab, var(--color-superficie) 95%, transparent);
+}
+/* P01b: la etiqueta de las tarjetas del taller (bg-white/80) quedaba clara con texto claro. */
+.dark .bg-white\/80 {
+    background-color: color-mix(in oklab, var(--color-superficie) 80%, transparent);
 }
 .dark .bg-white\/70 {
     background-color: color-mix(in oklab, var(--color-superficie) 70%, transparent);
@@ -248,4 +253,38 @@
 .dark .bg-gray-700.text-white,
 .dark .bg-gray-900.text-white {
     background-color: var(--color-gray-200); /* en oscuro, gray-200 vale el gray-700 original */
+}
+
+/*
+ * P02: chat de órdenes y del equipo. En claro conserva los tonos tipo mensajería; en oscuro,
+ * fondo y burbujas oscuros con texto claro (antes quedaban superficies claras con texto claro).
+ */
+.chat-fondo {
+    background-color: #efeae2;
+}
+.chat-propio {
+    background-color: #d9fdd3;
+}
+.chat-barra {
+    background-color: var(--color-gray-50);
+}
+.dark .chat-fondo {
+    background-color: var(--color-gray-50);
+}
+.dark .chat-propio {
+    background-color: color-mix(in oklab, #16a34a 30%, var(--color-superficie));
+}
+.dark .chat-barra {
+    background-color: color-mix(in oklab, var(--color-superficie) 70%, var(--color-gray-50));
+}
+
+/*
+ * P02: texto con el color principal en modo oscuro (enlaces, íconos, menú activo). El tono
+ * 500-600 se reserva para fondos con texto blanco; como texto sobre fondo oscuro se usa el
+ * 400, más claro, para que se lea (con el azul marino de la marca quedaba casi invisible).
+ */
+.dark .text-brand-500,
+.dark .text-brand-600,
+.dark .menu-item-active {
+    color: var(--color-brand-400);
 }

@@ -30,6 +30,8 @@ class OrdenCredencialController extends Controller
             'credencial_valor' => ['required', 'string', 'max:128'],
             'credencial_consentimiento' => ['accepted'],
         ], ['credencial_consentimiento.accepted' => 'Hace falta el consentimiento del cliente para registrar el desbloqueo.']);
+        // P01: el técnico puede registrar un patrón; PIN y contraseña siguen con «credenciales.registrar».
+        abort_unless(CredencialesEquipo::puedeRegistrar($request->user(), $datos['metodo']), 403);
         if ($error = CredencialesEquipo::errorDeValor($datos['metodo'], $datos['credencial_valor'])) {
             return back()->withErrors(['credencial_valor' => $error]);
         }
@@ -41,14 +43,16 @@ class OrdenCredencialController extends Controller
     public function ver(Request $request, OrdenReparacion $orden): JsonResponse
     {
         $usuario = $request->user();
-        if (! $usuario->tieneCapacidad('credenciales.ver')) {
+        $metodo = $orden->credencial?->disponible() ? $orden->credencial->metodo : null;
+        if (! CredencialesEquipo::puedeVer($usuario, $metodo)) {
             CredencialesEquipo::anotar($orden, $usuario, 'denegado', $request->ip());
 
             return self::sinCache(response()->json(['message' => 'No tenés permiso para ver credenciales de equipos.'], 403));
         }
 
+        // P01: el patrón no pide la contraseña (sí queda registrado el acceso); PIN y contraseña, sí.
         $confirmado = $request->session()->get('credenciales_confirmadas_at');
-        if (! CredencialesEquipo::confirmacionVigente(is_int($confirmado) ? $confirmado : null)) {
+        if (CredencialesEquipo::requiereConfirmacion($metodo) && ! CredencialesEquipo::confirmacionVigente(is_int($confirmado) ? $confirmado : null)) {
             $password = (string) $request->input('password', '');
             if ($password === '') {
                 return self::sinCache(response()->json(['message' => 'Confirmá tu contraseña para ver la credencial.', 'requiere_password' => true], 423));

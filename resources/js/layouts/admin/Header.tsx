@@ -7,10 +7,10 @@
  * - Menú del usuario (UserMenu).
  * - Etapa 14: botón «En vivo» (centro de operaciones), que además mantiene el latido
  *   de presencia de la pestaña.
- * - Etapa 20: interruptor de modo simple / avanzado.
+ * - El interruptor simple / avanzado (etapa 20) se quitó de acá: no cambiaba nada útil en el
+ *   uso diario. La preferencia sigue en Ajustes → Preferencias para quien la quiera.
  */
 import { MenuIcon, XIcon } from '@/icons';
-import { InterruptorModo } from '@/lib/modo';
 import { BotonTema } from '@/lib/temaOscuro';
 import BotonEnVivo from './BotonEnVivo';
 import RelojNegocio from './RelojNegocio';
@@ -39,11 +39,6 @@ export default function Header({ title, mobileOpen, onToggleSidebar }: Props) {
             </div>
 
             <div className="flex shrink-0 items-center gap-2 sm:gap-3">
-                {/* Etapa 20: modo simple / avanzado (en celulares, desde Preferencias). */}
-                {/* El contenedor oculta el interruptor en celulares (su «inline-flex» propio le ganaba a «hidden»). */}
-                <div className="hidden md:block">
-                    <InterruptorModo />
-                </div>
                 <RelojNegocio />
                 <BotonTema />
                 <BotonEnVivo />

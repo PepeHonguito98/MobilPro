@@ -1,0 +1,349 @@
+{
+    "fecha": "2026-12-08T23:26:10+00:00",
+    "base": "mobilpro",
+    "usuario_id": 1,
+    "accion": "Ajustes → Apariencia → Menú lateral expandido → Logo oficial · Horizontal · Color",
+    "conversion": "Hecha por el primer guardado desde Ajustes (usuario 1, 2026-12-08 23:16:32 UTC, tamaño del logo); verificada contra el valor anterior",
+    "valor_previo_a_p02": {
+        "version": 38,
+        "logos": {
+            "menu": "marca/menu-9BElXOo3WwVRIkOeHZ4LEbPV.png",
+            "compacto": "marca/compacto-uu2ydwLr0e5vdiwROQWoUosv.png",
+            "comprobante": "marca/comprobante-i1PCmLZ6R7CUMMziTg7gvZR1.png"
+        },
+        "colores": {
+            "principal": "#0c0a60",
+            "secundario": "#022e4b",
+            "acento": "#16e976"
+        }
+    },
+    "valor_anterior": {
+        "version": 41,
+        "activo": "actual",
+        "perfiles": {
+            "actual": {
+                "nombre": "Configuración actual",
+                "colores": {
+                    "principal": "#0c0a60",
+                    "secundario": "#022e4b",
+                    "acento": "#16e976"
+                },
+                "logos": {
+                    "menu": {
+                        "fuente": "archivo",
+                        "ruta": "marca/menu-9BElXOo3WwVRIkOeHZ4LEbPV.png"
+                    },
+                    "compacto": {
+                        "fuente": "archivo",
+                        "ruta": "marca/compacto-uu2ydwLr0e5vdiwROQWoUosv.png"
+                    },
+                    "comprobante": {
+                        "fuente": "archivo",
+                        "ruta": "marca/comprobante-i1PCmLZ6R7CUMMziTg7gvZR1.png"
+                    }
+                },
+                "tamanos": {
+                    "menu": 140,
+                    "compacto": 140,
+                    "comprobante": 140
+                },
+                "actualizado": "2026-12-08T23:17:07+00:00"
+            }
+        },
+        "historial": [
+            {
+                "id": "hugjncb705v",
+                "perfil": "actual",
+                "fecha": "2026-12-08T23:16:32+00:00",
+                "usuario": "Pablo Alejandro Mansilla Ferro",
+                "motivo": "Tamaño del logo: menú lateral expandido",
+                "datos": {
+                    "colores": {
+                        "principal": "#0c0a60",
+                        "secundario": "#022e4b",
+                        "acento": "#16e976"
+                    },
+                    "logos": {
+                        "menu": {
+                            "fuente": "archivo",
+                            "ruta": "marca/menu-9BElXOo3WwVRIkOeHZ4LEbPV.png"
+                        },
+                        "compacto": {
+                            "fuente": "archivo",
+                            "ruta": "marca/compacto-uu2ydwLr0e5vdiwROQWoUosv.png"
+                        },
+                        "comprobante": {
+                            "fuente": "archivo",
+                            "ruta": "marca/comprobante-i1PCmLZ6R7CUMMziTg7gvZR1.png"
+                        }
+                    },
+                    "tamanos": {
+                        "menu": 100,
+                        "compacto": 100,
+                        "comprobante": 100
+                    }
+                }
+            },
+            {
+                "id": "hnlqzaktb3t",
+                "perfil": "actual",
+                "fecha": "2026-12-08T23:16:44+00:00",
+                "usuario": "Pablo Alejandro Mansilla Ferro",
+                "motivo": "Tamaño del logo: menú lateral contraído (ícono)",
+                "datos": {
+                    "colores": {
+                        "principal": "#0c0a60",
+                        "secundario": "#022e4b",
+                        "acento": "#16e976"
+                    },
+                    "logos": {
+                        "menu": {
+                            "fuente": "archivo",
+                            "ruta": "marca/menu-9BElXOo3WwVRIkOeHZ4LEbPV.png"
+                        },
+                        "compacto": {
+                            "fuente": "archivo",
+                            "ruta": "marca/compacto-uu2ydwLr0e5vdiwROQWoUosv.png"
+                        },
+                        "comprobante": {
+                            "fuente": "archivo",
+                            "ruta": "marca/comprobante-i1PCmLZ6R7CUMMziTg7gvZR1.png"
+                        }
+                    },
+                    "tamanos": {
+                        "menu": 140,
+                        "compacto": 100,
+                        "comprobante": 100
+                    }
+                }
+            },
+            {
+                "id": "hufwtlpepqk",
+                "perfil": "actual",
+                "fecha": "2026-12-08T23:17:07+00:00",
+                "usuario": "Pablo Alejandro Mansilla Ferro",
+                "motivo": "Tamaño del logo: comprobantes impresos",
+                "datos": {
+                    "colores": {
+                        "principal": "#0c0a60",
+                        "secundario": "#022e4b",
+                        "acento": "#16e976"
+                    },
+                    "logos": {
+                        "menu": {
+                            "fuente": "archivo",
+                            "ruta": "marca/menu-9BElXOo3WwVRIkOeHZ4LEbPV.png"
+                        },
+                        "compacto": {
+                            "fuente": "archivo",
+                            "ruta": "marca/compacto-uu2ydwLr0e5vdiwROQWoUosv.png"
+                        },
+                        "comprobante": {
+                            "fuente": "archivo",
+                            "ruta": "marca/comprobante-i1PCmLZ6R7CUMMziTg7gvZR1.png"
+                        }
+                    },
+                    "tamanos": {
+                        "menu": 140,
+                        "compacto": 140,
+                        "comprobante": 100
+                    }
+                }
+            }
+        ]
+    },
+    "valor_nuevo": {
+        "version": 42,
+        "activo": "actual",
+        "perfiles": {
+            "actual": {
+                "nombre": "Configuración actual",
+                "colores": {
+                    "principal": "#0c0a60",
+                    "secundario": "#022e4b",
+                    "acento": "#16e976"
+                },
+                "logos": {
+                    "menu": {
+                        "fuente": "oficial",
+                        "forma": "horizontal-1",
+                        "variante": "color"
+                    },
+                    "compacto": {
+                        "fuente": "archivo",
+                        "ruta": "marca/compacto-uu2ydwLr0e5vdiwROQWoUosv.png"
+                    },
+                    "comprobante": {
+                        "fuente": "archivo",
+                        "ruta": "marca/comprobante-i1PCmLZ6R7CUMMziTg7gvZR1.png"
+                    }
+                },
+                "tamanos": {
+                    "menu": 140,
+                    "compacto": 140,
+                    "comprobante": 140
+                },
+                "actualizado": "2026-12-08T23:26:10+00:00"
+            }
+        },
+        "historial": [
+            {
+                "id": "hugjncb705v",
+                "perfil": "actual",
+                "fecha": "2026-12-08T23:16:32+00:00",
+                "usuario": "Pablo Alejandro Mansilla Ferro",
+                "motivo": "Tamaño del logo: menú lateral expandido",
+                "datos": {
+                    "colores": {
+                        "principal": "#0c0a60",
+                        "secundario": "#022e4b",
+                        "acento": "#16e976"
+                    },
+                    "logos": {
+                        "menu": {
+                            "fuente": "archivo",
+                            "ruta": "marca/menu-9BElXOo3WwVRIkOeHZ4LEbPV.png"
+                        },
+                        "compacto": {
+                            "fuente": "archivo",
+                            "ruta": "marca/compacto-uu2ydwLr0e5vdiwROQWoUosv.png"
+                        },
+                        "comprobante": {
+                            "fuente": "archivo",
+                            "ruta": "marca/comprobante-i1PCmLZ6R7CUMMziTg7gvZR1.png"
+                        }
+                    },
+                    "tamanos": {
+                        "menu": 100,
+                        "compacto": 100,
+                        "comprobante": 100
+                    }
+                }
+            },
+            {
+                "id": "hnlqzaktb3t",
+                "perfil": "actual",
+                "fecha": "2026-12-08T23:16:44+00:00",
+                "usuario": "Pablo Alejandro Mansilla Ferro",
+                "motivo": "Tamaño del logo: menú lateral contraído (ícono)",
+                "datos": {
+                    "colores": {
+                        "principal": "#0c0a60",
+                        "secundario": "#022e4b",
+                        "acento": "#16e976"
+                    },
+                    "logos": {
+                        "menu": {
+                            "fuente": "archivo",
+                            "ruta": "marca/menu-9BElXOo3WwVRIkOeHZ4LEbPV.png"
+                        },
+                        "compacto": {
+                            "fuente": "archivo",
+                            "ruta": "marca/compacto-uu2ydwLr0e5vdiwROQWoUosv.png"
+                        },
+                        "comprobante": {
+                            "fuente": "archivo",
+                            "ruta": "marca/comprobante-i1PCmLZ6R7CUMMziTg7gvZR1.png"
+                        }
+                    },
+                    "tamanos": {
+                        "menu": 140,
+                        "compacto": 100,
+                        "comprobante": 100
+                    }
+                }
+            },
+            {
+                "id": "hufwtlpepqk",
+                "perfil": "actual",
+                "fecha": "2026-12-08T23:17:07+00:00",
+                "usuario": "Pablo Alejandro Mansilla Ferro",
+                "motivo": "Tamaño del logo: comprobantes impresos",
+                "datos": {
+                    "colores": {
+                        "principal": "#0c0a60",
+                        "secundario": "#022e4b",
+                        "acento": "#16e976"
+                    },
+                    "logos": {
+                        "menu": {
+                            "fuente": "archivo",
+                            "ruta": "marca/menu-9BElXOo3WwVRIkOeHZ4LEbPV.png"
+                        },
+                        "compacto": {
+                            "fuente": "archivo",
+                            "ruta": "marca/compacto-uu2ydwLr0e5vdiwROQWoUosv.png"
+                        },
+                        "comprobante": {
+                            "fuente": "archivo",
+                            "ruta": "marca/comprobante-i1PCmLZ6R7CUMMziTg7gvZR1.png"
+                        }
+                    },
+                    "tamanos": {
+                        "menu": 140,
+                        "compacto": 140,
+                        "comprobante": 100
+                    }
+                }
+            },
+            {
+                "id": "hvehz2siffy",
+                "perfil": "actual",
+                "fecha": "2026-12-08T23:26:10+00:00",
+                "usuario": "Pablo Alejandro Mansilla Ferro",
+                "motivo": "Logo oficial: menú lateral expandido",
+                "datos": {
+                    "colores": {
+                        "principal": "#0c0a60",
+                        "secundario": "#022e4b",
+                        "acento": "#16e976"
+                    },
+                    "logos": {
+                        "menu": {
+                            "fuente": "archivo",
+                            "ruta": "marca/menu-9BElXOo3WwVRIkOeHZ4LEbPV.png"
+                        },
+                        "compacto": {
+                            "fuente": "archivo",
+                            "ruta": "marca/compacto-uu2ydwLr0e5vdiwROQWoUosv.png"
+                        },
+                        "comprobante": {
+                            "fuente": "archivo",
+                            "ruta": "marca/comprobante-i1PCmLZ6R7CUMMziTg7gvZR1.png"
+                        }
+                    },
+                    "tamanos": {
+                        "menu": 140,
+                        "compacto": 140,
+                        "comprobante": 140
+                    }
+                }
+            }
+        ]
+    },
+    "archivos_antes": {
+        "marca/compacto-uu2ydwLr0e5vdiwROQWoUosv.png": "a111058b95c091e1a0f162a44c9cd86d417d9b98dfcaffa0466d2d1e25e6ead6",
+        "marca/comprobante-i1PCmLZ6R7CUMMziTg7gvZR1.png": "a799ac8547b1fd2090354b88267abbc3e8b2a10c239c38634f4c72587d4bd1bc",
+        "marca/menu-9BElXOo3WwVRIkOeHZ4LEbPV.png": "eaa9e03b84aff9e0bb04e67de0381ea95ef385da4a5785be5b44cd5400f08dd0"
+    },
+    "archivos_despues": {
+        "marca/compacto-uu2ydwLr0e5vdiwROQWoUosv.png": "a111058b95c091e1a0f162a44c9cd86d417d9b98dfcaffa0466d2d1e25e6ead6",
+        "marca/comprobante-i1PCmLZ6R7CUMMziTg7gvZR1.png": "a799ac8547b1fd2090354b88267abbc3e8b2a10c239c38634f4c72587d4bd1bc",
+        "marca/menu-9BElXOo3WwVRIkOeHZ4LEbPV.png": "eaa9e03b84aff9e0bb04e67de0381ea95ef385da4a5785be5b44cd5400f08dd0"
+    },
+    "verificaciones": {
+        "conversión: la primera versión guardada es exactamente el valor anterior (colores y 3 logos)": true,
+        "conversión: numeración continúa (38 + 3 guardados = 41 antes de este cambio)": true,
+        "activo = actual («Configuración actual»)": true,
+        "colores conservados": true,
+        "logo compacto conservado": true,
+        "logo comprobante conservado": true,
+        "tamaños conservados": true,
+        "logo menú = oficial Horizontal · Color": true,
+        "historial guarda el logo de menú anterior (recuperable)": true,
+        "versión +1": true,
+        "archivos idénticos (mismos nombres y sha256)": true,
+        "otras claves de ajustes sin cambios": true
+    },
+    "tablas_con_escrituras": []
+}

@@ -32,12 +32,18 @@ export default function TiposEquipoAjustes({ tipos, identificaciones, disponible
             titulo="Tipos de equipo y fallas"
             ayuda="Qué equipos se reciben, si se identifican por IMEI o por número de serie y las fallas frecuentes de cada uno."
             abierta={false}
-            resumen={disponible ? `${activos} activos de ${tipos.length}` : 'Disponible al actualizar la base'}
+            resumen={disponible ? `${activos} en recepción de ${tipos.length}` : 'Disponible al actualizar la base'}
         >
             {!disponible ? (
-                <p className="text-sm text-gray-600">Esta base todavía no tiene los tipos de equipo configurables: se usan los tipos fijos de siempre.</p>
+                <p className="text-sm text-gray-600">
+                    Esta base todavía no tiene los tipos de equipo configurables: se usan los tipos fijos de siempre.
+                </p>
             ) : (
                 <>
+                    <p className="mb-2 text-xs text-gray-500">
+                        «Se muestra en recepción» decide si el tipo aparece al recibir un equipo. Apagarlo no borra nada: las órdenes anteriores
+                        conservan su tipo.
+                    </p>
                     <ul className="space-y-2">
                         {tipos.map((t) => (
                             <FilaTipoEquipo key={t.id} tipo={t} identificaciones={identificaciones} puede={puede} />
@@ -52,10 +58,19 @@ export default function TiposEquipoAjustes({ tipos, identificaciones, disponible
                             className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-start"
                         >
                             <Campo label="Nuevo tipo de equipo" error={nuevo.errors.nombre} className="flex-1">
-                                <input value={nuevo.data.nombre} onChange={(e) => nuevo.setData('nombre', e.target.value)} maxLength={60} className={inputClase} />
+                                <input
+                                    value={nuevo.data.nombre}
+                                    onChange={(e) => nuevo.setData('nombre', e.target.value)}
+                                    maxLength={60}
+                                    className={inputClase}
+                                />
                             </Campo>
                             <Campo label="Se identifica por" error={nuevo.errors.identificacion} className="sm:w-48">
-                                <select value={nuevo.data.identificacion} onChange={(e) => nuevo.setData('identificacion', e.target.value)} className={inputClase}>
+                                <select
+                                    value={nuevo.data.identificacion}
+                                    onChange={(e) => nuevo.setData('identificacion', e.target.value)}
+                                    className={inputClase}
+                                >
                                     {Object.entries(identificaciones).map(([v, t]) => (
                                         <option key={v} value={v}>
                                             {t}
@@ -63,7 +78,11 @@ export default function TiposEquipoAjustes({ tipos, identificaciones, disponible
                                     ))}
                                 </select>
                             </Campo>
-                            <button type="submit" disabled={nuevo.processing || nuevo.data.nombre.trim().length < 3} className={`${botonPrimario} sm:mt-7`}>
+                            <button
+                                type="submit"
+                                disabled={nuevo.processing || nuevo.data.nombre.trim().length < 3}
+                                className={`${botonPrimario} sm:mt-7`}
+                            >
                                 Agregar tipo
                             </button>
                         </form>
@@ -76,7 +95,12 @@ export default function TiposEquipoAjustes({ tipos, identificaciones, disponible
 
 function FilaTipoEquipo({ tipo, identificaciones, puede }: { tipo: TipoEquipoAjuste; identificaciones: Record<string, string>; puede: boolean }) {
     const [abierto, setAbierto] = useState(false);
-    const { data, setData, put, processing, errors, isDirty } = useForm({ nombre: tipo.nombre, identificacion: tipo.identificacion, activo: tipo.activo, orden: tipo.orden });
+    const { data, setData, put, processing, errors, isDirty } = useForm({
+        nombre: tipo.nombre,
+        identificacion: tipo.identificacion,
+        activo: tipo.activo,
+        orden: tipo.orden,
+    });
     const falla = useForm({ nombre: '' });
     const activas = tipo.fallas.filter((f) => f.activo).length;
     const guardar = (cambios: Partial<typeof data> = {}) =>
@@ -99,6 +123,14 @@ function FilaTipoEquipo({ tipo, identificaciones, puede }: { tipo: TipoEquipoAju
                     <span className="block text-xs text-gray-500">
                         {tipo.ordenes === 1 ? '1 orden' : `${tipo.ordenes} órdenes`} · {activas} {activas === 1 ? 'falla activa' : 'fallas activas'}
                     </span>
+                    {/* P01 v3: el reloj inteligente viene oculto; se habilita desde acá. */}
+                    {tipo.clave === 'reloj' && (
+                        <span className="mt-0.5 block text-xs text-gray-600">
+                            {data.activo
+                                ? 'Visible en recepción. Si no recibís relojes, podés ocultarlo.'
+                                : 'Oculto por defecto en recepción. Si recibís relojes inteligentes, activá «Se muestra en recepción».'}
+                        </span>
+                    )}
                 </div>
                 <select
                     value={data.identificacion}
@@ -113,7 +145,10 @@ function FilaTipoEquipo({ tipo, identificaciones, puede }: { tipo: TipoEquipoAju
                         </option>
                     ))}
                 </select>
-                <label className="flex items-center gap-1.5 text-xs text-gray-700">
+                <label
+                    className="flex items-center gap-1.5 text-xs text-gray-700"
+                    title="Si está apagado, no aparece para elegir al recibir un equipo. Las órdenes anteriores conservan su tipo."
+                >
                     <input
                         type="checkbox"
                         checked={data.activo}
@@ -124,11 +159,15 @@ function FilaTipoEquipo({ tipo, identificaciones, puede }: { tipo: TipoEquipoAju
                         }}
                         className="size-4 rounded"
                     />
-                    Activo
+                    Se muestra en recepción
                 </label>
                 <div className="flex gap-2">
                     {puede && isDirty && (
-                        <button type="button" onClick={() => put(route('panel.ajustes.equipos.update', tipo.id), { preserveScroll: true })} className={botonPrimario}>
+                        <button
+                            type="button"
+                            onClick={() => put(route('panel.ajustes.equipos.update', tipo.id), { preserveScroll: true })}
+                            className={botonPrimario}
+                        >
                             Guardar
                         </button>
                     )}
@@ -157,9 +196,18 @@ function FilaTipoEquipo({ tipo, identificaciones, puede }: { tipo: TipoEquipoAju
                             className="mt-2 flex flex-col gap-2 sm:flex-row sm:items-start"
                         >
                             <Campo label="Nueva falla" error={falla.errors.nombre} className="flex-1">
-                                <input value={falla.data.nombre} onChange={(e) => falla.setData('nombre', e.target.value)} maxLength={80} className={`${inputClase} h-9`} />
+                                <input
+                                    value={falla.data.nombre}
+                                    onChange={(e) => falla.setData('nombre', e.target.value)}
+                                    maxLength={80}
+                                    className={`${inputClase} h-9`}
+                                />
                             </Campo>
-                            <button type="submit" disabled={falla.processing || falla.data.nombre.trim().length < 3} className={`${botonPrimario} sm:mt-7`}>
+                            <button
+                                type="submit"
+                                disabled={falla.processing || falla.data.nombre.trim().length < 3}
+                                className={`${botonPrimario} sm:mt-7`}
+                            >
                                 Agregar falla
                             </button>
                         </form>
@@ -200,7 +248,11 @@ function FilaFalla({ falla, puede }: { falla: FallaAjuste; puede: boolean }) {
                 Activa
             </label>
             {puede && isDirty && (
-                <button type="button" onClick={() => put(route('panel.ajustes.fallas.update', falla.id), { preserveScroll: true })} className={botonPrimario}>
+                <button
+                    type="button"
+                    onClick={() => put(route('panel.ajustes.fallas.update', falla.id), { preserveScroll: true })}
+                    className={botonPrimario}
+                >
                     Guardar
                 </button>
             )}

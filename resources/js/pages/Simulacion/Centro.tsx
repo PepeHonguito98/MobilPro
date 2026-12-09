@@ -1,18 +1,40 @@
 /**
  * Centro de simulación (/panel/simulacion/centro) — bloque 1 (R0 + R1 + R2), bloque 2 (R3–R5),
- * bloque 3 (R6–R8) y bloque 4 (R9–R10).
+ * bloque 3 (R6–R8), bloque 4 (R9–R10) y R11 (panel integral con pestañas).
  *
- * Secciones: 1. Motor · 2. Reloj virtual · 3. Corrida actual · 4. Historial de corridas ·
- * 5. Puntos de control · 6. Eventos y actividad · 7. Empleados virtuales ·
- * 8. Nómina y costos laborales · 9. Estado del negocio · 10. Clientes virtuales ·
- * 11. Escenarios · 12. Intervenciones y eventos programados · 13. Informes e indicadores
- * (con análisis económico; la comparación avanzada amplía la 4) · 14. Espectador del
- * personal (vista general, actividad individual y reconstrucción). Todo lo que se muestra viene del servidor
- * (base de demostración); las acciones importantes piden confirmación escrita.
+ * R11: nueve pestañas, la elegida viaja en ?pestana= (el servidor la valida y la devuelve como
+ * prop, así sobrevive a la recarga). Solo se monta el contenido de la pestaña visible, por lo
+ * que las pestañas ocultas no consultan al servidor. La franja de estado (motor, reloj y corrida)
+ * se ve en todas y usa el mismo JSON que el panel flotante.
+ *
+ * Pestañas: Panel general (motor, corrida actual, estado del negocio) · Empleados (empleados
+ * virtuales y nómina) · Clientes · Escenarios (escenarios e intervenciones) · Tiempo (reloj,
+ * calendario laboral de la corrida y eventos programados) · Espectador · Estadísticas (informes e
+ * indicadores) · Historial (corridas y eventos) · Puntos de control. Todo lo que se muestra viene
+ * del servidor (base de demostración); las acciones importantes piden confirmación escrita.
  */
 import { Link } from "@inertiajs/react";
-import { CheckSquare, Eye, FlagTriangleRight, History, Pause, Play, Plus, RotateCcw, ShieldCheck, Square, X } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import {
+    BarChart3,
+    CheckSquare,
+    Clock,
+    Eye,
+    FlagTriangleRight,
+    History,
+    Layers,
+    LayoutDashboard,
+    Pause,
+    Play,
+    Plus,
+    RotateCcw,
+    ShieldCheck,
+    Square,
+    UserRound,
+    Users,
+    X,
+} from "lucide-react";
+import type { KeyboardEvent, ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { route } from "ziggy-js";
 import { inputClase } from "@/components/clientes/ui";
 import { Panel } from "@/components/graficos/Graficos";
@@ -27,24 +49,59 @@ import type { Calendario, Corrida, EstadoSimulador, Evento, Punto, Resultados } 
 import { COLOR_CORRIDA, COLOR_SALUD, DIAS_SEMANA, PROBLEMAS, duracion, enviar, fechaHora, kb, moneda, pedirJson } from "@/components/simulacion/tipos";
 import AdminLayout from "@/layouts/AdminLayout";
 
-type Props = { disponible: boolean; activa: boolean };
+/** Mismo orden y claves que CorridasController::PESTANAS. */
+const PESTANAS = [
+    { clave: "general", texto: "Panel general", icono: LayoutDashboard, resumen: "Motor, corrida actual y estado del negocio simulado." },
+    { clave: "empleados", texto: "Empleados", icono: Users, resumen: "Empleados virtuales, su comportamiento, productividad, rendimiento y nómina." },
+    { clave: "clientes", texto: "Clientes", icono: UserRound, resumen: "Clientes virtuales, perfiles de comportamiento, visitas y resultados." },
+    { clave: "escenarios", texto: "Escenarios", icono: Layers, resumen: "Escenarios combinables, su configuración e intervenciones manuales." },
+    { clave: "tiempo", texto: "Tiempo", icono: Clock, resumen: "Reloj virtual, velocidad, calendario laboral de la corrida y eventos programados." },
+    { clave: "espectador", texto: "Espectador", icono: Eye, resumen: "Qué hace cada empleado virtual y la reconstrucción de su actividad." },
+    { clave: "estadisticas", texto: "Estadísticas", icono: BarChart3, resumen: "Informes, indicadores, análisis económico y comparaciones." },
+    { clave: "historial", texto: "Historial", icono: History, resumen: "Corridas anteriores, su comparación y el registro de eventos." },
+    { clave: "puntos", texto: "Puntos de control", icono: ShieldCheck, resumen: "Crear, verificar, comparar y recuperar puntos de control de la corrida." },
+] as const;
+
+type ClavePestana = (typeof PESTANAS)[number]["clave"];
+type Motivo = "inactiva" | "sin_migracion" | "sin_demo" | null;
+type Props = { disponible: boolean; activa: boolean; motivo?: Motivo; pestana?: string };
 type Mensaje = { tipo: "ok" | "error"; texto: string } | null;
 type Confirmar = { titulo: string; texto: string; palabra: string; boton: string; peligro?: boolean; conMotivo?: boolean; accion: (palabra: string, motivo: string) => Promise<void> } | null;
 
-export default function Centro({ disponible, activa }: Props) {
+const esPestana = (v: unknown): v is ClavePestana => PESTANAS.some((p) => p.clave === v);
+
+const AVISO_NO_DISPONIBLE: Record<Exclude<Motivo, null>, { titulo: string; texto: string }> = {
+    inactiva: {
+        titulo: "La simulación está inactiva",
+        texto: "Activá el modo simulación desde Preferencias para usar el Centro. La simulación trabaja solo sobre la base de demostración; la base real no se toca.",
+    },
+    sin_migracion: {
+        titulo: "Falta preparar la base de demostración",
+        texto: "La base de demostración existe pero no tiene las tablas del reloj virtual y las corridas. Hay que aplicar sus migraciones antes de usar el Centro.",
+    },
+    sin_demo: {
+        titulo: "No se encontró la base de demostración",
+        texto: "El servidor no pudo conectarse con la base de demostración. Sin ella no se puede simular: revisá que exista y que PostgreSQL esté en marcha.",
+    },
+};
+
+export default function Centro({ disponible, activa, motivo = null, pestana: pestanaInicial }: Props) {
     const [estado, setEstado] = useState<EstadoSimulador | null>(null);
     const [mensaje, setMensaje] = useState<Mensaje>(null);
+    const [errorConexion, setErrorConexion] = useState<string | null>(null);
     const [ocupado, setOcupado] = useState(false);
     const [confirmar, setConfirmar] = useState<Confirmar>(null);
     const [version, setVersion] = useState(0); // fuerza la recarga de historial, puntos y eventos
     const [vista, setVista] = useState<number | null>(null); // corrida abierta en solo lectura
+    const [pestana, setPestana] = useState<ClavePestana>(esPestana(pestanaInicial) ? pestanaInicial : "general");
 
     const cargar = useCallback(async () => {
         const r = await pedirJson<EstadoSimulador>(route("panel.simulacion.estado"));
         if (r.ok) {
             setEstado(r.datos);
+            setErrorConexion(null);
         } else {
-            setMensaje({ tipo: "error", texto: r.error ?? "No se pudo leer el estado del simulador." });
+            setErrorConexion(r.error ?? "No se pudo leer el estado del simulador.");
         }
     }, []);
 
@@ -60,6 +117,14 @@ export default function Centro({ disponible, activa }: Props) {
         }, 3000);
         return () => window.clearInterval(t);
     }, [disponible, cargar]);
+
+    /** Cambia de pestaña y la deja en la URL (?pestana=) sin pedir la página de nuevo. */
+    const elegir = (clave: ClavePestana) => {
+        setPestana(clave);
+        const url = new URL(window.location.href);
+        url.searchParams.set("pestana", clave);
+        window.history.replaceState(window.history.state, "", url.toString());
+    };
 
     /** Envía una acción; muestra el mensaje real del servidor y recarga lo afectado. */
     const ejecutar = async (url: string, cuerpo: Record<string, unknown>): Promise<true | string> => {
@@ -79,32 +144,106 @@ export default function Centro({ disponible, activa }: Props) {
     };
 
     if (!disponible) {
+        const aviso = AVISO_NO_DISPONIBLE[motivo ?? (activa ? "sin_migracion" : "inactiva")];
         return (
             <AdminLayout title="Centro de simulación">
-                <div className="mx-auto max-w-2xl rounded-2xl border border-amber-200 bg-amber-50 p-6 text-amber-900">
-                    <h1 className="text-lg font-semibold">Centro de simulación no disponible</h1>
-                    <p className="mt-2 text-sm">
-                        {activa
-                            ? "Falta aplicar la migración del reloj virtual y las corridas en la base de demostración."
-                            : "Activá el modo simulación desde Ajustes para usar el Centro de simulación. La simulación trabaja solo sobre la base de demostración."}
-                    </p>
-                    <Link href={route("panel.ajustes")} className="mt-3 inline-block text-sm font-medium text-brand-600 hover:underline">
-                        Ir a Preferencias
-                    </Link>
+                <div className="mx-auto max-w-2xl rounded-2xl border border-amber-200 bg-amber-50 p-6 text-amber-900" role="alert">
+                    <h1 className="text-lg font-semibold">{aviso.titulo}</h1>
+                    <p className="mt-2 text-sm">{aviso.texto}</p>
+                    {!activa && (
+                        <Link href={route("panel.ajustes")} className="mt-3 inline-block text-sm font-medium text-brand-600 hover:underline">
+                            Ir a Preferencias
+                        </Link>
+                    )}
                 </div>
             </AdminLayout>
         );
     }
 
     const corrida = estado?.corrida ?? null;
+    const avisar = (tipo: "ok" | "error", texto: string) => setMensaje({ tipo, texto });
+    const alCambiar = () => setVersion((v) => v + 1);
+    const actual = PESTANAS.find((p) => p.clave === pestana) ?? PESTANAS[0];
+
+    let contenido: ReactNode;
+    switch (pestana) {
+        case "general":
+            contenido = (
+                <>
+                    <SeccionMotor estado={estado} ocupado={ocupado} ejecutar={ejecutar} setConfirmar={setConfirmar} />
+                    <SeccionCorrida corrida={corrida} version={version} ocupado={ocupado} ejecutar={ejecutar} setConfirmar={setConfirmar} />
+                    <SeccionesNegocio partes={["estado"]} version={version} avisar={avisar} onCambio={alCambiar} />
+                </>
+            );
+            break;
+        case "empleados":
+            contenido = (
+                <>
+                    <SeccionEmpleados version={version} avisar={avisar} onCambio={alCambiar} />
+                    <SeccionNomina version={version} avisar={avisar} />
+                </>
+            );
+            break;
+        case "clientes":
+            contenido = <SeccionesNegocio partes={["clientes"]} version={version} avisar={avisar} onCambio={alCambiar} />;
+            break;
+        case "escenarios":
+            contenido = <SeccionesNegocio partes={["escenarios", "intervenciones"]} version={version} avisar={avisar} onCambio={alCambiar} />;
+            break;
+        case "tiempo":
+            contenido = (
+                <>
+                    <Panel titulo="Reloj virtual" ayuda="Hora de negocio de la simulación. No depende del reloj de Windows; la velocidad es independiente del intervalo técnico del motor.">
+                        {estado?.reloj ? (
+                            <RelojSimulacion reloj={estado.reloj} ocupado={ocupado} onAccion={(accion, extra) => ejecutar(route("panel.simulacion.reloj"), { accion, ...extra })} />
+                        ) : (
+                            <p className="text-sm text-gray-500">Cargando…</p>
+                        )}
+                    </Panel>
+                    <SeccionCalendario corrida={corrida} />
+                    <SeccionesNegocio partes={["intervenciones"]} version={version} avisar={avisar} onCambio={alCambiar} />
+                </>
+            );
+            break;
+        case "espectador":
+            contenido = <SeccionEspectador version={version} />;
+            break;
+        case "estadisticas":
+            contenido = <SeccionInformes version={version} />;
+            break;
+        case "historial":
+            contenido = (
+                <>
+                    <SeccionHistorial version={version} activaId={corrida?.id ?? null} onVer={setVista} />
+                    <SeccionEventos corridaId={corrida?.id ?? null} version={version} eventosVivos={estado?.eventos ?? []} />
+                </>
+            );
+            break;
+        case "puntos":
+            contenido = <SeccionPuntos corrida={corrida} version={version} ocupado={ocupado} ejecutar={ejecutar} setConfirmar={setConfirmar} setMensaje={setMensaje} />;
+            break;
+    }
 
     return (
         <AdminLayout title="Centro de simulación">
-            <div className="space-y-5">
+            <div className="space-y-4">
                 <div>
                     <h1 className="text-xl font-semibold text-gray-800">Centro de simulación</h1>
-                    <p className="text-sm text-gray-500">Motor, reloj virtual, corridas, puntos de control, empleados virtuales y nómina. Todo ocurre en la base de demostración; la base real no se toca.</p>
+                    <p className="text-sm text-gray-500">Todo ocurre en la base de demostración; la base real no se toca.</p>
                 </div>
+
+                <FranjaEstado estado={estado} irA={elegir} />
+
+                {errorConexion && (
+                    <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-red-50 px-4 py-3 text-sm text-red-800">
+                        <span className="break-words">
+                            Sin comunicación con el simulador: {errorConexion} Los datos en pantalla pueden estar desactualizados; se reintenta cada 3 segundos.
+                        </span>
+                        <button type="button" onClick={() => cargar()} className="rounded-lg border border-red-200 bg-white px-3 py-1.5 font-medium hover:bg-red-100">
+                            Reintentar ahora
+                        </button>
+                    </div>
+                )}
 
                 {mensaje && (
                     <div
@@ -118,31 +257,186 @@ export default function Centro({ disponible, activa }: Props) {
                     </div>
                 )}
 
-                <div className="grid gap-5 xl:grid-cols-2">
-                    <SeccionMotor estado={estado} ocupado={ocupado} ejecutar={ejecutar} setConfirmar={setConfirmar} />
-                    <Panel titulo="2. Reloj virtual" ayuda="Hora de negocio de la simulación. No depende del reloj de Windows; la velocidad es independiente del intervalo técnico del motor.">
-                        {estado?.reloj ? (
-                            <RelojSimulacion reloj={estado.reloj} ocupado={ocupado} onAccion={(accion, extra) => ejecutar(route("panel.simulacion.reloj"), { accion, ...extra })} />
-                        ) : (
-                            <p className="text-sm text-gray-500">Cargando…</p>
-                        )}
-                    </Panel>
-                </div>
+                <BarraPestanas actual={pestana} onElegir={elegir} />
 
-                <SeccionCorrida corrida={corrida} version={version} ocupado={ocupado} ejecutar={ejecutar} setConfirmar={setConfirmar} />
-                <SeccionHistorial version={version} activaId={corrida?.id ?? null} onVer={setVista} />
-                <SeccionPuntos corrida={corrida} version={version} ocupado={ocupado} ejecutar={ejecutar} setConfirmar={setConfirmar} setMensaje={setMensaje} />
-                <SeccionEventos corridaId={corrida?.id ?? null} version={version} eventosVivos={estado?.eventos ?? []} />
-                <SeccionEmpleados version={version} avisar={(tipo, texto) => setMensaje({ tipo, texto })} onCambio={() => setVersion((v) => v + 1)} />
-                <SeccionNomina version={version} avisar={(tipo, texto) => setMensaje({ tipo, texto })} />
-                <SeccionesNegocio version={version} avisar={(tipo, texto) => setMensaje({ tipo, texto })} onCambio={() => setVersion((v) => v + 1)} />
-                <SeccionInformes version={version} />
-                <SeccionEspectador version={version} />
+                <div role="tabpanel" id={`panel-${actual.clave}`} aria-labelledby={`pestana-${actual.clave}`} className="space-y-5">
+                    <p className="text-sm text-gray-500">{actual.resumen}</p>
+                    {contenido}
+                </div>
             </div>
 
             {vista !== null && <DetalleCorrida id={vista} onCerrar={() => setVista(null)} />}
             {confirmar && <DialogoConfirmar datos={confirmar} onCerrar={() => setConfirmar(null)} />}
         </AdminLayout>
+    );
+}
+
+// ------------------------------------------------------------------ R11: pestañas y franja de estado
+
+/** Pestañas accesibles: flechas izquierda/derecha, Inicio y Fin mueven la selección. */
+function BarraPestanas({ actual, onElegir }: { actual: ClavePestana; onElegir: (c: ClavePestana) => void }) {
+    const refs = useRef<Record<string, HTMLButtonElement | null>>({});
+
+    const teclado = (e: KeyboardEvent<HTMLDivElement>) => {
+        const i = PESTANAS.findIndex((p) => p.clave === actual);
+        const destino: Record<string, number> = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: PESTANAS.length - 1 };
+        if (!(e.key in destino)) {
+            return;
+        }
+        e.preventDefault();
+        const clave = PESTANAS[(destino[e.key] + PESTANAS.length) % PESTANAS.length].clave;
+        onElegir(clave);
+        refs.current[clave]?.focus();
+    };
+
+    useEffect(() => {
+        refs.current[actual]?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }, [actual]);
+
+    return (
+        <div className="-mx-1 overflow-x-auto border-b border-gray-200 px-1">
+            <div role="tablist" aria-label="Secciones del Centro de simulación" className="flex min-w-max gap-1" onKeyDown={teclado}>
+                {PESTANAS.map((p) => {
+                    const sel = p.clave === actual;
+                    const Icono = p.icono;
+                    return (
+                        <button
+                            key={p.clave}
+                            ref={(el) => {
+                                refs.current[p.clave] = el;
+                            }}
+                            type="button"
+                            role="tab"
+                            id={`pestana-${p.clave}`}
+                            aria-selected={sel}
+                            aria-controls={`panel-${p.clave}`}
+                            tabIndex={sel ? 0 : -1}
+                            onClick={() => onElegir(p.clave)}
+                            className={`-mb-px flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-sm whitespace-nowrap focus-visible:rounded-t-lg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-500 ${
+                                sel ? "border-brand-500 font-semibold text-brand-600" : "border-transparent text-gray-500 hover:border-gray-300 hover:text-gray-700"
+                            }`}
+                        >
+                            <Icono className="size-4" aria-hidden />
+                            {p.texto}
+                        </button>
+                    );
+                })}
+            </div>
+        </div>
+    );
+}
+
+/** Lo esencial a la vista en todas las pestañas: motor, hora virtual y corrida. Cada dato lleva a su pestaña. */
+function FranjaEstado({ estado, irA }: { estado: EstadoSimulador | null; irA: (c: ClavePestana) => void }) {
+    if (!estado) {
+        return <p className="text-sm text-gray-500">Leyendo el estado del simulador…</p>;
+    }
+    const { motor, reloj, corrida } = estado;
+    const p = corrida?.principales ?? null;
+    const celda = "flex min-w-0 flex-col items-start rounded-xl px-3 py-2 text-left hover:bg-gray-50 focus-visible:outline-2 focus-visible:outline-brand-500";
+    return (
+        <div className="grid grid-cols-2 gap-1 rounded-2xl border border-gray-200 bg-white p-1 sm:grid-cols-4">
+            <button type="button" className={celda} onClick={() => irA("general")}>
+                <span className="text-xs text-gray-500">Motor</span>
+                <span className={`mt-0.5 rounded-full px-2 py-0.5 text-xs font-semibold ${COLOR_SALUD[motor.salud]}`}>{motor.salud_texto}</span>
+            </button>
+            <button type="button" className={celda} onClick={() => irA("tiempo")}>
+                <span className="text-xs text-gray-500">Hora virtual · {reloj.estado_texto.toLowerCase()}</span>
+                <span className="block max-w-full truncate text-sm font-semibold text-gray-800">
+                    {reloj.fecha ?`${reloj.dia_semana ?? ""} ${reloj.fecha} ${reloj.hora ?? ""}`.trim() : "Sin reloj"}
+                    {reloj.fecha && <span className="ml-1 font-normal text-gray-500">×{reloj.velocidad}</span>}
+                </span>
+            </button>
+            <button type="button" className={celda} onClick={() => irA("general")}>
+                <span className="text-xs text-gray-500">Corrida</span>
+                {corrida ? (
+                    <span className="flex max-w-full items-center gap-1.5">
+                        <span className="truncate text-sm font-semibold text-gray-800">{corrida.codigo}</span>
+                        <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${COLOR_CORRIDA[corrida.estado]}`}>{corrida.estado_texto}</span>
+                    </span>
+                ) : (
+                    <span className="text-sm text-gray-500">Ninguna activa</span>
+                )}
+            </button>
+            <button type="button" className={celda} onClick={() => irA("estadisticas")}>
+                <span className="text-xs text-gray-500">Resultado de la corrida</span>
+                <span className="text-sm font-semibold text-gray-800">
+                    {corrida ? `${corrida.operaciones} operaciones · ${corrida.errores} errores` : "—"}
+                </span>
+                {p && (
+                    <span className="text-xs text-gray-500">
+                        {p.ventas} ventas ({moneda(p.importe)}) · {p.entregas} entregas
+                    </span>
+                )}
+            </button>
+        </div>
+    );
+}
+
+/** Calendario laboral con el que corre la corrida actual (se define al crearla). Solo lectura. */
+function SeccionCalendario({ corrida }: { corrida: Corrida | null }) {
+    const cal: Calendario | null = corrida?.calendario ?? null;
+    return (
+        <Panel
+            titulo="Calendario laboral de la corrida"
+            ayuda="Días y horarios en que el local simulado atiende. Se fija al crear la corrida (botón «Nueva corrida» en el Panel general)."
+        >
+            {!corrida ? (
+                <p className="text-sm text-gray-500">No hay corrida activa. Creá una desde el Panel general para fijar su calendario.</p>
+            ) : !cal ? (
+                <p className="text-sm text-gray-500">La corrida no informa calendario.</p>
+            ) : (
+                <div className="grid gap-4 lg:grid-cols-3">
+                    <div>
+                        <h4 className="mb-1 text-sm font-semibold text-gray-700">Semana</h4>
+                        <ul className="space-y-0.5 text-sm">
+                            {Object.entries(DIAS_SEMANA).map(([d, nombre]) => {
+                                const h = cal.semana?.[d] ?? null;
+                                return (
+                                    <li key={d} className="flex justify-between gap-3">
+                                        <span className="text-gray-600">{nombre}</span>
+                                        <span className={h ? "text-gray-800 tabular-nums" : "text-gray-400"}>{h ? `${h.apertura} a ${h.cierre}` : "Cerrado"}</span>
+                                    </li>
+                                );
+                            })}
+                        </ul>
+                        {corrida.fuera_de_horario && <p className="mt-2 text-xs text-gray-500">La corrida también simula actividad fuera del horario de atención.</p>}
+                    </div>
+                    <div>
+                        <h4 className="mb-1 text-sm font-semibold text-gray-700">Feriados</h4>
+                        {cal.feriados.length === 0 ? (
+                            <p className="text-sm text-gray-500">Ninguno cargado.</p>
+                        ) : (
+                            <ul className="space-y-0.5 text-sm">
+                                {cal.feriados.map((f) => (
+                                    <li key={f.fecha} className="text-gray-700">
+                                        <span className="tabular-nums">{f.fecha}</span>
+                                        {f.motivo && <span className="text-gray-500"> — {f.motivo}</span>}
+                                    </li>
+                                ))}
+                            </ul>
+                        )}
+                    </div>
+                    <div>
+                        <h4 className="mb-1 text-sm font-semibold text-gray-700">Días con horario especial</h4>
+                        {cal.especiales.length === 0 ? (
+                            <p className="text-sm text-gray-500">Ninguno cargado.</p>
+                        ) : (
+                            <ul className="space-y-0.5 text-sm">
+                                {cal.especiales.map((e) => (
+                                    <li key={`${e.fecha}-${e.apertura}`} className="text-gray-700">
+                                        <span className="tabular-nums">
+                                            {e.fecha}: {e.apertura} a {e.cierre}
+                                        </span>
+                                        <span className="text-gray-500"> ({e.tipo === "extraordinaria" ? "apertura extraordinaria" : "horario especial"}{e.motivo ? `, ${e.motivo}` : ""})</span>
+                                    </li>
+                                ))}
+                            </ul>
+                        )}
+                    </div>
+                </div>
+            )}
+        </Panel>
     );
 }
 
@@ -163,7 +457,7 @@ function SeccionMotor({
     const control = (accion: string, extra?: Record<string, unknown>) => ejecutar(route("panel.simulacion.control"), { accion, ...extra });
     if (!m || !estado) {
         return (
-            <Panel titulo="1. Motor">
+            <Panel titulo="Motor">
                 <p className="text-sm text-gray-500">Cargando…</p>
             </Panel>
         );
@@ -173,7 +467,7 @@ function SeccionMotor({
     const puedeDetener = ["funcionando", "pausado", "sin_respuesta", "iniciando"].includes(salud);
 
     return (
-        <Panel titulo="1. Motor" ayuda="Proceso del servidor que ejecuta la simulación aunque el navegador esté cerrado.">
+        <Panel titulo="Motor" ayuda="Proceso del servidor que ejecuta la simulación aunque el navegador esté cerrado.">
             <div className="space-y-3">
                 <div className="flex flex-wrap items-center gap-2">
                     <span className={`rounded-full px-2.5 py-1 text-sm font-semibold ${COLOR_SALUD[salud]}`} role="status">
@@ -233,7 +527,7 @@ function SeccionMotor({
                     <label className="flex items-center gap-1.5 text-gray-600">
                         Intervalo técnico
                         <select
-                            className="h-9 rounded-lg border border-gray-300 px-2"
+                            className="h-9 min-w-0 max-w-full rounded-lg border border-gray-300 px-2"
                             value={m.intervalo_ms}
                             disabled={ocupado}
                             onChange={(e) => control("intervalo", { valor: e.target.value })}
@@ -249,7 +543,7 @@ function SeccionMotor({
                     <label className="flex items-center gap-1.5 text-gray-600">
                         Escenario
                         <select
-                            className="h-9 rounded-lg border border-gray-300 px-2"
+                            className="h-9 min-w-0 max-w-full rounded-lg border border-gray-300 px-2"
                             value={estado.simulacion.escenario}
                             disabled={ocupado}
                             onChange={(e) => control("escenario", { valor: e.target.value })}
@@ -327,7 +621,7 @@ function SeccionCorrida({
 
     return (
         <Panel
-            titulo="3. Corrida actual"
+            titulo="Corrida actual"
             ayuda="Una corrida es una ejecución identificada de la simulación: sus eventos nunca se mezclan con los de otra."
             acciones={<Boton primario deshabilitado={ocupado} onClick={() => setNueva(true)} icono={<Plus className="size-4" />} texto="Nueva corrida" />}
         >
@@ -725,7 +1019,7 @@ function SeccionHistorial({ version, activaId, onVer }: { version: number; activ
 
     return (
         <Panel
-            titulo="4. Historial de corridas"
+            titulo="Historial de corridas"
             ayuda="Las corridas anteriores se consultan en solo lectura. Elegí de 2 a 6 para compararlas (la primera elegida es la base)."
             acciones={<Boton deshabilitado={elegidas.length < 2} onClick={comparar} icono={<CheckSquare className="size-4" />} texto={`Comparar (${elegidas.length})`} />}
         >
@@ -1016,14 +1310,14 @@ function SeccionPuntos({
 
     return (
         <Panel
-            titulo="5. Puntos de control"
+            titulo="Puntos de control"
             ayuda="Copia de los datos de la demo, el reloj y la configuración en un momento dado. Se crean a mano, al iniciar y finalizar una corrida y al cierre de cada jornada."
             acciones={<Boton deshabilitado={elegidos.length !== 2} onClick={comparar} icono={<CheckSquare className="size-4" />} texto="Comparar 2" />}
         >
             <div className="space-y-3">
                 <label className="flex items-center gap-2 text-sm text-gray-600">
                     Corrida
-                    <select value={corridaId ?? ""} onChange={(e) => setCorridaId(e.target.value ? Number(e.target.value) : null)} className="h-9 rounded-lg border border-gray-300 px-2">
+                    <select value={corridaId ?? ""} onChange={(e) => setCorridaId(e.target.value ? Number(e.target.value) : null)} className="h-9 min-w-0 max-w-full rounded-lg border border-gray-300 px-2">
                         {corridaId === null && <option value="">—</option>}
                         {opciones.map((c) => (
                             <option key={c.id} value={c.id}>
@@ -1156,7 +1450,7 @@ function SeccionEventos({ corridaId, version, eventosVivos }: { corridaId: numbe
     }, [pedir, version, ultimoVivo]);
 
     return (
-        <Panel titulo="6. Eventos y actividad" ayuda="Registro de lo que hizo la simulación, con la hora de negocio (virtual) de cada evento.">
+        <Panel titulo="Eventos y actividad" ayuda="Registro de lo que hizo la simulación, con la hora de negocio (virtual) de cada evento.">
             <div className="mb-2 flex flex-wrap gap-3 text-sm">
                 <select value={filtro} onChange={(e) => setFiltro(e.target.value as "actual" | "todas")} className="h-9 rounded-lg border border-gray-300 px-2" aria-label="Corrida">
                     <option value="actual">Corrida actual</option>

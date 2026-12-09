@@ -4,7 +4,7 @@
  * No ocupa espacio en la lista: todo queda dentro de un panel desplegable.
  * - Acciones: "Nuevo artículo" (formulario de alta existente).
  * - Vista: "Compacta" (estado, nombre y precio; pensada para celulares) o "Tabla" (columnas).
- * - Configuración de tabla: casillas para mostrar u ocultar columnas de la vista "Tabla".
+ * - Configuración de tabla: casillas para mostrar u ocultar columnas de la vista "Tabla" (modo Detalles).
  *   La columna obligatoria (Artículo) siempre se ve. La elección solo avisa con
  *   onCambiarColumnas(); la página la aplica y Laravel la guarda en las preferencias
  *   del usuario (las mismas que antes).
@@ -18,8 +18,9 @@ export type Vista = 'compacta' | 'tabla';
 type Props = {
     /** null: el usuario no puede crear (etapa 16A), no se muestra la opción. */
     urlNuevo: string | null;
-    vista: Vista;
-    onCambiarVista: (vista: Vista) => void;
+    /** Opcional: el inventario usa el botón «Ver» común (VistaRegistros) en lugar de esto. */
+    vista?: Vista;
+    onCambiarVista?: (vista: Vista) => void;
     disponibles: ColumnaDisponible[];
     obligatoria: string;
     visibles: string[];
@@ -98,27 +99,29 @@ export default function MenuInventario({ urlNuevo, vista, onCambiarVista, dispon
                     )}
 
                     {/* Vista */}
-                    <div className="mt-2 border-t border-gray-100 pt-2">
-                        <p className="px-2.5 pb-1.5 text-xs font-semibold tracking-wide text-gray-500 uppercase">Vista</p>
-                        <div role="radiogroup" aria-label="Vista del listado" className="grid grid-cols-2 gap-1 px-2.5 pb-1">
-                            {VISTAS.map((v) => (
-                                <button
-                                    key={v.valor}
-                                    type="button"
-                                    role="radio"
-                                    aria-checked={vista === v.valor}
-                                    onClick={() => onCambiarVista(v.valor)}
-                                    className={`rounded-lg border px-2 py-1.5 text-sm ${
-                                        vista === v.valor
-                                            ? 'border-brand-300 bg-brand-50 font-medium text-brand-700'
-                                            : 'border-gray-200 text-gray-600 hover:bg-gray-50'
-                                    }`}
-                                >
-                                    {v.texto}
-                                </button>
-                            ))}
+                    {vista && onCambiarVista && (
+                        <div className="mt-2 border-t border-gray-100 pt-2">
+                            <p className="px-2.5 pb-1.5 text-xs font-semibold tracking-wide text-gray-500 uppercase">Vista</p>
+                            <div role="radiogroup" aria-label="Vista del listado" className="grid grid-cols-2 gap-1 px-2.5 pb-1">
+                                {VISTAS.map((v) => (
+                                    <button
+                                        key={v.valor}
+                                        type="button"
+                                        role="radio"
+                                        aria-checked={vista === v.valor}
+                                        onClick={() => onCambiarVista(v.valor)}
+                                        className={`rounded-lg border px-2 py-1.5 text-sm ${
+                                            vista === v.valor
+                                                ? 'border-brand-300 bg-brand-50 font-medium text-brand-700'
+                                                : 'border-gray-200 text-gray-600 hover:bg-gray-50'
+                                        }`}
+                                    >
+                                        {v.texto}
+                                    </button>
+                                ))}
+                            </div>
                         </div>
-                    </div>
+                    )}
 
                     {/* Configuración de tabla */}
                     <div className="mt-2 border-t border-gray-100 pt-2">

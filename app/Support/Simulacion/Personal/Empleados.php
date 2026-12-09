@@ -10,6 +10,7 @@ use App\Models\SimulacionReloj;
 use App\Models\User;
 use App\Support\Demo\ModoDemo;
 use App\Support\Demo\PreparadorDemo;
+use App\Support\Permisos\Permisos;
 use App\Support\Simulacion\Motor\ControlMotor;
 use App\Support\Simulacion\Motor\RegistroEventos;
 use Carbon\CarbonImmutable;
@@ -75,6 +76,8 @@ final class Empleados
             'bono_presentismo' => ['nullable', 'numeric', 'min:0'],
             'estado_laboral' => ['nullable', Rule::in(array_keys(CatalogoPersonal::ESTADOS))],
             'notas' => ['nullable', 'string', 'max:500'],
+            // S6: rol de MobilPro de su usuario (vacío: el que corresponde a su rol en el simulador).
+            'rol_sistema' => ['nullable', Rule::in(UsuariosVirtuales::ROLES_SISTEMA)],
         ];
     }
 
@@ -147,6 +150,7 @@ final class Empleados
             'bono_presentismo' => Nomina::redondear((string) ($d['bono_presentismo'] ?? 0)),
             'estado_laboral' => $d['estado_laboral'] ?? 'activo',
             'notas' => $d['notas'] ?? null,
+            'rol_sistema' => $d['rol_sistema'] ?? null,
         ];
     }
 
@@ -156,7 +160,11 @@ final class Empleados
         $d = self::validar($datos);
 
         return DB::connection(ModoDemo::CONEXION)->transaction(function () use ($d) {
+            $rolSistema = $d['rol_sistema'];
+            unset($d['rol_sistema']);
             $e = SimulacionEmpleado::query()->create($d + ['uuid' => (string) Str::uuid(), 'actor_id' => self::actorPara($d['rol'])]);
+            // S6: su propio usuario en la demo, con su rol de MobilPro.
+            UsuariosVirtuales::asegurar($e, $rolSistema);
             RegistroEventos::sistema("Alta de empleado virtual: {$e->etiqueta()}", self::resumen($e), 'personal', 'personal.alta');
 
             return $e;
@@ -171,10 +179,14 @@ final class Empleados
         return DB::connection(ModoDemo::CONEXION)->transaction(function () use ($e, $d) {
             $e = SimulacionEmpleado::query()->lockForUpdate()->findOrFail($e->id);
             $estadoAntes = $e->estado_laboral;
-            if ($d['rol'] !== $e->rol) {
-                $d['actor_id'] = self::actorPara($d['rol'], $e->id);
+            $rolSistema = $d['rol_sistema'];
+            unset($d['rol_sistema']);
+            // Cambió el rol del simulador sin elegir uno de MobilPro: toma el que le corresponde al nuevo.
+            if ($rolSistema === null && $d['rol'] !== $e->rol) {
+                $rolSistema = UsuariosVirtuales::ROL_POR_DEFECTO[$d['rol']];
             }
             $e->fill($d)->save();
+            UsuariosVirtuales::asegurar($e, $rolSistema);
             if ($estadoAntes !== $e->estado_laboral && $e->estado_laboral !== 'activo') {
                 self::liberarTarea($e, 'Cambió su estado laboral a «'.CatalogoPersonal::ESTADOS[$e->estado_laboral].'»');
             }
@@ -198,7 +210,9 @@ final class Empleados
                 throw ValidationException::withMessages(['estado' => 'El empleado ya está en ese estado.']);
             }
             $e->fill(['estado_laboral' => $estado])->save();
-            $extra = $estado !== 'activo' ? self::liberarTarea($e, 'Pasó a «'.CatalogoPersonal::ESTADOS[$estado].'»') : '';
+            // S6: su usuario queda activo solo mientras el empleado está activo.
+            UsuariosVirtuales::asegurar($e);
+            $extra =$estado !== 'activo' ? self::liberarTarea($e, 'Pasó a «'.CatalogoPersonal::ESTADOS[$estado].'»') : '';
             RegistroEventos::sistema(($estado === 'activo' ? 'Se activó a ' : ($estado === 'inactivo' ? 'Se desactivó a ' : 'Cambió el estado laboral de ')).$e->etiqueta(),
                 CatalogoPersonal::ESTADOS[$estado].$extra, 'personal', 'personal.estado');
 
@@ -236,6 +250,29 @@ final class Empleados
         return collect($actores)->sortBy(fn ($id) => [(int) ($uso[$id] ?? 0), $id])->first();
     }
 
+    /** @return array{id: int, email: string, rol: ?string, rol_texto: string, activo: bool, sin_permiso: list<string>}|null */
+    public static function usuario(SimulacionEmpleado $e): ?array
+    {
+        $u = UsuariosVirtuales::esVirtual($e->actor_id) ? User::query()->find($e->actor_id) : null;
+        if ($u === null) {
+            return null;
+        }
+        $rol = Permisos::rol($u);
+        $activo = (bool) ($u->activo ?? true);
+        $sinPermiso = [];
+        foreach (CatalogoPersonal::TAREAS as $tarea => $def) {
+            // Un usuario inactivo (licencia, vacaciones…) no tiene ningún permiso mientras dure: acá se
+            // informa lo que su ROL no permite, no la suspensión temporal.
+            $falta = $activo ? UsuariosVirtuales::faltantes($u, $tarea) !== [] : ! ($rol !== null && UsuariosVirtuales::rolPermite($rol, UsuariosVirtuales::PERMISOS_TAREA[$tarea] ?? []));
+            if ($e->puede($def['capacidad']) && $falta) {
+                $sinPermiso[] = $def['texto'];
+            }
+        }
+
+        return ['id' => $u->id, 'email' => $u->email, 'rol' => $rol, 'rol_texto' => Permisos::ROLES[$rol ?? ''][0] ?? 'Sin rol', 'activo' => $activo,
+            'sin_permiso' => $sinPermiso];
+    }
+
     private static function resumen(SimulacionEmpleado $e): string
     {
         return sprintf('%s · %s · experiencia %d meses · autonomía %d/5 · productividad %d %%', CatalogoPersonal::ROLES[$e->rol]['texto'],
@@ -257,15 +294,15 @@ final class Empleados
             'comisiones' => [], 'bono_presentismo' => 0, 'estado_laboral' => 'activo', 'max_ordenes' => 6, 'dificultad_maxima' => 5,
             'notas' => 'Plantel de ejemplo: nombres e importes ficticios, editables.'];
         $plantel = [
-            ['nombre' => 'Martín', 'apellido' => 'Herrera', 'rol' => 'tecnico', 'capacidades' => ['diagnostico', 'cotizacion', 'reparacion', 'control_calidad'],
+            ['nombre' => 'Martín', 'apellido' => 'Herrera', 'rol' => 'tecnico', 'capacidades' => ['diagnostico', 'reparacion', 'control_calidad'],
                 'especialidades' => ['pantallas', 'placa'], 'habilidades' => ['tecnica' => 5, 'atencion' => 3, 'ventas' => 2, 'administracion' => 3, 'calidad' => 4],
                 'experiencia_meses' => 84, 'autonomia' => 5, 'productividad' => 115, 'max_ordenes' => 8, 'permite_extra' => true, 'max_extra_min' => 60,
                 'objetivos' => [['tipo' => 'reparaciones', 'meta' => 60, 'bono' => 50000]], 'modalidad' => 'mensual', 'sueldo' => 1200000,
                 'comisiones' => ['reparaciones_pct' => 5]],
-            ['nombre' => 'Sofía', 'apellido' => 'Medina', 'rol' => 'tecnico', 'capacidades' => ['diagnostico', 'cotizacion', 'reparacion', 'control_calidad'],
+            ['nombre' => 'Sofía', 'apellido' => 'Medina', 'rol' => 'tecnico', 'capacidades' => ['diagnostico', 'reparacion', 'control_calidad'],
                 'especialidades' => [], 'habilidades' => ['tecnica' => 2, 'atencion' => 3, 'ventas' => 2, 'administracion' => 2, 'calidad' => 3],
                 'experiencia_meses' => 4, 'autonomia' => 2, 'productividad' => 85, 'dificultad_maxima' => 4, 'max_ordenes' => 4, 'modalidad' => 'mensual', 'sueldo' => 850000],
-            ['nombre' => 'Camila', 'apellido' => 'Ríos', 'rol' => 'recepcion', 'capacidades' => ['recepcion', 'entrega', 'atencion', 'venta'],
+            ['nombre' => 'Camila', 'apellido' => 'Ríos', 'rol' => 'recepcion', 'capacidades' => ['recepcion', 'entrega', 'atencion', 'venta', 'cotizacion'],
                 'habilidades' => ['tecnica' => 2, 'atencion' => 5, 'ventas' => 3, 'administracion' => 3, 'calidad' => 2],
                 'experiencia_meses' => 30, 'autonomia' => 4, 'productividad' => 100, 'modalidad' => 'mensual', 'sueldo' => 900000, 'bono_presentismo' => 40000],
             ['nombre' => 'Julián', 'apellido' => 'Sosa', 'rol' => 'vendedor', 'capacidades' => ['venta', 'entrega'],
@@ -307,6 +344,8 @@ final class Empleados
                 'estado_texto' => CatalogoPersonal::ESTADOS[$e->estado_laboral] ?? $e->estado_laboral,
                 'modalidad_texto' => CatalogoPersonal::MODALIDADES[$e->modalidad] ?? $e->modalidad,
                 'actor' => PreparadorDemo::ACTORES[$e->actor_id][0] ?? null,
+                // S6/S7: su usuario de la demo, su rol de MobilPro y las tareas que su rol no le permite.
+                'usuario' => self::usuario($e),
                 'tarea' => $tarea ? [
                     'tipo' => CatalogoPersonal::TAREAS[$tarea->tipo]['texto'] ?? $tarea->tipo, 'estado' => $tarea->estado,
                     'referencia' => $tarea->datos['referencia'] ?? null, 'fin_previsto' => $tarea->fin_previsto?->toIso8601String(),

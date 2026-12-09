@@ -7,8 +7,9 @@
  * contraseña, datos del técnico ni diagnósticos: los datos llegan ya filtrados desde
  * OrdenController::paraCliente.
  *
- * Para mandarla: compartir (Web Share con archivo, en el celular), abrir el chat de
- * WhatsApp con el mensaje escrito, o descargarla y adjuntarla a mano. MobilPro no puede
+ * Para mandarla (P01 v2, un solo botón): Web Share con imagen y texto cuando el navegador lo
+ * permite (HTTPS); si no, descarga + copia al portapapeles + chat abierto con el mensaje.
+ * Un enlace wa.me no puede adjuntar archivos, así que en ese caso el usuario la adjunta. MobilPro no puede
  * saber si el mensaje se envió, así que nunca lo afirma.
  */
 import { useEffect, useState } from 'react';
@@ -29,6 +30,9 @@ export type OrdenParaCliente = {
     entrega: string | null;
     precio: string | null;
     ingreso: string;
+    estado?: string;
+    /** Lista para retirar (reparada o sin reparación): aviso al cliente armado en el servidor (MensajeRetiro). */
+    mensaje_retiro?: string | null;
 };
 
 export type Negocio = { nombre: string; logo: string | null; /** Etapa 21.7 (solo en la ficha). */ terminos_url?: string | null };
@@ -37,6 +41,12 @@ const MARCA = '#465fff';
 const MARCA_OSCURO = '#3641f5';
 const TINTA = '#1d2939';
 const GRIS = '#667085';
+
+/** Enlace a WhatsApp con el chat del cliente (si hay número internacional) y el texto. */
+export function enlaceChat(whatsapp: string | null, texto = ''): string {
+    const q = texto ? `?text=${encodeURIComponent(texto)}` : '';
+    return whatsapp ? `https://wa.me/${whatsapp}${q}` : `https://wa.me/${q}`;
+}
 
 export function mensajeWhatsApp(o: OrdenParaCliente, negocio: Negocio): string {
     const lineas = [
@@ -196,17 +206,69 @@ export async function generarImagen(o: OrdenParaCliente, negocio: Negocio): Prom
     );
 }
 
-export default function ImagenWhatsApp({
-    abierto,
-    onClose,
-    orden,
-    negocio,
-}: {
-    abierto: boolean;
-    onClose: () => void;
-    orden: OrdenParaCliente;
-    negocio: Negocio;
-}) {
+type PropsEnvio = { abierto: boolean; onClose: () => void; orden: OrdenParaCliente; negocio: Negocio };
+
+/**
+ * Con la orden lista para retirar se envía el aviso de retiro (solo texto, con los datos de la
+ * orden); en los demás estados, el comprobante de recepción con imagen, como siempre.
+ */
+export default function ImagenWhatsApp(props: PropsEnvio) {
+    return props.orden.mensaje_retiro ? <AvisoRetiro {...props} mensaje={props.orden.mensaje_retiro} /> : <ComprobanteWhatsApp {...props} />;
+}
+
+function AvisoRetiro({ abierto, onClose, orden, mensaje }: PropsEnvio & { mensaje: string }) {
+    const [aviso, setAviso] = useState('');
+    useEffect(() => setAviso(''), [abierto]);
+    const copiar = async () => {
+        try {
+            await navigator.clipboard.writeText(mensaje);
+            setAviso('Mensaje copiado: pegalo en el chat del cliente.');
+        } catch {
+            setAviso('El navegador no permitió copiar: seleccioná el texto y copialo a mano.');
+        }
+    };
+    return (
+        <Modal abierto={abierto} titulo={`Avisar que la orden ${orden.numero} está lista para retirar`} onClose={onClose}>
+            <div className="space-y-4">
+                <p className="text-sm text-gray-600">Este mensaje se arma con los datos de la orden. Revisalo antes de enviarlo.</p>
+                <p className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm whitespace-pre-line text-gray-800" aria-label="Mensaje">
+                    {mensaje}
+                </p>
+                {!orden.whatsapp && (
+                    <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                        {orden.telefono
+                            ? `El teléfono «${orden.telefono}» no tiene código de país: WhatsApp se abre sin chat elegido. Para abrir el chat directo, cargalo como +54 9 …`
+                            : 'El cliente no tiene WhatsApp cargado: WhatsApp se abre sin chat elegido.'}
+                    </p>
+                )}
+                <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:justify-end">
+                    <a
+                        href={enlaceChat(orden.whatsapp, mensaje)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={() => setAviso('Se abrió el chat con el mensaje escrito. Revisá en WhatsApp que se haya enviado.')}
+                        className={`${botonPrimario} bg-emerald-600 hover:bg-emerald-700`}
+                    >
+                        Abrir WhatsApp con el mensaje
+                    </a>
+                    <button type="button" onClick={copiar} className={botonSecundario}>
+                        Copiar mensaje
+                    </button>
+                    <button type="button" onClick={onClose} className={botonSecundario}>
+                        Cerrar
+                    </button>
+                </div>
+                {aviso && (
+                    <p role="status" className="rounded-lg bg-gray-50 px-3 py-2 text-sm text-gray-700">
+                        {aviso}
+                    </p>
+                )}
+            </div>
+        </Modal>
+    );
+}
+
+function ComprobanteWhatsApp({ abierto, onClose, orden, negocio }: PropsEnvio) {
     const [url, setUrl] = useState<string | null>(null);
     const [blob, setBlob] = useState<Blob | null>(null);
     const [error, setError] = useState('');
@@ -245,18 +307,49 @@ export default function ImagenWhatsApp({
     const archivo = blob ? new File([blob], nombreArchivo, { type: 'image/png' }) : null;
     const puedeCompartir = !!archivo && typeof navigator !== 'undefined' && !!navigator.canShare && navigator.canShare({ files: [archivo] });
 
-    const compartir = async () => {
-        if (!archivo) {
+    const enlaceWhatsApp = enlaceChat(orden.whatsapp, mensaje);
+
+    /**
+     * P01 v2: un solo botón. Con Web Share (celular en HTTPS) la imagen y el texto van juntos a
+     * WhatsApp. Si el navegador no lo permite (por ejemplo, MobilPro abierto por http en la red
+     * local), se descarga la imagen, se intenta copiarla al portapapeles y se abre el chat con
+     * el mensaje escrito: el usuario la adjunta o la pega. Nunca se afirma que se envió.
+     */
+    const enviar = async () => {
+        if (!archivo || !url) {
             return;
         }
-        try {
-            await navigator.share({ files: [archivo], text: mensaje, title: `Orden ${orden.numero}` });
-            setAviso('Se abrió el menú para compartir. Si elegiste WhatsApp, revisá en el chat que la imagen se haya enviado.');
-        } catch (e) {
-            if ((e as Error).name !== 'AbortError') {
-                setAviso('No se pudo compartir desde este navegador. Descargá la imagen y adjuntala en WhatsApp.');
+        if (puedeCompartir) {
+            try {
+                await navigator.share({ files: [archivo], text: mensaje, title: `Orden ${orden.numero}` });
+                setAviso('Se abrió el menú para compartir con la imagen y el mensaje. Si elegiste WhatsApp, revisá en el chat que se haya enviado.');
+                return;
+            } catch (e) {
+                if ((e as Error).name === 'AbortError') {
+                    return;
+                }
             }
         }
+        // El chat se abre primero (dentro del clic, para que el navegador no lo bloquee).
+        const ventana = window.open(enlaceWhatsApp, '_blank', 'noopener');
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = nombreArchivo;
+        a.click();
+        let copiada = false;
+        try {
+            if (window.isSecureContext && navigator.clipboard?.write && typeof ClipboardItem !== 'undefined') {
+                await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob as Blob })]);
+                copiada = true;
+            }
+        } catch {
+            copiada = false;
+        }
+        setAviso(
+            `${ventana === null ? 'El navegador bloqueó la ventana de WhatsApp: tocá «Abrir chat» abajo. ' : 'Se abrió el chat con el mensaje escrito. '}` +
+                `La imagen ${nombreArchivo} quedó descargada${copiada ? ' y copiada: pegala en el chat (Ctrl+V o mantener apretado → Pegar)' : ': en WhatsApp tocá el clip y elegila de la galería o descargas'}. ` +
+                'Después tocá enviar en WhatsApp.',
+        );
     };
 
     const descargar = () => {
@@ -267,10 +360,8 @@ export default function ImagenWhatsApp({
         a.href = url;
         a.download = nombreArchivo;
         a.click();
-        setAviso('Imagen descargada. Abrí el chat de WhatsApp del cliente y adjuntala (clip → Galería o Documento).');
+        setAviso('Imagen descargada.');
     };
-
-    const enlaceWhatsApp = `https://wa.me/${orden.whatsapp ?? ''}?text=${encodeURIComponent(mensaje)}`;
 
     return (
         <Modal abierto={abierto} titulo={`Enviar orden ${orden.numero} por WhatsApp`} onClose={onClose}>
@@ -297,27 +388,21 @@ export default function ImagenWhatsApp({
                     </p>
                 )}
                 <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:justify-end">
-                    {puedeCompartir && (
-                        <button type="button" onClick={compartir} className={botonPrimario}>
-                            Compartir imagen
-                        </button>
-                    )}
-                    <button type="button" onClick={descargar} disabled={!url} className={puedeCompartir ? botonSecundario : botonPrimario}>
-                        Descargar imagen
+                    <button type="button" onClick={enviar} disabled={!url} className={`${botonPrimario} bg-emerald-600 hover:bg-emerald-700`}>
+                        Enviar por WhatsApp
                     </button>
-                    <a
-                        href={enlaceWhatsApp}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        onClick={() => setAviso('Se abrió WhatsApp con el mensaje escrito. Adjuntá la imagen y envialo desde ahí.')}
-                        className={botonSecundario}
-                    >
-                        Abrir chat de WhatsApp
-                    </a>
                     <button type="button" onClick={onClose} className={botonSecundario}>
                         Cerrar
                     </button>
                 </div>
+                <p className="flex flex-wrap justify-end gap-x-4 gap-y-1 text-xs">
+                    <a href={enlaceWhatsApp} target="_blank" rel="noopener noreferrer" className="font-medium text-brand-600 underline">
+                        Abrir chat sin imagen
+                    </a>
+                    <button type="button" onClick={descargar} disabled={!url} className="font-medium text-brand-600 underline">
+                        Solo descargar la imagen
+                    </button>
+                </p>
                 {aviso && (
                     <p role="status" className="rounded-lg bg-gray-50 px-3 py-2 text-sm text-gray-700">
                         {aviso}

@@ -6,6 +6,8 @@ use App\Http\Controllers\Controller;
 use App\Models\ArticuloInventario;
 use App\Models\Marca;
 use App\Support\Demo\FotosDemo;
+use App\Support\Esquema\P01Complemento;
+use App\Support\Inventario\ClasificacionInventario;
 use App\Support\Inventario\CodigosTecnicos;
 use App\Support\Inventario\ColumnasInventario;
 use App\Support\Inventario\NombreArticulo;
@@ -53,10 +55,15 @@ class InventarioController extends Controller
     {
         // Etapa 16B: sin "inventario.precios" no se envía el precio ni se ordena por él.
         $verPrecios = DatosEconomicos::verPrecios($request->user());
+        $conCategoria = P01Complemento::migrada();
         $filtros = [
             'buscar' => trim((string) $request->query('buscar', '')),
             'marca' => (string) $request->query('marca', ''),
             'estado' => (string) $request->query('estado', ''),
+            // Complemento P01: módulos, hojas de glass, baterías, subplacas o tapas ('' = todas).
+            'categoria' => $conCategoria && array_key_exists((string) $request->query('categoria'), ArticuloInventario::CATEGORIAS) ? (string) $request->query('categoria') : '',
+            // Clasificación comercial (Repuestos, Insumos, Accesorios, Otros); «repuestos» por defecto.
+            'clasificacion' => '',
             // 'sin' = artículos que todavía no tienen compatibilidades (pendientes de revisión).
             'compatibilidad' => $request->query('compatibilidad') === 'sin' ? 'sin' : '',
             'orden' => array_key_exists((string) $request->query('orden'), self::ORDENES) && ($verPrecios || $request->query('orden') !== 'precio') ? $request->query('orden') : 'marca',
@@ -64,9 +71,11 @@ class InventarioController extends Controller
             // 50 por defecto; si el usuario eligió otra cantidad, la suya (PaginacionInventario).
             'por_pagina' => PaginacionInventario::resolver($request->user(), $request->query('por_pagina')),
         ];
+        $filtros['clasificacion'] = ClasificacionInventario::resolver($request->query('clasificacion'), $filtros['categoria']);
 
         $articulos = ArticuloInventario::query()
-            ->select(['id', 'marca_id', 'marca', 'modelo', 'codigo', 'descripcion', 'precio_venta', 'stock', 'stock_minimo', 'en_camino', 'con_marco', 'color', 'calidad'])
+            ->select(['id', 'marca_id', 'marca', 'modelo', 'codigo', 'descripcion', 'precio_venta', 'stock', 'stock_minimo', 'en_camino', 'con_marco', 'color', 'calidad',
+                ...($conCategoria ? ['categoria'] : [])])
             // Datos para el nombre y los códigos técnicos, sin consultas N+1.
             ->with([
                 'marcaCatalogo:id,nombre',
@@ -94,6 +103,9 @@ class InventarioController extends Controller
                     ->orWhereRaw("LOWER(COALESCE(marca, '') || ' ' || COALESCE(modelo, '')) LIKE ?", [$texto]));
             })
             ->when($filtros['compatibilidad'] === 'sin', fn ($q) => $q->doesntHave('dispositivos'))
+            ->when($filtros['categoria'] !== '', fn ($q) => $q->where('categoria', $filtros['categoria']))
+            ->when($conCategoria && $filtros['categoria'] === '', fn ($q) => $q
+                ->whereIn('categoria', ArticuloInventario::CLASIFICACIONES[$filtros['clasificacion']]['categorias']))
             // Marca: la del artículo o la de cualquiera de sus compatibles (un módulo puede servir a varias marcas).
             ->when($filtros['marca'] !== '', fn ($q) => $q->where(fn ($q) => $q
                 ->whereHas('marcaCatalogo', fn ($m) => $m->where('nombre', $filtros['marca']))
@@ -110,7 +122,7 @@ class InventarioController extends Controller
             ->orderBy('id') // orden estable entre páginas
             ->paginate($filtros['por_pagina'])
             ->withQueryString()
-            ->through(function (ArticuloInventario $a) use ($filtros, $verPrecios) {
+            ->through(function (ArticuloInventario $a) use ($filtros, $verPrecios, $conCategoria) {
                 $nombre = NombreArticulo::para($a, $filtros['buscar']);
 
                 return [
@@ -127,6 +139,7 @@ class InventarioController extends Controller
                     'estado' => $this->estadoDe($a),
                     'proveedor' => $nombre['proveedor'],
                     'calidad' => $a->calidad,
+                    'categoria' => $conCategoria ? ($a->categoria ?? 'modulo') : null,
                     'con_marco' => (bool) $a->con_marco,
                     'color' => $a->color,
                     // Ficha del artículo (ventana que se abre al tocar el nombre). Solo lectura.
@@ -145,6 +158,13 @@ class InventarioController extends Controller
                 ->merge(ArticuloInventario::whereNull('marca_id')->whereNotNull('marca')->distinct()->pluck('marca'))
                 ->unique()->sort()->values(),
             'filtros' => $filtros,
+            // Complemento P01: null sin la migración (no se muestra el filtro).
+            // Subcategorías de la clasificación elegida (solo Repuestos tiene varias).
+            'categorias' => $conCategoria
+                ? array_intersect_key(ArticuloInventario::CATEGORIAS, array_flip(ArticuloInventario::CLASIFICACIONES[$filtros['clasificacion']]['categorias']))
+                : null,
+            // Barra Repuestos · Equipos · Insumos · Accesorios · Otros, con cantidades.
+            'clasificaciones' => ClasificacionInventario::resumen(),
             // Menú "Columnas visibles": todas las disponibles y las que eligió este usuario.
             'columnas' => (fn (array $c) => $verPrecios ? $c : DatosEconomicos::sinColumna($c, 'precio'))([
                 'disponibles' => collect(ColumnasInventario::COLUMNAS)

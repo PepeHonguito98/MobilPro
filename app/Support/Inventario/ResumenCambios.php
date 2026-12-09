@@ -2,6 +2,7 @@
 
 namespace App\Support\Inventario;
 
+use App\Models\ArticuloInventario;
 use App\Models\Marca;
 
 /**
@@ -24,6 +25,7 @@ class ResumenCambios
         'con_marco' => 'con marco',
         'color' => 'color',
         'calidad' => 'calidad',
+        'categoria' => 'categoría', // complemento P01
     ];
 
     /**
@@ -74,6 +76,7 @@ class ResumenCambios
             $valor === null || $valor === '' => '—',
             $campo === 'precio_venta' => '$ '.number_format((float) $valor, 2, ',', '.'),
             $campo === 'marca_id' => (string) Marca::whereKey($valor)->value('nombre'),
+            $campo === 'categoria' => ArticuloInventario::CATEGORIAS[$valor] ?? (string) $valor,
             is_bool($valor) || in_array($campo, ['activo', 'con_marco'], true) => $valor ? 'sí' : 'no',
             default => (string) $valor,
         };

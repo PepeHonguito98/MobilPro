@@ -75,7 +75,12 @@ final class Stock
     public static function nombre(Model $item): string
     {
         if ($item instanceof ArticuloInventario) {
-            return NombreArticulo::para($item)['texto'];
+            // Complemento P01: glass, baterías, subplacas y tapas llevan la categoría delante
+            // («Batería SAMSUNG Galaxy A13»); los módulos conservan su nombre de siempre.
+            $categoria = $item->getAttribute('categoria');
+            $prefijo = $categoria && $categoria !== 'modulo' ? (ArticuloInventario::CATEGORIA_SINGULAR[$categoria] ?? null) : null;
+
+            return ($prefijo ? "{$prefijo} " : '').NombreArticulo::para($item)['texto'];
         }
         $item->loadMissing('dispositivo.marca');
         $marca = $item->dispositivo->marca->nombre;

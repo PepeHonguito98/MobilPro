@@ -20,19 +20,29 @@ use Inertia\Response;
 class ProveedorController extends Controller
 {
     /** Lista de proveedores con la cantidad de artículos de cada uno. */
-    public function index(): Response
+    public function index(Request $request): Response
     {
+        // Búsqueda por nombre y paginación (como los demás listados); 50 por página por defecto.
+        $filtros = [
+            'buscar' => trim((string) $request->query('buscar', '')),
+            'por_pagina' => in_array((int) $request->query('por_pagina'), [10, 25, 50, 100], true) ? (int) $request->query('por_pagina') : 50,
+        ];
+
         return Inertia::render('Proveedores/Index', [
             'proveedores' => Proveedor::query()
                 ->withCount('articulos')
+                ->when($filtros['buscar'] !== '', fn ($q) => $q->whereRaw('LOWER(nombre) LIKE ?', ['%'.mb_strtolower($filtros['buscar']).'%']))
                 ->orderBy('nombre')
-                ->get()
-                ->map(fn (Proveedor $p) => [
+                ->orderBy('id')
+                ->paginate($filtros['por_pagina'])
+                ->withQueryString()
+                ->through(fn (Proveedor $p) => [
                     'id' => $p->id,
                     'nombre' => $p->nombre,
                     'activo' => $p->activo,
                     'articulos' => $p->articulos_count,
                 ]),
+            'filtros' => $filtros,
         ]);
     }
 

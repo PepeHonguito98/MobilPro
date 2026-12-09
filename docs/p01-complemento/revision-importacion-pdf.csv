@@ -1,0 +1,26 @@
+﻿Producto;Categoría;Página del PDF;Motivo de revisión;Dato faltante o inconsistente
+REDMI REDMI NOTE 9;Hojas de glass;1;Marcado para revisar en el PDF;REVISAR: 4G/5G sin especificar
+REDMI REDMI NOTE 10;Hojas de glass;1;Marcado para revisar en el PDF;REVISAR: 4G/5G sin especificar
+HUAWEI Y9A;Hojas de glass;2;Precio faltante;PRECIO vacío
+LG K9;Hojas de glass;2;Precio faltante;PRECIO vacío
+SAMSUNG A23/A73 (M526);Baterías;3;Marcado para revisar en el PDF;REVISAR: 4G/5G sin especificar
+SAMSUNG S20 PLUS (BG985);Baterías;3;Formato de precio inconsistente;"PRECIO = $14,000 (coma en lugar de punto; el resto de la hoja usa punto de miles)"
+SAMSUNG S22 ULTRA (BS908);Baterías;3;Formato de precio inconsistente;"PRECIO = $18,000 (coma en lugar de punto; el resto de la hoja usa punto de miles)"
+MOTOROLA G42 (ND50);Baterías;3;Formato de precio inconsistente;"PRECIO = $14,000 (coma en lugar de punto; el resto de la hoja usa punto de miles)"
+MOTOROLA ONE FUSION LG50;Baterías;3;Marcado para revisar en el PDF;REVISAR: el inventario indica LG50 y Byte lo lista como JK50
+IPHONE IPHONE 14 PRO MAX;Baterías;4;Formato de precio inconsistente;"PRECIO = $24,000 (coma en lugar de punto; el resto de la hoja usa punto de miles)"
+REDMI REDMI NOTE 10;Subplacas;20;Marcado para revisar en el PDF;REVISAR: 4G/5G sin especificar
+REDMI REDMI NOTE 11 PRO;Subplacas;20;Marcado para revisar en el PDF;REVISAR: 4G/5G sin especificar
+REDMI REDMI A3;Subplacas;20;Cantidad faltante;"CANTIDAD vacía; STOCK = Pendiente"
+HUAWEI MATE 10 PRO;Tapas;22;Precio faltante;PRECIO vacío
+SAMSUNG A23 4G C/M;Módulos;—;No figura en el PDF;"El PDF no contiene la hoja Módulos; el producto venía del informe anterior (Excel) y no está respaldado por el documento"
+SAMSUNG S22 PLUS C/M;Módulos;—;No figura en el PDF;"El PDF no contiene la hoja Módulos; el producto venía del informe anterior (Excel) y no está respaldado por el documento"
+MOTOROLA G13 C/M;Módulos;—;No figura en el PDF;"El PDF no contiene la hoja Módulos; el producto venía del informe anterior (Excel) y no está respaldado por el documento"
+MOTOROLA G85 ORIGINAL;Módulos;—;No figura en el PDF;"El PDF no contiene la hoja Módulos; el producto venía del informe anterior (Excel) y no está respaldado por el documento"
+MOTOROLA G85 ORIGINAL C/M;Módulos;—;No figura en el PDF;"El PDF no contiene la hoja Módulos; el producto venía del informe anterior (Excel) y no está respaldado por el documento"
+REDMI REDMI NOTE 12 4G OLED;Módulos;—;No figura en el PDF;"El PDF no contiene la hoja Módulos; el producto venía del informe anterior (Excel) y no está respaldado por el documento"
+REDMI REDMI NOTE 12 PRO PLUS 5G;Módulos;—;No figura en el PDF;"El PDF no contiene la hoja Módulos; el producto venía del informe anterior (Excel) y no está respaldado por el documento"
+REDMI REDMI NOTE 13 5G ORIGINAL;Módulos;—;No figura en el PDF;"El PDF no contiene la hoja Módulos; el producto venía del informe anterior (Excel) y no está respaldado por el documento"
+TECNO SPARK GO 2;Módulos;—;No figura en el PDF;"El PDF no contiene la hoja Módulos; el producto venía del informe anterior (Excel) y no está respaldado por el documento"
+ZTE BLADE A74 4G;Módulos;—;No figura en el PDF;"El PDF no contiene la hoja Módulos; el producto venía del informe anterior (Excel) y no está respaldado por el documento"
+INFINIX SMART 9;Módulos;—;No figura en el PDF;"El PDF no contiene la hoja Módulos; el producto venía del informe anterior (Excel) y no está respaldado por el documento"

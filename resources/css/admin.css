@@ -38,6 +38,8 @@
     --color-secundario-suave: color-mix(in oklab, var(--color-secundario) 10%, white);
     --color-acento: #fb6514;
     --color-acento-suave: color-mix(in oklab, var(--color-acento) 12%, white);
+    /* P02: el acento como texto, ajustado para leerse (4,5:1) sobre fondo claro; en oscuro lo define tema-oscuro.css. */
+    --color-acento-texto: #bf4d0f;
 
     --shadow-theme-xs: 0px 1px 2px 0px rgba(16, 24, 40, 0.05);
     --shadow-theme-md:
@@ -94,6 +96,12 @@
 
     body {
         @apply font-outfit bg-gray-50 font-normal text-gray-800;
+    }
+
+    /* Las celdas de grilla del contenido pueden achicarse: una tabla ancha se desplaza dentro
+       de su propio contenedor en lugar de ensanchar la página (celulares). */
+    main .grid > * {
+        min-width: 0;
     }
 }
 

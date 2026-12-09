@@ -3,6 +3,7 @@
 namespace App\Support\Estadisticas;
 
 use App\Support\Clientes\CuentaCorriente;
+use App\Support\Simulacion\Tiempo\RelojNegocio;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 
@@ -18,7 +19,7 @@ final class Periodo
     /** @return array{0: Carbon, 1: Carbon} */
     public static function desdeRequest(Request $request, ?Carbon $porDefecto = null): array
     {
-        $hoy = Carbon::now(CuentaCorriente::ZONA)->startOfDay();
+        $hoy = RelojNegocio::operativo()->setTimezone(CuentaCorriente::ZONA)->startOfDay(); // S9: hora virtual durante una corrida
         $desde = self::fecha($request->query('desde')) ?? ($porDefecto ?? $hoy->copy()->startOfMonth());
         $hasta = self::fecha($request->query('hasta')) ?? $hoy->copy();
         if ($desde->gt($hasta)) {

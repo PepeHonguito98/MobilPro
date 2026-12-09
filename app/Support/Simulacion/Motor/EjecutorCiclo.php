@@ -77,7 +77,10 @@ final class EjecutorCiclo
                 FalloPrueba::quizas('escritura_real');
 
                 $duracion = (int) round((hrtime(true) - $t0) / 1e6);
-                $ciclo->fill(['estado' => $resultado['resultado'], 'operacion' => $resultado['operacion'], 'fin' => RelojNegocio::real(), 'duracion_ms' => $duracion,
+                // R11: la columna es varchar(30) y «empleado.control_calidad.inicio» tiene 31; en
+                // PostgreSQL eso tiraba el ciclo (sqlite no controla el largo). Sin migración: se
+                // guarda recortado; el código completo sigue en el evento y en la respuesta.
+                $ciclo->fill(['estado' => $resultado['resultado'], 'operacion' => self::recortar($resultado['operacion'] ?? null), 'fin' => RelojNegocio::real(), 'duracion_ms' => $duracion,
                     'error' => $resultado['motivo']])->save();
                 $estado->fill(['pasos' => $numero, 'ultimo_paso_at' => RelojNegocio::real(), 'reloj' => $momento->setTimezone($reloj->zona)->format('Y-m-d H:i:s')])->save();
                 if ($consumirCredito) {
@@ -147,6 +150,15 @@ final class EjecutorCiclo
         $reloj->fill(['instante' => $t, 'ultimo_paso' => $t, 'virtual_ms' => $reloj->virtual_ms + $ms, 'actualizado_at' => RelojNegocio::real()])->save();
 
         return $t;
+    }
+
+    /** Largo de simulacion_ciclos.operacion (migración R0). */
+    public const LARGO_OPERACION = 30;
+
+    /** Código de operación ajustado al largo de la columna. */
+    public static function recortar(?string $operacion): ?string
+    {
+        return $operacion === null ? null : mb_substr($operacion, 0, self::LARGO_OPERACION);
     }
 
     /** El próximo número libre (nunca repite uno ya registrado aunque el estado se haya quedado atrás). */

@@ -28,7 +28,7 @@ afterEach(fn () => Carbon::setTestNow());
 
 test('el reloj arranca al tomar la orden, se pausa en la espera y no acepta controles manuales', function () {
     Carbon::setTestNow('2026-12-08 13:00:00');
-    $o = e17Orden($this->vendedor);
+    $o = e17Orden($this->vendedor, ['precio_modalidad' => 'cotizar']); // P01d: sin precio → diagnóstico
     $this->actingAs($this->tecnico)->post(route('panel.ordenes.tomar', $o))->assertSessionHasNoErrors();
     $o->refresh();
     expect($o->toma_at->toIso8601String())->toBe(Carbon::parse('2026-12-08 13:00:00')->toIso8601String())
@@ -77,7 +77,7 @@ test('si la orden sale del taller el reloj se cierra solo', function () {
 
 test('el tiempo por etapa separa calendario y efectivo', function () {
     Carbon::setTestNow('2026-12-08 12:00:00'); // 09:00 en Argentina
-    $o = e17Orden($this->vendedor, ['fecha_ingreso' => '2026-12-08T09:00']);
+    $o = e17Orden($this->vendedor, ['fecha_ingreso' => '2026-12-08T09:00', 'precio_modalidad' => 'cotizar']);
     Carbon::setTestNow('2026-12-08 13:00:00');
     $this->actingAs($this->tecnico)->post(route('panel.ordenes.tomar', $o))->assertSessionHasNoErrors(); // pasa a diagnóstico
     Carbon::setTestNow('2026-12-08 13:30:00');

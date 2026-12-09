@@ -11,8 +11,10 @@ use App\Support\Demo\ModoDemo;
 use App\Support\Simulacion\Clientes\ClientesVirtuales;
 use App\Support\Simulacion\Informes\InformeCorrida;
 use App\Support\Simulacion\Intervenciones\Intervenciones;
+use App\Support\Simulacion\Motor\AislamientoViolado;
 use App\Support\Simulacion\Motor\ControlMotor;
 use App\Support\Simulacion\Motor\RegistroEventos;
+use App\Support\Simulacion\Negocio\ContabilidadSimulada;
 use App\Support\Simulacion\Simulador;
 use App\Support\Simulacion\Tiempo\CalendarioLaboral;
 use App\Support\Simulacion\Tiempo\RelojNegocio;
@@ -180,6 +182,17 @@ final class Corridas
         ControlMotor::exigirPermiso($usuario);
         if (! in_array($estado, SimulacionCorrida::CERRADOS, true)) {
             throw ValidationException::withMessages(['corrida' => 'Cierre no válido.']);
+        }
+        // S1: la contabilidad de la corrida queda al día antes de la foto final (mismo mecanismo que el botón «Sincronizar»).
+        $reloj = SimulacionReloj::actual();
+        if (! $corrida->cerrada() && $reloj->corrida_id === $corrida->id && $reloj->instante !== null) {
+            try {
+                ContabilidadSimulada::sincronizar($corrida->id, $reloj->instante, 'cierre de la corrida');
+            } catch (AislamientoViolado $e) {
+                throw $e;
+            } catch (Throwable $e) {
+                report($e);
+            }
         }
 
         return DB::connection(ModoDemo::CONEXION)->transaction(function () use ($corrida, $estado, $motivo) {

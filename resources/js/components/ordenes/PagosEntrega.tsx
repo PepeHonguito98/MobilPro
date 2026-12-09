@@ -5,10 +5,13 @@
  */
 import { Link, useForm } from '@inertiajs/react';
 import type { FormEvent } from 'react';
-import { useState } from 'react';
+import { PackageCheck } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { route } from 'ziggy-js';
 import { Campo, Modal, botonPrimario, botonSecundario, inputClase } from '@/components/clientes/ui';
 import LineasPago from '@/components/finanzas/LineasPago';
+import ExcedentePago, { excedenteValido, textoExcedente } from '@/components/operaciones/ExcedentePago';
+import type { DestinoExcedente } from '@/components/operaciones/ExcedentePago';
 import type { LineaPago } from '@/components/finanzas/LineasPago';
 import { Dato, Select, Tarjeta, areaClase } from '@/components/ordenes/comun';
 import { ResumenConfirmacion, ResumenPagosPanel, filasOrden, nuevoToken, useEnvioUnico } from '@/components/ordenes/Correcciones';
@@ -115,11 +118,18 @@ function ModalPago({ orden, opciones, onClose }: { orden: OrdenDetalle; opciones
     const pendiente = centavos(saldo) > 0 ? saldo.replace('.', ',').replace(/,00$/, '') : '';
     // Etapa 17A: uno o varios medios (pago combinado); el servidor registra todo junto o nada.
     // Correcciones funcionales: seña o pago, observaciones y token contra el doble envío.
-    const { data, setData, post, processing, errors } = useForm<{ pagos: LineaPago[]; tipo: 'sena' | 'pago'; observaciones: string; token: string }>({
+    const { data, setData, post, processing, errors } = useForm<{
+        pagos: LineaPago[];
+        tipo: 'sena' | 'pago';
+        observaciones: string;
+        token: string;
+        excedente: DestinoExcedente | null;
+    }>({
         pagos: [{ importe: pendiente, medio: opciones.medios_pago[0]?.valor ?? 'efectivo' }],
         tipo: r?.tipo_sugerido ?? 'pago',
         observaciones: '',
         token: nuevoToken(),
+        excedente: null,
     });
     const [revisando, setRevisando] = useState(false);
     const envio = useEnvioUnico();
@@ -132,7 +142,10 @@ function ModalPago({ orden, opciones, onClose }: { orden: OrdenDetalle; opciones
     });
     const suma = lineas.reduce((s, l) => s + l.importe, 0);
     const err = errors as Record<string, string | undefined>;
-    const supera = r?.saldo != null && suma > Number(r.saldo) + 0.004;
+    // Pago mayor que el saldo: se elige vuelto o a cuenta del cliente (Excedente en el servidor).
+    const sobra = r?.saldo != null && centavos(r.saldo) > 0 ? Math.max(0, Math.round(suma * 100) - centavos(r.saldo)) : 0;
+    const efectivo = Math.round(lineas.filter((l) => l.medio === 'efectivo').reduce((s, l) => s + l.importe, 0) * 100);
+    const supera = r?.saldo != null && suma > Number(r.saldo) + 0.004 && (sobra === 0 || !excedenteValido(data.excedente, sobra, efectivo, true));
     const nombreMedio = (m: string) => opciones.medios_pago.find((x) => x.valor === m)?.texto ?? m;
     const fmt = (n: number) => moneda(n.toFixed(2));
     const enviar = (e: FormEvent) => {
@@ -172,21 +185,37 @@ function ModalPago({ orden, opciones, onClose }: { orden: OrdenDetalle; opciones
                             .filter((l) => l.recargo > 0)
                             .map((l, i) => (
                                 <li key={i}>
-                                    {nombreMedio(l.medio)}: {fmt(l.importe)} + recargo {l.pct.toLocaleString('es-AR')}% ({fmt(l.recargo)}) = cobrar {fmt(l.total)}
+                                    {nombreMedio(l.medio)}: {fmt(l.importe)} + recargo {l.pct.toLocaleString('es-AR')}% ({fmt(l.recargo)}) = cobrar{' '}
+                                    {fmt(l.total)}
                                 </li>
                             ))}
                     </ul>
                 )}
                 {r && (
                     <p className="text-xs text-gray-600">
-                        Saldo de la orden: <strong>{r.saldo === null ? 'sin importe de referencia' : moneda(r.saldo)}</strong>. El recargo se cobra aparte y no
-                        cambia el saldo.
+                        Saldo de la orden: <strong>{r.saldo === null ? 'sin importe de referencia' : moneda(r.saldo)}</strong>. El recargo se cobra
+                        aparte y no cambia el saldo.
                     </p>
                 )}
-                {supera && <p className="text-xs text-red-600">El pago supera el saldo pendiente.</p>}
+                {sobra > 0 && (
+                    <ExcedentePago
+                        excedente={sobra}
+                        efectivo={efectivo}
+                        conCliente
+                        valor={data.excedente}
+                        onChange={(v) => setData('excedente', v)}
+                        error={err.excedente}
+                    />
+                )}
+                {supera && sobra === 0 && <p className="text-xs text-red-600">El pago supera el saldo pendiente.</p>}
                 {err.importe && <p className="text-xs text-red-600">{err.importe}</p>}
                 <Campo label="Observaciones (opcional)" error={err.observaciones}>
-                    <input value={data.observaciones} onChange={(e) => setData('observaciones', e.target.value)} maxLength={255} className={inputClase} />
+                    <input
+                        value={data.observaciones}
+                        onChange={(e) => setData('observaciones', e.target.value)}
+                        maxLength={255}
+                        className={inputClase}
+                    />
                 </Campo>
                 <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
                     <button type="button" onClick={onClose} className={botonSecundario}>
@@ -204,10 +233,14 @@ function ModalPago({ orden, opciones, onClose }: { orden: OrdenDetalle; opciones
                     ['Tipo', data.tipo === 'sena' ? 'Seña' : 'Pago'],
                     ...lineas.map(
                         (l, i) =>
-                            [`Medio ${lineas.length > 1 ? i + 1 : ''}`.trim(), `${nombreMedio(l.medio)}: ${fmt(l.importe)}${l.recargo > 0 ? ` + recargo ${fmt(l.recargo)} = ${fmt(l.total)}` : ''}`] as [string, string],
+                            [
+                                `Medio ${lineas.length > 1 ? i + 1 : ''}`.trim(),
+                                `${nombreMedio(l.medio)}: ${fmt(l.importe)}${l.recargo > 0 ? ` + recargo ${fmt(l.recargo)} = ${fmt(l.total)}` : ''}`,
+                            ] as [string, string],
                     ),
                     ['Total a cobrar', fmt(lineas.reduce((s, l) => s + l.total, 0))],
                     ['Saldo después', r?.saldo != null ? fmt(Math.max(0, Number(r.saldo) - suma)) : '—'],
+                    ...(sobra > 0 ? [['Diferencia', textoExcedente(data.excedente, sobra)] as [string, string]] : []),
                     ['Observaciones', data.observaciones || '—'],
                 ]}
                 filas={filasOrden(orden)}
@@ -243,13 +276,18 @@ function ModalDevolucion({ orden, opciones, onClose }: { orden: OrdenDetalle; op
                 </p>
                 <div className="grid grid-cols-2 gap-3">
                     <Campo label="Importe $" error={errors.importe}>
-                        <input value={data.importe} onChange={(e) => setData('importe', soloImporte(e.target.value))} inputMode="decimal" className={inputClase} />
+                        <input
+                            value={data.importe}
+                            onChange={(e) => setData('importe', soloImporte(e.target.value))}
+                            inputMode="decimal"
+                            className={inputClase}
+                        />
                     </Campo>
                     <Campo label="Se devuelve por" error={errors.medio}>
                         <Select valor={data.medio} onChange={(v) => setData('medio', v)} opciones={opciones.medios_pago} />
                     </Campo>
                 </div>
-                <Campo label="Motivo" error={errors.motivo}>
+                <Campo label="Motivo (opcional)" error={errors.motivo}>
                     <input value={data.motivo} onChange={(e) => setData('motivo', e.target.value)} className={inputClase} />
                 </Campo>
                 <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
@@ -276,9 +314,22 @@ export function Entrega({ orden, opciones }: { orden: OrdenDetalle; opciones: Op
             titulo="Entrega"
             acciones={
                 e ? (
-                    <a href={route('panel.ordenes.comprobante', [orden.id, 'entrega'])} target="_blank" rel="noreferrer" className={botonSecundario}>
-                        Comprobante de entrega
-                    </a>
+                    <span className="flex flex-wrap gap-2">
+                        <a
+                            href={route('panel.ordenes.comprobante', [orden.id, 'entrega'])}
+                            target="_blank"
+                            rel="noreferrer"
+                            className={botonSecundario}
+                        >
+                            Comprobante de entrega
+                        </a>
+                        {/* Reingreso por garantía abierto: se vuelve a entregar (cierra el reingreso, la entrega original queda). */}
+                        {orden.reingreso?.abierto && orden.entregable && entrega && (
+                            <button type="button" onClick={() => setAbierto(true)} className={botonPrimario}>
+                                Registrar entrega del reingreso
+                            </button>
+                        )}
+                    </span>
                 ) : (
                     orden.entregable &&
                     entrega && (
@@ -315,7 +366,38 @@ export function Entrega({ orden, opciones }: { orden: OrdenDetalle; opciones: Op
     );
 }
 
-function ModalEntrega({ orden, opciones, onClose }: { orden: OrdenDetalle; opciones: OpcionesOrden; onClose: () => void }) {
+/**
+ * P01d — «REGISTRAR ENTREGA» grande en la cabecera de la ficha apenas la orden está lista para
+ * retirar (o sin reparación / cancelada). Abre directo el mismo formulario de entrega de
+ * «Pagos y entrega» (equipo, estado, conformidad, quién retira, pago): una sola operación, sin
+ * pagos ni movimientos duplicados. Desde el tablero se llega con «#entregar» y se abre solo.
+ */
+export function BotonEntrega({ orden, opciones, className = '' }: { orden: OrdenDetalle; opciones: OpcionesOrden; className?: string }) {
+    const puede = usePuede()('ordenes.entregar');
+    // Reingreso por garantía abierto: la orden ya tuvo una entrega y se vuelve a entregar.
+    const disponible = puede && orden.entregable && (!orden.entrega || !!orden.reingreso?.abierto);
+    const [abierto, setAbierto] = useState(() => disponible && typeof window !== 'undefined' && window.location.hash === '#entregar');
+    useEffect(() => {
+        if (typeof window !== 'undefined' && window.location.hash === '#entregar') {
+            window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
+        }
+    }, []);
+    if (!disponible) return null;
+    return (
+        <div className={className}>
+            <button
+                type="button"
+                onClick={() => setAbierto(true)}
+                className="inline-flex h-14 w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-6 text-base font-bold text-white shadow-theme-xs hover:bg-emerald-700 focus-visible:ring-4 focus-visible:ring-emerald-200 focus-visible:outline-none sm:w-auto"
+            >
+                <PackageCheck className="size-5" aria-hidden /> REGISTRAR ENTREGA
+            </button>
+            {abierto && <ModalEntrega orden={orden} opciones={opciones} onClose={() => setAbierto(false)} />}
+        </div>
+    );
+}
+
+export function ModalEntrega({ orden, opciones, onClose }: { orden: OrdenDetalle; opciones: OpcionesOrden; onClose: () => void }) {
     const pendiente = centavos((orden.totales ?? SIN_TOTALES).pendiente);
     // Etapa 16A: quien entrega sin "ordenes.cobrar" (asistente) no cobra en la entrega.
     const cobra = usePuede()('ordenes.cobrar');
@@ -323,11 +405,13 @@ function ModalEntrega({ orden, opciones, onClose }: { orden: OrdenDetalle; opcio
         retirado_por: orden.cliente_snapshot?.nombre ?? orden.cliente,
         retirado_documento: '',
         estado_final: '',
-        trabajos_realizados: orden.reparacion.trabajo ?? '',
+        // P01 v2: lo que se le hizo al equipo es lo que registró el técnico (no se vuelve a escribir).
+        trabajos_realizados: '',
         garantia_dias: '',
         garantia_alcance: '',
         observaciones: '',
         conformidad: false,
+        excedente: null as DestinoExcedente | null,
         // Etapa 17A: cobro opcional en uno o varios medios.
         pagos: [
             {
@@ -337,6 +421,12 @@ function ModalEntrega({ orden, opciones, onClose }: { orden: OrdenDetalle; opcio
         ] as LineaPago[],
     });
     const err = errors as Record<string, string | undefined>;
+    const delTecnico = orden.reparacion.trabajo?.trim() || null;
+    // Cobro mayor que lo pendiente: vuelto o a cuenta del cliente.
+    const cobrado = data.pagos.reduce((s, p) => s + Math.round(aNumero(p.importe) * 100), 0);
+    const sobraEntrega = cobra && orden.totales !== null && pendiente > 0 ? Math.max(0, cobrado - pendiente) : 0;
+    const efectivoEntrega = data.pagos.filter((p) => p.medio === 'efectivo').reduce((s, p) => s + Math.round(aNumero(p.importe) * 100), 0);
+    const excedenteOk = sobraEntrega === 0 || excedenteValido(data.excedente, sobraEntrega, efectivoEntrega, true);
     const enviar = (ev: FormEvent) => {
         ev.preventDefault();
         post(route('panel.ordenes.entrega', orden.id), { preserveScroll: true, onSuccess: onClose });
@@ -357,16 +447,27 @@ function ModalEntrega({ orden, opciones, onClose }: { orden: OrdenDetalle; opcio
                         />
                     </Campo>
                 </div>
-                <Campo label="Estado en que se entrega" error={err.estado_final}>
+                {delTecnico ? (
+                    <div className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2">
+                        <p className="text-xs font-medium text-gray-500">Trabajos realizados (los registró el técnico en la orden)</p>
+                        <p className="text-sm font-medium whitespace-pre-line text-gray-900">{delTecnico}</p>
+                    </div>
+                ) : (
+                    <Campo
+                        label="Trabajos realizados (opcional)"
+                        ayuda="El técnico no registró el trabajo en la orden."
+                        error={err.trabajos_realizados}
+                    >
+                        <textarea
+                            value={data.trabajos_realizados}
+                            onChange={(e) => setData('trabajos_realizados', e.target.value)}
+                            rows={2}
+                            className={areaClase}
+                        />
+                    </Campo>
+                )}
+                <Campo label="Estado en que se entrega (opcional)" error={err.estado_final}>
                     <textarea value={data.estado_final} onChange={(e) => setData('estado_final', e.target.value)} rows={2} className={areaClase} />
-                </Campo>
-                <Campo label="Trabajos realizados" error={err.trabajos_realizados}>
-                    <textarea
-                        value={data.trabajos_realizados}
-                        onChange={(e) => setData('trabajos_realizados', e.target.value)}
-                        rows={2}
-                        className={areaClase}
-                    />
                 </Campo>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-[8rem_1fr]">
                     <Campo label="Garantía (días)" error={err.garantia_dias}>
@@ -412,6 +513,18 @@ function ModalEntrega({ orden, opciones, onClose }: { orden: OrdenDetalle; opcio
                         ) : (
                             <p className="mt-1 text-sm text-gray-600">El cobro lo registra quien tiene permiso para cobrar.</p>
                         )}
+                        {sobraEntrega > 0 && (
+                            <div className="mt-2">
+                                <ExcedentePago
+                                    excedente={sobraEntrega}
+                                    efectivo={efectivoEntrega}
+                                    conCliente
+                                    valor={data.excedente}
+                                    onChange={(v) => setData('excedente', v)}
+                                    error={err.excedente}
+                                />
+                            </div>
+                        )}
                         {err.pago_importe && !cobra && <p className="mt-1 text-xs text-red-600">{err.pago_importe}</p>}
                         <p className="mt-1 text-xs text-gray-500">Si queda saldo, sigue como deuda en la cuenta corriente.</p>
                     </div>
@@ -419,15 +532,27 @@ function ModalEntrega({ orden, opciones, onClose }: { orden: OrdenDetalle; opcio
                 <Campo label="Observaciones" error={err.observaciones}>
                     <textarea value={data.observaciones} onChange={(e) => setData('observaciones', e.target.value)} rows={2} className={areaClase} />
                 </Campo>
-                <label className="flex items-center gap-2 text-sm text-gray-700">
-                    <input type="checkbox" checked={data.conformidad} onChange={(e) => setData('conformidad', e.target.checked)} className="size-4" />
-                    El cliente revisó el equipo y está conforme
+                {/* P01 v2: la única confirmación obligatoria de la entrega. */}
+                <label
+                    className={`flex items-center gap-3 rounded-lg border-2 px-3 py-3 text-sm font-semibold ${data.conformidad ? 'border-emerald-500 bg-emerald-50 text-emerald-900' : err.conformidad ? 'border-red-400 bg-red-50 text-red-800' : 'border-gray-300 text-gray-800'}`}
+                >
+                    <input
+                        type="checkbox"
+                        checked={data.conformidad}
+                        onChange={(e) => setData('conformidad', e.target.checked)}
+                        className="size-5"
+                        aria-invalid={Boolean(err.conformidad)}
+                    />
+                    <span>
+                        El cliente revisó el equipo y está conforme <span className="text-red-500">*</span>
+                    </span>
                 </label>
+                {err.conformidad && <p className="-mt-2 text-xs text-red-600">{err.conformidad}</p>}
                 <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
                     <button type="button" onClick={onClose} className={botonSecundario}>
                         Cancelar
                     </button>
-                    <button type="submit" disabled={processing} className={botonPrimario}>
+                    <button type="submit" disabled={processing || !data.conformidad || !excedenteOk} className={botonPrimario}>
                         {processing ? 'Guardando…' : 'Entregar equipo'}
                     </button>
                 </div>

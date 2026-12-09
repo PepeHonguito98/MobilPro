@@ -31,7 +31,10 @@ export function PanelCredencial({ orden, opciones }: { orden: OrdenDetalle; opci
     const c = orden.credencial;
     const cerrada = CERRADAS.includes(orden.estado);
     // Etapa 16A: registrar o quitar exige "credenciales.registrar"; ver, "credenciales.ver" (puede_ver).
-    const registra = usePuede()('credenciales.registrar');
+    const puede = usePuede();
+    const registra = puede('credenciales.registrar');
+    // P01: el técnico registra un patrón (solo patrón) sin el permiso de credenciales.
+    const soloPatron = !registra && (c?.puede_registrar_patron ?? puede('ordenes.trabajar'));
     const [viendo, setViendo] = useState(false);
     const [eliminando, setEliminando] = useState(false);
     const [cargando, setCargando] = useState(false);
@@ -56,7 +59,7 @@ export function PanelCredencial({ orden, opciones }: { orden: OrdenDetalle; opci
                     </>
                 ) : (
                     !cerrada &&
-                    registra &&
+                    (registra || soloPatron) &&
                     !cargando && (
                         <button type="button" onClick={() => setCargando(true)} className={botonSecundario}>
                             Registrar desbloqueo
@@ -105,7 +108,10 @@ export function PanelCredencial({ orden, opciones }: { orden: OrdenDetalle; opci
                 </p>
             )}
 
-            {cargando && <RegistrarCredencial orden={orden} opciones={opciones} onListo={() => setCargando(false)} />}
+            {c?.disponible && c.sin_confirmacion && c.puede_ver && (
+                <p className="mt-1 text-xs text-gray-500">El patrón se ve sin volver a escribir la contraseña; cada vista queda registrada.</p>
+            )}
+            {cargando && <RegistrarCredencial orden={orden} opciones={opciones} soloPatron={soloPatron} onListo={() => setCargando(false)} />}
 
             {c && c.accesos.length > 0 && (
                 <details className="mt-3">
@@ -141,9 +147,19 @@ export function PanelCredencial({ orden, opciones }: { orden: OrdenDetalle; opci
     );
 }
 
-function RegistrarCredencial({ orden, opciones, onListo }: { orden: OrdenDetalle; opciones: OpcionesOrden; onListo: () => void }) {
-    const conDato = opciones.desbloqueo.filter((o) => ['pin', 'patron', 'contrasena'].includes(o.valor));
-    const inicial = conDato.some((o) => o.valor === orden.desbloqueo_metodo) ? orden.desbloqueo_metodo : 'pin';
+function RegistrarCredencial({
+    orden,
+    opciones,
+    soloPatron = false,
+    onListo,
+}: {
+    orden: OrdenDetalle;
+    opciones: OpcionesOrden;
+    soloPatron?: boolean;
+    onListo: () => void;
+}) {
+    const conDato = opciones.desbloqueo.filter((o) => (soloPatron ? ['patron'] : ['pin', 'patron', 'contrasena']).includes(o.valor));
+    const inicial = conDato.some((o) => o.valor === orden.desbloqueo_metodo) ? orden.desbloqueo_metodo : soloPatron ? 'patron' : 'pin';
     const { data, setData, post, processing, errors, reset } = useForm({ metodo: inicial, credencial_valor: '', credencial_consentimiento: false });
 
     const enviar = (e: FormEvent) => {
@@ -295,7 +311,14 @@ function VerCredencial({ orden, onClose }: { orden: OrdenDetalle; onClose: () =>
 export function EditorTipos({ orden, opciones }: { orden: OrdenDetalle; opciones: OpcionesOrden }) {
     const [editando, setEditando] = useState(false);
     const edita = usePuede()('ordenes.editar');
-    const { data, setData, put, processing, errors } = useForm({ tipos_trabajo: orden.tipos_trabajo_ids });
+    // P01d: «Otro» lleva el trabajo concreto (Detallar trabajo a realizar).
+    const otros = opciones.tipos_trabajo.filter((t) => t.detalle === 'otro').map((t) => t.valor);
+    const { data, setData, put, processing, errors } = useForm({
+        tipos_trabajo: orden.tipos_trabajo_ids,
+        tipos_detalle: Object.fromEntries(
+            orden.tipos_trabajo_asignados.filter((t) => t.clave === 'otro').map((t) => [t.valor, t.detalle ?? '']),
+        ) as Record<string, string>,
+    });
     // Activos + los que ya tenía la orden (aunque se hayan desactivado después).
     const todas = [
         ...opciones.tipos_trabajo,
@@ -310,8 +333,7 @@ export function EditorTipos({ orden, opciones }: { orden: OrdenDetalle; opciones
                 ) : (
                     orden.tipos_trabajo_asignados.map((t) => (
                         <span key={t.valor} className="rounded-full bg-brand-50 px-2.5 py-0.5 text-xs font-medium text-brand-700">
-                            {t.texto}
-                            {t.detalle ? ` (${t.detalle})` : ''}
+                            {t.clave === 'otro' && t.detalle ? t.detalle : `${t.texto}${t.detalle ? ` (${t.detalle})` : ''}`}
                         </span>
                     ))
                 )}
@@ -339,6 +361,20 @@ export function EditorTipos({ orden, opciones }: { orden: OrdenDetalle; opciones
                 onChange={(v) => setData('tipos_trabajo', v)}
                 error={err.tipos_trabajo ?? Object.entries(err).find(([k]) => k.startsWith('tipos_trabajo.'))?.[1]}
             />
+            {data.tipos_trabajo
+                .filter((id) => otros.includes(id))
+                .map((id) => (
+                    <label key={id} className="block">
+                        <span className="mb-1 block text-sm font-medium text-gray-700">Detallar trabajo a realizar</span>
+                        <input
+                            value={data.tipos_detalle[id] ?? ''}
+                            onChange={(e) => setData('tipos_detalle', { ...data.tipos_detalle, [id]: e.target.value })}
+                            maxLength={255}
+                            placeholder="Ej.: Cambio de FPC"
+                            className={inputClase}
+                        />
+                    </label>
+                ))}
             <div className="flex gap-2">
                 <button type="submit" disabled={processing} className={botonPrimario}>
                     Guardar
@@ -348,5 +384,82 @@ export function EditorTipos({ orden, opciones }: { orden: OrdenDetalle; opciones
                 </button>
             </div>
         </form>
+    );
+}
+
+/**
+ * P01d — Acceso al equipo en la cabecera de la ficha (se encuentra apenas se abre la orden).
+ * - Patrón: se muestra directamente, sin pedir la contraseña, a quien puede verlo. La consulta
+ *   la registra el servidor (una por apertura de la ficha), igual que el botón «Ver».
+ * - PIN y contraseña: NO se muestran solos. Siguen con sus controles actuales (permiso
+ *   «credenciales.ver» + contraseña del usuario): acá solo hay un botón que abre ese control.
+ * - Sin credencial guardada: el método informado al recibir (sin bloqueo, no informado…).
+ */
+export function AccesoCabecera({ orden }: { orden: OrdenDetalle }) {
+    const c = orden.credencial;
+    const patron = Boolean(c?.disponible && c.metodo === 'patron' && c.puede_ver);
+    const [valor, setValor] = useState<string | null>(null);
+    const [error, setError] = useState<string | null>(null);
+    const [viendo, setViendo] = useState(false);
+    const [grande, setGrande] = useState(false);
+
+    useEffect(() => {
+        if (!patron) return;
+        let vigente = true;
+        void enviarJson<{ metodo: string; credencial_valor: string }>(route('panel.ordenes.credencial.ver', orden.id), 'POST', {})
+            .then((r) => {
+                if (!vigente) return;
+                if (r.ok && r.datos.metodo === 'patron') setValor(r.datos.credencial_valor);
+                else setError(r.datos.message ?? 'No se pudo mostrar el patrón.');
+            })
+            .catch(() => vigente && setError('No se pudo mostrar el patrón.'));
+        return () => {
+            vigente = false;
+        };
+        // Una consulta por orden abierta (queda registrada en el servidor).
+    }, [patron, orden.id]);
+
+    let contenido;
+    if (patron) {
+        contenido = valor ? (
+            <div className="flex items-center gap-3">
+                <button type="button" onClick={() => setGrande(true)} aria-label="Ver el patrón más grande" className="rounded-lg bg-gray-50 p-1">
+                    <PatronDesbloqueo valor={valor} soloLectura tamaño={120} />
+                </button>
+                <p className="text-xs text-gray-500">Tocalo para agrandarlo. Cada consulta queda registrada.</p>
+            </div>
+        ) : (
+            <p className={`text-sm ${error ? 'text-red-600' : 'text-gray-500'}`}>{error ?? 'Cargando el patrón…'}</p>
+        );
+    } else if (c?.disponible) {
+        contenido = (
+            <div className="flex flex-wrap items-center gap-2 text-sm text-gray-800">
+                <span className="font-semibold">{c.metodo_texto} guardado</span>
+                {c.puede_ver ? (
+                    <button type="button" onClick={() => setViendo(true)} className={`${botonSecundario} h-9 px-3 text-xs`}>
+                        <Eye className="size-4" aria-hidden /> Ver (pide tu contraseña)
+                    </button>
+                ) : (
+                    <span className="text-xs text-gray-500">Sin permiso para verlo.</span>
+                )}
+            </div>
+        );
+    } else {
+        contenido = <p className="text-sm font-medium text-gray-800">{orden.unidad.desbloqueo ?? 'No informado'}</p>;
+    }
+
+    return (
+        <div>
+            <dt className="text-xs font-medium text-gray-500">{patron ? 'Patrón de desbloqueo' : 'Desbloqueo'}</dt>
+            <dd className="mt-1">{contenido}</dd>
+            {viendo && <VerCredencial orden={orden} onClose={() => setViendo(false)} />}
+            {grande && valor && (
+                <Modal abierto titulo={`Patrón · ${orden.numero}`} onClose={() => setGrande(false)}>
+                    <div className="flex justify-center">
+                        <PatronDesbloqueo valor={valor} soloLectura tamaño={260} />
+                    </div>
+                </Modal>
+            )}
+        </div>
     );
 }

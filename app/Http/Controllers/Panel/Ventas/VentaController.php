@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Panel\Ventas;
 
 use App\Http\Controllers\Controller;
+use App\Models\ArticuloInventario;
 use App\Models\Cliente;
 use App\Models\ClienteMovimiento;
 use App\Models\InventarioMovimiento;
@@ -13,9 +14,13 @@ use App\Models\VentaDetalle;
 use App\Models\VentaDevolucion;
 use App\Models\VentaDevolucionDetalle;
 use App\Models\VentaPago;
+use App\Support\Ajustes\Apariencia;
+use App\Support\Ajustes\Negocio;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
+use App\Support\Clientes\Excedente;
 use App\Support\Esquema\Etapa22;
+use App\Support\Esquema\P01Complemento;
 use App\Support\Ventas\Devoluciones;
 use App\Support\Ventas\RegistroVentas;
 use Illuminate\Http\RedirectResponse;
@@ -74,6 +79,8 @@ class VentaController extends Controller
             ->join('ventas', 'ventas.id', '=', 'venta_detalles.venta_id')
             ->where('ventas.estado', '!=', 'anulada')
             ->where('ventas.fecha', '>=', now(CuentaCorriente::ZONA)->subDays(30)->format('Y-m-d 00:00:00'))
+            // Complemento P01: las líneas «Otro» no son un producto (cada una es un texto distinto).
+            ->where('producto_tipo', '!=', RegistroVentas::LINEA_OTRO)
             ->selectRaw('producto_tipo, producto_id, MAX(descripcion) AS descripcion, SUM(cantidad - cantidad_devuelta) AS unidades')
             ->groupBy('producto_tipo', 'producto_id')
             ->orderByDesc('unidades')->limit(5)->get()
@@ -104,6 +111,8 @@ class VentaController extends Controller
             'medios' => MedioPago::opciones(),
             // Etapa 22: el saldo a favor del cliente se puede usar como medio (sin caja) en bases migradas.
             'saldo_habilitado' => Etapa22::migrada(),
+            // Complemento P01: categorías del inventario para el selector y la opción «Otro» (null sin la migración).
+            'categorias' => P01Complemento::migrada() ? ArticuloInventario::CATEGORIAS : null,
             'cliente' => $cliente ? [
                 'id' => $cliente->id,
                 'nombre' => $cliente->nombreCompleto(),
@@ -125,8 +134,10 @@ class VentaController extends Controller
         $datos = $request->validate([
             'cliente_id' => ['nullable', 'integer', Rule::exists('clientes', 'id')->whereNull('deleted_at')],
             'lineas' => ['required', 'array', 'min:1', 'max:60'],
-            'lineas.*.tipo' => ['required', Rule::in(['articulo', 'equipo'])],
-            'lineas.*.id' => ['required', 'integer', 'min:1'],
+            // Complemento P01: «otro» = línea escrita a mano (descripción y precio), sin producto ni stock.
+            'lineas.*.tipo' => ['required', Rule::in(P01Complemento::migrada() ? ['articulo', 'equipo', RegistroVentas::LINEA_OTRO] : ['articulo', 'equipo'])],
+            'lineas.*.id' => ['exclude_if:lineas.*.tipo,'.RegistroVentas::LINEA_OTRO, 'required', 'integer', 'min:1'],
+            'lineas.*.descripcion' => ['exclude_unless:lineas.*.tipo,'.RegistroVentas::LINEA_OTRO, 'required', 'string', 'max:255'],
             'lineas.*.cantidad' => ['required', 'integer', 'min:1', 'max:999'],
             'lineas.*.precio' => ['nullable', 'regex:/^\d{1,12}\.\d{2}$/'],
             'descuento' => ['required', 'regex:/^\d{1,12}\.\d{2}$/'],
@@ -135,11 +146,13 @@ class VentaController extends Controller
             'pagos' => ['array', 'max:6'],
             // Etapa 22: «saldo» usa el saldo a favor del cliente (lo valida RegistroVentas).
             'pagos.*.medio' => ['required', Rule::in([...MedioPago::claves(), RegistroVentas::MEDIO_SALDO])],
+            'excedente' => ['nullable', Rule::in(array_keys(Excedente::DESTINOS))],
             'pagos.*.importe' => ['required', 'regex:/^\d{1,12}\.\d{2}$/'],
             'observaciones' => ['nullable', 'string', 'max:2000'],
         ], [
             'lineas.required' => 'Agregá al menos un producto.',
             'lineas.min' => 'Agregá al menos un producto.',
+            'lineas.*.descripcion.required' => 'Escribí qué se vende en la línea «Otro».',
             'descuento.regex' => 'Descuento no válido.',
             'pagos.*.importe.regex' => 'Importe no válido.',
         ]);
@@ -147,6 +160,9 @@ class VentaController extends Controller
             return back()->withErrors(['descuento' => 'Un descuento necesita motivo y quién lo autorizó.'])->withInput();
         }
         foreach ($datos['lineas'] as $i => $l) {
+            if ($l['tipo'] === RegistroVentas::LINEA_OTRO) {
+                continue;
+            }
             $tabla = $l['tipo'] === 'equipo' ? 'equipos_venta' : 'articulos_inventario';
             if (! DB::table($tabla)->where('id', $l['id'])->exists()) {
                 return back()->withErrors(["lineas.{$i}" => 'El producto ya no existe.'])->withInput();
@@ -155,7 +171,9 @@ class VentaController extends Controller
 
         $venta = RegistroVentas::confirmar($datos, $request->user());
 
-        return redirect()->route('panel.ventas.show', $venta)->with('success', "Venta {$venta->numero} confirmada. El stock se descontó.");
+        $soloOtros = collect($datos['lineas'])->every(fn ($l) => $l['tipo'] === RegistroVentas::LINEA_OTRO);
+
+        return redirect()->route('panel.ventas.show', $venta)->with('success', "Venta {$venta->numero} confirmada.".($soloOtros ? '' : ' El stock se descontó.'));
     }
 
     public function show(Venta $venta): Response
@@ -358,6 +376,42 @@ class VentaController extends Controller
         Devoluciones::resolverItem($item, $datos['resultado'], $datos['resolucion'], $request->user());
 
         return back()->with('success', $datos['resultado'] === 'stock' ? 'El producto volvió al stock.' : 'El producto quedó descartado.');
+    }
+
+    /**
+     * Complemento P01: comprobante de la venta para imprimir o guardar como PDF (mismo formato que el de
+     * las órdenes). Muestra cada línea tal como quedó registrada, incluidas las «Otro» con su descripción.
+     * No es una factura fiscal.
+     */
+    public function comprobante(Venta $venta): Response
+    {
+        $venta->load(['cliente', 'usuario:id,name', 'detalles', 'pagos']);
+
+        return Inertia::render('Ventas/Comprobante', [
+            // Nombre comercial configurable (Ajustes); el resto de los datos, de config/taller.php.
+            'taller' => array_merge((array) config('taller.datos'), ['nombre' => Negocio::nombreComercial()]),
+            'logo' => Apariencia::logoUrl('comprobante'),
+            'venta' => self::fila($venta) + [
+                'subtotal' => Dinero::normalizar($venta->getRawOriginal('subtotal')),
+                'descuento' => Dinero::normalizar($venta->getRawOriginal('descuento')),
+                'observaciones' => $venta->observaciones,
+                'anulada' => $venta->estado === 'anulada',
+                'detalles' => $venta->detalles->map(fn (VentaDetalle $d) => [
+                    'id' => $d->id,
+                    'tipo' => $d->producto_tipo,
+                    'descripcion' => $d->descripcion,
+                    'condicion' => $d->condicion,
+                    'cantidad' => $d->cantidad,
+                    'cantidad_devuelta' => $d->cantidad_devuelta,
+                    'precio_unitario' => Dinero::normalizar($d->getRawOriginal('precio_unitario')),
+                    'subtotal' => Dinero::normalizar($d->getRawOriginal('subtotal')),
+                ])->values(),
+                'pagos' => $venta->pagos->map(fn (VentaPago $p) => [
+                    'medio' => MedioPago::nombre($p->medio),
+                    'importe' => Dinero::normalizar($p->getRawOriginal('importe')),
+                ])->values(),
+            ],
+        ]);
     }
 
     private static function fila(Venta $v): array

@@ -108,7 +108,7 @@ type Intervencion = {
     corrida_id: number | null;
 };
 
-type CatalogoCondicion = Opcion & { grupo: string; eje: string; descripcion: string; opciones: Opcion[] | null; valor: { texto?: string } | string | null };
+type CatalogoCondicion = Opcion & { grupo: string; eje: string; descripcion: string; opciones: Opcion[] | null; campo_valor: string | null };
 
 type DatosNegocio = {
     ahora: string | null;
@@ -164,8 +164,24 @@ async function mandar<T>(url: string, metodo: "POST" | "PUT", cuerpo: unknown): 
 
 // ------------------------------------------------------------------ Contenedor
 
-/** Las cuatro secciones del negocio simulado comparten un mismo estado (se refresca cada 5 s). */
-export function SeccionesNegocio({ version, avisar, onCambio }: { version: number; avisar: Avisar; onCambio: () => void }) {
+export type ParteNegocio = "estado" | "clientes" | "escenarios" | "intervenciones";
+const TODAS_LAS_PARTES: ParteNegocio[] = ["estado", "clientes", "escenarios", "intervenciones"];
+
+/**
+ * Las cuatro secciones del negocio simulado comparten un mismo estado (se refresca cada 5 s).
+ * R11: `partes` elige cuáles se dibujan (cada pestaña del Centro monta solo las suyas).
+ */
+export function SeccionesNegocio({
+    version,
+    avisar,
+    onCambio,
+    partes = TODAS_LAS_PARTES,
+}: {
+    version: number;
+    avisar: Avisar;
+    onCambio: () => void;
+    partes?: ParteNegocio[];
+}) {
     const [d, setD] = useState<DatosNegocio | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [ocupado, setOcupado] = useState(false);
@@ -213,7 +229,7 @@ export function SeccionesNegocio({ version, avisar, onCambio }: { version: numbe
 
     if (!d) {
         return (
-            <Panel titulo="9. Negocio simulado: clientes, escenarios e intervenciones">
+            <Panel titulo="Negocio simulado">
                 {error ? <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">{error}</p> : <p className="text-sm text-gray-500">Cargando…</p>}
             </Panel>
         );
@@ -221,10 +237,15 @@ export function SeccionesNegocio({ version, avisar, onCambio }: { version: numbe
 
     return (
         <>
-            <SeccionEstado d={d} />
-            <SeccionClientes d={d} ocupado={ocupado} accion={accion} refresco={refresco + version} />
-            <SeccionEscenarios d={d} ocupado={ocupado} accion={accion} />
-            <SeccionIntervenciones d={d} ocupado={ocupado} accion={accion} />
+            {error && (
+                <p role="alert" className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
+                    No se pudo actualizar el negocio simulado: {error}. Se muestran los últimos datos recibidos.
+                </p>
+            )}
+            {partes.includes("estado") && <SeccionEstado d={d} />}
+            {partes.includes("clientes") && <SeccionClientes d={d} ocupado={ocupado} accion={accion} refresco={refresco + version} />}
+            {partes.includes("escenarios") && <SeccionEscenarios d={d} ocupado={ocupado} accion={accion} />}
+            {partes.includes("intervenciones") && <SeccionIntervenciones d={d} ocupado={ocupado} accion={accion} />}
         </>
     );
 }
@@ -240,7 +261,7 @@ function SeccionEstado({ d }: { d: DatosNegocio }) {
 
     return (
         <Panel
-            titulo="9. Estado actual del negocio"
+            titulo="Estado actual del negocio"
             ayuda="Cómo está el negocio simulado en la hora virtual de la corrida: qué escenarios rigen, cómo se combinan sus efectos, cuántos clientes hay en el local y qué reclamos quedan abiertos."
         >
             {d.ahora === null && <p className="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">No hay una corrida con reloj virtual: creá o reanudá una corrida para ver el negocio en marcha.</p>}
@@ -440,7 +461,7 @@ function SeccionClientes({ d, ocupado, accion, refresco }: { d: DatosNegocio; oc
 
     return (
         <Panel
-            titulo="10. Clientes virtuales"
+            titulo="Clientes virtuales"
             ayuda="Clientes ficticios de la simulación (no son clientes reales). Llegan según su perfil y los escenarios; esperan, evalúan cotizaciones, compran o dejan equipos, pagan, reclaman y vuelven o dejan de venir según su experiencia. Con la misma semilla de corrida, los clientes y sus decisiones se repiten."
             acciones={
                 <div className="flex flex-wrap gap-2">
@@ -882,7 +903,7 @@ function SeccionEscenarios({ d, ocupado, accion }: { d: DatosNegocio; ocupado: b
 
     return (
         <Panel
-            titulo="11. Escenarios"
+            titulo="Escenarios"
             ayuda="Condiciones comerciales, económicas y operativas que cambian cómo se comporta el negocio simulado. Se pueden combinar: los efectos se suman con topes y, si dos condiciones son incompatibles, prevalece la del escenario de mayor prioridad. No cambian el tipo de cambio ni la contabilidad reales."
             acciones={<Boton icono={<Plus className="size-4" />} texto="Nuevo escenario" deshabilitado={ocupado} onClick={() => setEditando({ id: null, valores: nuevo() })} />}
         >
@@ -1053,14 +1074,14 @@ function EditorEscenario({
                                                 </option>
                                             ))}
                                         </select>
-                                    ) : dc?.valor ? (
+                                    ) : dc?.campo_valor ? (
                                         <input
                                             type="number"
                                             min={0}
                                             max={40}
                                             step="0.5"
-                                            aria-label="Porcentaje"
-                                            placeholder="% (opcional)"
+                                            aria-label={dc.campo_valor}
+                                            placeholder={`${dc.campo_valor} (opcional)`}
                                             value={c.valor ?? ""}
                                             onChange={(e) => ponerCond(i, { valor: e.target.value })}
                                             className={inputClase}
@@ -1138,6 +1159,12 @@ function parametrosIniciales(tipo: string, d: DatosNegocio): FormIntervencion["p
             return { condicion: i.economicas[0]?.valor ?? "", intensidad: 3, duracion_min: "" };
         case "promocion":
             return { descuento_pct: 10, duracion_min: 480 };
+        case "precios":
+            return { alcance: "articulo", articulo_id: "", porcentaje: 10 };
+        case "stock":
+            return { articulo_id: "", cantidad: 10, motivo: "" };
+        case "devolucion":
+            return { venta_id: "", motivo: "", destino: "stock" };
         default:
             return {};
     }
@@ -1183,7 +1210,7 @@ function SeccionIntervenciones({ d, ocupado, accion }: { d: DatosNegocio; ocupad
 
     return (
         <Panel
-            titulo="12. Intervenciones y eventos programados"
+            titulo="Intervenciones y eventos programados"
             ayuda="Cambios manuales durante una corrida en marcha, sin detener el motor. Se ejecutan ya o en una hora virtual (también repetidos), las procesa el reloj virtual aunque el navegador esté cerrado y quedan auditadas con usuario, motivo, resultado y efecto. Las pendientes sobreviven a la pausa y viajan en los puntos de control."
         >
             {sinCorrida && <p className="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">Para intervenir tiene que haber una corrida activa con reloj virtual.</p>}
@@ -1506,6 +1533,36 @@ function ParametrosIntervencion({ f, d, poner }: { f: FormIntervencion; d: Datos
                 <>
                     {num("descuento_pct", "Descuento (%)", 1, 40)}
                     {duracion(false)}
+                </>
+            );
+        case "precios":
+            return (
+                <>
+                    {lista("alcance", "Artículos", [
+                        { valor: "articulo", texto: "Un artículo" },
+                        { valor: "todos", texto: "Todos los artículos activos" },
+                    ])}
+                    {p.alcance === "articulo" && num("articulo_id", "Número interno del artículo", 1, 2147483647)}
+                    {num("porcentaje", "Cambio de precio (%, −50 a 300)", -50, 300)}
+                </>
+            );
+        case "stock":
+            return (
+                <>
+                    {num("articulo_id", "Número interno del artículo", 1, 2147483647)}
+                    {num("cantidad", "Unidades (negativo para dar de baja)", -500, 500)}
+                    {texto("motivo", "Motivo (opcional)")}
+                </>
+            );
+        case "devolucion":
+            return (
+                <>
+                    {num("venta_id", "Número interno de la venta", 1, 2147483647, true)}
+                    {texto("motivo", "Motivo de la devolución")}
+                    {lista("destino", "El producto vuelve a", [
+                        { valor: "stock", texto: "Stock para la venta" },
+                        { valor: "revision", texto: "Revisión" },
+                    ])}
                 </>
             );
         default:

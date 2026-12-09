@@ -14,16 +14,19 @@ use App\Models\OrdenReparacion;
 use App\Models\OrdenRepuesto;
 use App\Models\TipoTrabajo;
 use App\Support\Clientes\Dinero;
+use App\Support\Clientes\Excedente;
 use App\Support\Esquema\Correcciones;
 use App\Support\Esquema\Etapa22;
 use App\Support\Ordenes\Cotizaciones;
 use App\Support\Ordenes\DatosProtegidos;
 use App\Support\Ordenes\FlujoOrden;
 use App\Support\Ordenes\Pactos;
+use App\Support\Ordenes\Reingresos;
 use App\Support\Ordenes\RelojOrden;
 use App\Support\Ordenes\TallerOrden;
 use App\Support\Ordenes\Tecnicos;
 use App\Support\Ordenes\TiposEquipo;
+use App\Support\Ordenes\VerificacionEquipo;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -89,15 +92,22 @@ class OrdenAccionController extends Controller
         $datos = $request->validate([
             'tipos_trabajo' => ['array', 'max:6'],
             'tipos_trabajo.*' => ['integer', 'exists:tipos_trabajo,id'],
+            'tipos_detalle' => ['nullable', 'array'],
+            'tipos_detalle.*' => ['nullable', 'string', 'max:255'],
         ]);
         $actuales = $orden->tiposTrabajo()->pluck('tipos_trabajo.id');
+        // P01d: se conserva la aclaración de cada tipo (antes se perdía al cambiar); «Otro» se edita.
+        $previos = $orden->tiposTrabajo()->get()->mapWithKeys(fn ($t) => [$t->id => $t->pivot->detalle])->all();
+        $nuevos = collect($datos['tipos_detalle'] ?? [])->map(fn ($v) => is_string($v) && trim($v) !== '' ? trim($v) : null)->all();
         // Se pueden quitar tipos inactivos que ya tenía, pero no agregar nuevos inactivos.
         $validos = TipoTrabajo::query()->whereIn('id', $datos['tipos_trabajo'] ?? [])
             ->where(fn ($q) => $q->where('activo', true)->orWhereIn('id', $actuales))->pluck('id');
         // Etapa 22: el cambio queda en el historial (antes no dejaba registro).
         $texto = fn ($ids) => TipoTrabajo::query()->whereIn('id', $ids)->orderBy('orden')->pluck('nombre')->implode(', ') ?: null;
         $antes = $texto($actuales);
-        $orden->tiposTrabajo()->sync($validos);
+        $orden->tiposTrabajo()->sync($validos->mapWithKeys(fn ($id) => [$id => [
+            'detalle' => array_key_exists($id, $nuevos) || array_key_exists((string) $id, $nuevos) ? ($nuevos[$id] ?? $nuevos[(string) $id] ?? null) : ($previos[$id] ?? null),
+        ]])->all());
         DatosProtegidos::registrarCambio($orden, 'tipos_trabajo', $antes, $texto($validos), $request->user());
 
         return back()->with('success', 'Tipo de trabajo actualizado.');
@@ -175,8 +185,19 @@ class OrdenAccionController extends Controller
             'repuestos_necesarios' => ['nullable', 'string', 'max:5000'],
             'observaciones' => ['nullable', 'string', 'max:5000'],
             'tecnico_id' => ['nullable', 'integer'],
+            'confirmar_equipo' => ['nullable', 'boolean'],
         ]);
+        $confirmar = (bool) ($datos['confirmar_equipo'] ?? false);
+        unset($datos['confirmar_equipo']);
         TallerOrden::diagnosticar($orden, array_filter($datos, fn ($v) => $v !== null && $v !== ''), $request->user());
+        // P01b: quien diagnostica tiene el equipo en la mano: puede confirmar sus datos en el mismo
+        // paso (antes era un paso aparte, requisito para enviar la cotización). Un modelo «a
+        // confirmar» no se confirma así: se elige primero el modelo.
+        $orden->refresh();
+        if ($confirmar && Correcciones::migrada() && $request->user()->can('ordenes.trabajar') && ! VerificacionEquipo::verificado($orden)
+            && ! ($orden->dispositivo_id === null && $orden->equipo_no_catalogado === OrdenReparacion::MODELO_A_CONFIRMAR)) {
+            VerificacionEquipo::confirmar($orden, $request->user());
+        }
 
         return back()->with('success', 'Diagnóstico guardado.');
     }
@@ -198,6 +219,20 @@ class OrdenAccionController extends Controller
         }
         if (($minutos = RelojOrden::minutosTrabajados($orden)) !== null) {
             $datos['reparacion_minutos'] = $minutos;
+        }
+        // P01b: el formulario básico solo pide el trabajo. Inicio y técnico salen de lo que el
+        // sistema ya sabe (la toma de la orden y su responsable); el fin lo pone «Cerrar orden».
+        // Si se envían (sección «Corregir datos»), valen los enviados.
+        if (filled($datos['reparacion_trabajo'] ?? null)) {
+            if (! array_key_exists('reparacion_inicio', $datos) && $orden->reparacion_inicio === null) {
+                $datos['reparacion_inicio'] = $orden->toma_at ?? now();
+            }
+            if (! array_key_exists('reparacion_tecnico_id', $datos) && $orden->reparacion_tecnico_id === null) {
+                $autor = $orden->tecnico_id ?? (Tecnicos::puedeTomar($request->user()) ? $request->user()->id : null);
+                if ($autor !== null) {
+                    $datos['reparacion_tecnico_id'] = $autor;
+                }
+            }
         }
         TallerOrden::guardarReparacion($orden, $datos);
 
@@ -281,7 +316,10 @@ class OrdenAccionController extends Controller
             'articulo_inventario_id' => ['nullable', 'integer', 'exists:articulos_inventario,id'],
             'descripcion' => ['nullable', 'required_without:articulo_inventario_id', 'string', 'max:200'],
             'cantidad' => ['required', 'integer', 'min:1', 'max:100'],
-        ], ['descripcion.required_without' => 'Elegí un artículo del inventario o describí el repuesto.']);
+            // Complemento P01: proveedor opcional.
+            'proveedor_id' => ['nullable', 'integer', 'exists:proveedores,id'],
+        ], ['descripcion.required_without' => 'Elegí un artículo del inventario o describí el repuesto.',
+            'proveedor_id.exists' => 'El proveedor elegido ya no existe: elegí otro o dejalo vacío.']);
         TallerOrden::usarRepuesto($orden, $datos, $request->user());
 
         return back()->with('success', 'Repuesto registrado'.(! empty($datos['articulo_inventario_id']) ? ' y descontado del stock.' : '.'));
@@ -290,8 +328,8 @@ class OrdenAccionController extends Controller
     public function devolverRepuesto(Request $request, OrdenReparacion $orden, OrdenRepuesto $repuesto): RedirectResponse
     {
         self::pertenece($repuesto, $orden);
-        $datos = $request->validate(['motivo' => ['required', 'string', 'min:3', 'max:255']]);
-        TallerOrden::devolverRepuesto($repuesto, $datos['motivo'], $request->user());
+        $datos = $request->validate(['motivo' => ['nullable', 'string', 'max:255']]);
+        TallerOrden::devolverRepuesto($repuesto, $datos['motivo'] ?? null, $request->user());
 
         return back()->with('success', 'Repuesto devuelto'.($repuesto->articulo_inventario_id ? ': el stock se reintegró.' : '.'));
     }
@@ -338,9 +376,11 @@ class OrdenAccionController extends Controller
             'tipo' => ['nullable', Rule::in(array_keys(OrdenPago::TIPOS))],
             'token' => ['nullable', 'string', 'size:40'],
             'observaciones' => ['nullable', 'string', 'max:255'],
+            // Pago mayor que el saldo: vuelto en efectivo o a cuenta del cliente (Excedente).
+            'excedente' => ['nullable', Rule::in(array_keys(Excedente::DESTINOS))],
         ]);
         $pagos = self::pagos($request, 'importe', 'medio', true);
-        TallerOrden::registrarPagos($orden, $pagos, $request->user(), $datos['tipo'] ?? null, $datos['token'] ?? null, $datos['observaciones'] ?? null);
+        TallerOrden::registrarPagos($orden, $pagos, $request->user(), $datos['tipo'] ?? null, $datos['token'] ?? null, $datos['observaciones'] ?? null, $datos['excedente'] ?? null);
         $tipo = ($datos['tipo'] ?? null) === 'sena' ? 'Seña registrada' : 'Pago registrado';
 
         return back()->with('success', count($pagos) > 1 ? "{$tipo} (combinado)." : "{$tipo}: ya se ve en la caja y en la cuenta corriente del cliente.");
@@ -351,13 +391,28 @@ class OrdenAccionController extends Controller
         $request->merge(['importe' => Dinero::desdeEntrada($request->input('importe')) ?? $request->input('importe')]);
         $datos = $request->validate([
             'importe' => ['required', 'regex:/^\d{1,12}\.\d{2}$/', 'not_in:0.00'],
-            'motivo' => ['required', 'string', 'min:3', 'max:255'],
+            'motivo' => ['nullable', 'string', 'max:255'],
             // Etapa 17A: por dónde sale el dinero (efectivo, transferencia…).
             'medio' => ['required', Rule::in(MedioPago::claves())],
         ], ['medio.required' => 'Elegí por qué medio se devuelve el dinero.']);
-        TallerOrden::devolverDinero($orden, $datos['importe'], $datos['motivo'], $request->user(), $datos['medio']);
+        TallerOrden::devolverDinero($orden, $datos['importe'], $datos['motivo'] ?? null, $request->user(), $datos['medio']);
 
         return back()->with('success', 'Devolución registrada.');
+    }
+
+    /**
+     * Reingreso por garantía: reabre la MISMA orden entregada (no crea otra), con el motivo que
+     * informa el cliente. El historial anterior se conserva (Support\Ordenes\Reingresos).
+     */
+    public function reingreso(Request $request, OrdenReparacion $orden): RedirectResponse
+    {
+        $datos = $request->validate(['motivo' => ['required', 'string', 'min:5', 'max:2000']], [
+            'motivo.required' => 'Escribí el motivo del reingreso (qué informa el cliente).',
+            'motivo.min' => 'Escribí el motivo del reingreso (qué informa el cliente).',
+        ]);
+        $reingreso = Reingresos::reabrir($orden, $datos['motivo'], $request->user());
+
+        return back()->with('success', "Orden {$orden->numero} reabierta: reingreso por garantía N.º {$reingreso->numero}. Queda pendiente para el técnico.");
     }
 
     public function entrega(Request $request, OrdenReparacion $orden): RedirectResponse
@@ -367,13 +422,22 @@ class OrdenAccionController extends Controller
         $datos = $request->validate([
             'retirado_por' => ['required', 'string', 'max:150'],
             'retirado_documento' => ['nullable', 'string', 'max:30'],
-            'estado_final' => ['required', 'string', 'max:5000'],
+            // P01 v2: el estado al entregar es opcional; lo único obligatorio (además de quién retira) es la conformidad.
+            'estado_final' => ['nullable', 'string', 'max:5000'],
             'trabajos_realizados' => ['nullable', 'string', 'max:5000'],
             'garantia_dias' => ['nullable', 'integer', 'min:0', 'max:3650'],
             'garantia_alcance' => ['nullable', 'string', 'max:2000'],
             'observaciones' => ['nullable', 'string', 'max:2000'],
-            'conformidad' => ['boolean'],
-        ], ['retirado_por.required' => 'Indicá quién retira el equipo.', 'estado_final.required' => 'Describí el estado en que se entrega.']);
+            'conformidad' => ['accepted'],
+            'excedente' => ['nullable', Rule::in(array_keys(Excedente::DESTINOS))],
+        ], [
+            'retirado_por.required' => 'Indicá quién retira el equipo.',
+            'conformidad.accepted' => 'Confirmá que el cliente revisó el equipo y está conforme.',
+        ]);
+        // P01 v2: los trabajos realizados son los que registró el técnico (TallerOrden toma reparacion_trabajo).
+        if (filled($orden->reparacion_trabajo)) {
+            $datos['trabajos_realizados'] = null;
+        }
         $datos['pagos'] = self::pagos($request, 'pago_importe', 'pago_medio', false);
         // Etapa 16A: entregar y cobrar son permisos distintos (el asistente entrega sin cobrar).
         if ($datos['pagos'] !== [] && ! $request->user()->can('ordenes.cobrar')) {

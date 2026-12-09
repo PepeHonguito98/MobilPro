@@ -26,6 +26,8 @@ class ArticuloInventarioRequest extends FormRequest
 
         $this->merge([
             'calidad' => $this->input('calidad') ?: null,
+            'categoria' => $this->input('categoria') ?: null,
+            'nombre' => trim((string) $this->input('nombre')) ?: null,
             'color' => ArticuloInventario::normalizarColor($this->input('color')),
         ]);
     }
@@ -37,9 +39,13 @@ class ArticuloInventarioRequest extends FormRequest
 
     public function rules(): array
     {
+        $libre = ArticuloInventario::esLibre($this->categoriaFinal());
+
         return [
-            'marca_id' => ['required', 'integer', 'exists:marcas,id'],
-            'dispositivo_principal_id' => [$this->principalObligatorio() ? 'required' : 'nullable', 'integer', 'exists:dispositivos,id'],
+            // Insumos, accesorios y otros: nombre propio; marca y modelo opcionales.
+            'nombre' => [$libre ? 'required' : 'nullable', 'string', 'max:120'],
+            'marca_id' => [$libre ? 'nullable' : 'required', 'integer', 'exists:marcas,id'],
+            'dispositivo_principal_id' => [! $libre && $this->principalObligatorio() ? 'required' : 'nullable', 'integer', 'exists:dispositivos,id'],
             'descripcion' => ['nullable', 'string'],
             'precio_venta' => ['required', 'numeric', 'min:0', 'max:9999999999.99'],
             'stock' => ['required', 'integer', 'min:0'],
@@ -49,6 +55,8 @@ class ArticuloInventarioRequest extends FormRequest
             'con_marco' => ['boolean'],
             'color' => ['nullable', 'string', 'max:50'],
             'calidad' => ['nullable', Rule::in(ArticuloInventario::CALIDADES)],
+            // Complemento P01: vacío = no se cambia (al crear queda «modulo», el valor por defecto de la base).
+            'categoria' => ['nullable', Rule::in(array_keys(ArticuloInventario::CATEGORIAS))],
 
             'dispositivos' => ['array'],
             'dispositivos.*' => ['integer', 'distinct', 'exists:dispositivos,id'],
@@ -64,6 +72,15 @@ class ArticuloInventarioRequest extends FormRequest
             // el controlador la valida con RetornoInventario::seguro().
             'volver' => ['nullable', 'string', 'max:1000'],
         ];
+    }
+
+    /** Categoría con la que queda el artículo: la enviada o (vacía) la que ya tenía. */
+    public function categoriaFinal(): string
+    {
+        $articulo = $this->route('articulo');
+
+        return (string) ($this->input('categoria')
+            ?: ($articulo instanceof ArticuloInventario ? ($articulo->categoria ?? 'modulo') : 'modulo'));
     }
 
     /** Al crear, siempre; al editar, si el artículo ya tenía un modelo principal. */
@@ -95,7 +112,9 @@ class ArticuloInventarioRequest extends FormRequest
             'dispositivos.*.distinct' => 'El dispositivo ya está en la lista de compatibilidades.',
             'proveedores.*.proveedor_id.distinct' => 'El proveedor está repetido.',
             'calidad.in' => 'La calidad debe ser ORIGINAL, OLED o INCELL.',
+            'categoria.in' => 'Elegí una categoría de la lista.',
             'marca_id.required' => 'Elegí la marca (o creala si no existe).',
+            'nombre.required' => 'Escribí el nombre del artículo.',
             'dispositivo_principal_id.required' => 'Elegí el modelo principal (o crealo si no existe).',
         ];
     }

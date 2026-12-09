@@ -115,8 +115,14 @@ export default function TiposTrabajoAgrupados({ tipos, grupos, detalles, valor, 
                             <input
                                 value={detalle[t.valor] ?? ''}
                                 onChange={(e) => onDetalle(t.valor, e.target.value)}
-                                maxLength={120}
-                                placeholder={t.detalle === 'paso' ? 'Ej.: contactos y WhatsApp a un iPhone 15' : 'Ej.: publicidades al desbloquear'}
+                                maxLength={t.detalle === 'otro' ? 255 : 120}
+                                placeholder={
+                                    t.detalle === 'otro'
+                                        ? 'Ej.: Cambio de FPC'
+                                        : t.detalle === 'paso'
+                                          ? 'Ej.: contactos y WhatsApp a un iPhone 15'
+                                          : 'Ej.: publicidades al desbloquear'
+                                }
                                 aria-label={`${t.texto}: ${d.texto}`}
                                 className={inputClase}
                             />

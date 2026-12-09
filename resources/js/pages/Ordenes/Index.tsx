@@ -17,6 +17,9 @@ import { useEffect, useRef, useState } from 'react';
 import { route } from 'ziggy-js';
 import { AvisoExito, botonPrimario, inputClase } from '@/components/clientes/ui';
 import FiltrosPanel from '@/components/ui/Filtros';
+import Paginacion from '@/components/ui/Paginacion';
+import VistaRegistros, { SelectorVista, useModoVista } from '@/components/ui/VistaRegistros';
+import type { Registro } from '@/components/ui/VistaRegistros';
 import AdminLayout from '@/layouts/AdminLayout';
 import { usePuede } from '@/lib/permisos';
 import { moneda } from '@/types/clientes';
@@ -53,13 +56,23 @@ type Props = {
 const ESTILO_GRUPO: Record<IndicadorOrdenes['grupo'], { icono: ReactNode; color: string }> = {
     pendientes: { icono: <Inbox className="size-6" />, color: 'bg-brand-50 text-brand-600' },
     en_espera: { icono: <Hourglass className="size-6" />, color: 'bg-amber-50 text-amber-600' },
-    en_reparacion: { icono: <Wrench className="size-6" />, color: 'bg-acento-suave text-acento' },
+    en_reparacion: { icono: <Wrench className="size-6" />, color: 'bg-acento-suave text-acento-texto' },
     listos: { icono: <PackageCheck className="size-6" />, color: 'bg-green-50 text-green-600' },
 };
 
 const FILTROS_PLEGABLES: (keyof Filtros)[] = ['estado', 'tecnico', 'desde', 'hasta', 'tipo'];
 
-export default function Index({ ordenes, filtros, indicadores, tipos_trabajo, atrasadas, solicitudes_catalogo, tecnicos, estados, cargos = [] }: Props) {
+export default function Index({
+    ordenes,
+    filtros,
+    indicadores,
+    tipos_trabajo,
+    atrasadas,
+    solicitudes_catalogo,
+    tecnicos,
+    estados,
+    cargos = [],
+}: Props) {
     const puede = usePuede();
     const [buscar, setBuscar] = useState(filtros.buscar);
     const activosPlegables = FILTROS_PLEGABLES.filter((k) => filtros[k] !== '').length + (filtros.vista !== 'abiertas' ? 1 : 0);
@@ -71,8 +84,18 @@ export default function Index({ ordenes, filtros, indicadores, tipos_trabajo, at
                 ([k, v]) => v !== '' && v !== null && !(k === 'vista' && v === 'abiertas') && !(k === 'orden' && v === 'atencion'),
             ),
         );
-        router.get(route('panel.ordenes.index'), limpios, { preserveState: true, preserveScroll: true, replace: true });
+        // Cambiar solo de página no recalcula indicadores ni accesos: se piden solo las órdenes.
+        const soloPagina = Object.keys(cambios).every((k) => k === 'page');
+        router.get(route('panel.ordenes.index'), limpios, {
+            preserveState: true,
+            preserveScroll: true,
+            replace: true,
+            ...(soloPagina ? { only: ['ordenes', 'filtros'] } : {}),
+        });
     };
+
+    // Modo de vista; «Mosaicos» son las tarjetas de siempre.
+    const [modo, setModo] = useModoVista('ordenes', 'mosaicos');
 
     const primeraVez = useRef(true);
     useEffect(() => {
@@ -84,6 +107,19 @@ export default function Index({ ordenes, filtros, indicadores, tipos_trabajo, at
         return () => clearTimeout(t);
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [buscar]);
+
+    const registros: Registro[] = ordenes.data.map((o) => ({
+        id: o.id,
+        titulo: `${o.numero} · ${o.cliente}`,
+        subtitulo: o.equipo,
+        icono: <Wrench />,
+        punto: o.atrasada ? { clase: 'bg-red-500', texto: 'Atrasada' } : null,
+        etiquetas: [{ texto: o.estado_texto, clase: CLASE_ESTADO[o.estado] ?? 'bg-gray-100 text-gray-700' }],
+        destacado: o.pendiente !== null ? (o.cotizacion?.total ? moneda(o.cotizacion.total) : (o.precio ?? undefined)) : undefined,
+        descripcion: o.falla,
+        datos: [{ etiqueta: 'Antigüedad', valor: o.antiguedad }],
+        href: route('panel.ordenes.show', o.id),
+    }));
 
     const grupoActivo = indicadores.find((i) => i.grupo === filtros.grupo);
     const tipoActivo = tipos_trabajo.find((t) => t.valor === filtros.tipo);
@@ -165,7 +201,7 @@ export default function Index({ ordenes, filtros, indicadores, tipos_trabajo, at
                 </div>
             )}
 
-            <div className="rounded-2xl border border-gray-200 bg-white">
+            <div id="listado-ordenes" className="scroll-mt-20 rounded-2xl border border-gray-200 bg-white">
                 <div className="space-y-3 border-b border-gray-200 p-4 md:p-5">
                     <div className="flex items-start justify-between gap-3">
                         <div>
@@ -175,12 +211,15 @@ export default function Index({ ordenes, filtros, indicadores, tipos_trabajo, at
                                 {filtros.orden === 'atencion' && ' · primero las atrasadas y las que llevan más tiempo'}
                             </p>
                         </div>
-                        {puede('ordenes.crear') && (
-                            <Link href={route('panel.ordenes.create')} className={`${botonPrimario} shrink-0`}>
-                                <Plus className="size-4" aria-hidden="true" />
-                                <span className="hidden sm:inline">Nueva orden</span>
-                            </Link>
-                        )}
+                        <div className="flex shrink-0 items-center gap-2">
+                            <SelectorVista modo={modo} onCambiar={setModo} />
+                            {puede('ordenes.crear') && (
+                                <Link href={route('panel.ordenes.create')} className={`${botonPrimario} shrink-0`}>
+                                    <Plus className="size-4" aria-hidden="true" />
+                                    <span className="hidden sm:inline">Nueva orden</span>
+                                </Link>
+                            )}
+                        </div>
                     </div>
                     <FiltrosPanel
                         activos={activosPlegables}
@@ -289,43 +328,77 @@ export default function Index({ ordenes, filtros, indicadores, tipos_trabajo, at
                     )}
                 </div>
 
-                {ordenes.data.length === 0 ? (
-                    <p className="p-6 text-center text-sm text-gray-500">No hay órdenes con estos filtros.</p>
-                ) : (
-                    <ul className="grid grid-cols-1 gap-3 p-4 sm:grid-cols-2 md:p-5 2xl:grid-cols-3">
-                        {ordenes.data.map((o) => (
-                            <li key={o.id}>
-                                <TarjetaOrden o={o} />
-                            </li>
-                        ))}
-                    </ul>
-                )}
+                <div className="border-b border-gray-100 px-4 py-2.5 md:px-5">
+                    <Paginacion pagina={ordenes} onIr={(page) => aplicar({ page })} nombre={['orden', 'órdenes']} ubicacion="arriba" />
+                </div>
 
-                {ordenes.last_page > 1 && (
-                    <div className="flex items-center justify-between border-t border-gray-200 px-5 py-3 text-sm">
-                        <button
-                            type="button"
-                            disabled={ordenes.current_page <= 1}
-                            onClick={() => aplicar({ page: ordenes.current_page - 1 })}
-                            className="rounded-lg border border-gray-300 px-3 py-1.5 disabled:opacity-40"
-                        >
-                            Anterior
-                        </button>
-                        <span className="text-gray-600">
-                            Página {ordenes.current_page} de {ordenes.last_page}
-                        </span>
-                        <button
-                            type="button"
-                            disabled={ordenes.current_page >= ordenes.last_page}
-                            onClick={() => aplicar({ page: ordenes.current_page + 1 })}
-                            className="rounded-lg border border-gray-300 px-3 py-1.5 disabled:opacity-40"
-                        >
-                            Siguiente
-                        </button>
-                    </div>
-                )}
+                <VistaRegistros
+                    modo={modo}
+                    registros={registros}
+                    vacio="No hay órdenes con estos filtros."
+                    mosaico={(i) => <TarjetaOrden o={ordenes.data[i]} />}
+                    detalles={<TablaOrdenes ordenes={ordenes.data} />}
+                />
+
+                <Paginacion pagina={ordenes} onIr={(page) => aplicar({ page })} nombre={['orden', 'órdenes']} ancla="listado-ordenes" />
             </div>
         </AdminLayout>
+    );
+}
+
+/** Modo «Detalles»: una fila por orden con las columnas principales. */
+function TablaOrdenes({ ordenes }: { ordenes: OrdenFila[] }) {
+    if (ordenes.length === 0) return <p className="p-6 text-center text-sm text-gray-500">No hay órdenes con estos filtros.</p>;
+    return (
+        <div className="custom-scrollbar overflow-x-auto">
+            <table className="w-full min-w-[760px]">
+                <thead className="border-b border-gray-200 bg-gray-50">
+                    <tr className="text-left text-xs font-medium text-gray-500">
+                        <th className="px-4 py-3">Número</th>
+                        <th className="px-4 py-3">Estado</th>
+                        <th className="px-4 py-3">Cliente</th>
+                        <th className="px-4 py-3">Equipo</th>
+                        <th className="px-4 py-3">Falla</th>
+                        <th className="px-4 py-3 text-right">Precio</th>
+                        <th className="px-4 py-3 text-right">Antigüedad</th>
+                    </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-100 text-sm text-gray-700">
+                    {ordenes.map((o) => {
+                        const situacion = o.estado === 'entregado' ? situacionEntrega(o) : null;
+                        const precio = o.cotizacion?.total ? moneda(o.cotizacion.total) : (o.precio ?? null);
+                        return (
+                            <tr key={o.id} className={`hover:bg-gray-50 ${o.atrasada ? 'bg-red-50/40' : ''}`}>
+                                <td className="px-4 py-2.5 font-mono font-semibold whitespace-nowrap">
+                                    <Link href={route('panel.ordenes.show', o.id)} className="text-gray-900 hover:text-brand-600 hover:underline">
+                                        {o.numero}
+                                    </Link>
+                                </td>
+                                <td className="px-4 py-2.5">
+                                    <span className="flex flex-wrap gap-1">
+                                        <span
+                                            className={`rounded-md px-2 py-0.5 text-xs font-bold ${CLASE_ESTADO[o.estado] ?? 'bg-gray-100 text-gray-700'}`}
+                                        >
+                                            {o.estado_texto}
+                                        </span>
+                                        {situacion && (
+                                            <span className={`rounded-md px-2 py-0.5 text-xs font-bold ${situacion.clase}`}>{situacion.texto}</span>
+                                        )}
+                                    </span>
+                                </td>
+                                <td className="max-w-48 truncate px-4 py-2.5 font-medium text-gray-900">{o.cliente}</td>
+                                <td className="max-w-48 truncate px-4 py-2.5">{o.equipo}</td>
+                                <td className="max-w-64 truncate px-4 py-2.5 text-gray-500">{o.falla}</td>
+                                <td className="px-4 py-2.5 text-right whitespace-nowrap tabular-nums">
+                                    {o.pendiente !== null ? (precio ?? '—') : ''}
+                                </td>
+                                <td className="px-4 py-2.5 text-right whitespace-nowrap text-gray-500">{o.antiguedad}</td>
+                            </tr>
+                        );
+                    })}
+                </tbody>
+            </table>
+        </div>
     );
 }
 
@@ -340,78 +413,121 @@ function Chip({ texto, onQuitar }: { texto: string; onQuitar: () => void }) {
     );
 }
 
-/** Tarjeta compacta de una orden: número, cliente, equipo, falla, tipo, estado, antigüedad, fecha, técnico y cotización. */
+/** Situación de pago de una orden entregada (con importes visibles). */
+export function situacionEntrega(o: OrdenFila): { texto: string; clase: string } | null {
+    if (o.pendiente === null || o.pagado === null) return null;
+    const debe = centavos(o.pendiente);
+    const pago = centavos(o.pagado);
+    if (debe <= 0) return { texto: 'Pagada', clase: 'bg-emerald-600 text-white' };
+    if (pago > 0) return { texto: 'Pago parcial', clase: 'bg-amber-400 text-amber-950' };
+    return { texto: 'Con deuda', clase: 'bg-red-600 text-white' };
+}
+
+/**
+ * P01 v2: tarjeta de una orden con jerarquía: estado, número, cliente, modelo, precio y falla.
+ * Las entregadas muestran además lo cobrado, el medio, el saldo y la fecha de entrega.
+ */
 function TarjetaOrden({ o }: { o: OrdenFila }) {
+    const entregada = o.estado === 'entregado';
+    const lista = o.estado === 'listo_para_retirar';
+    const situacion = entregada ? situacionEntrega(o) : null;
+    const precio = o.cotizacion?.total ? moneda(o.cotizacion.total) : (o.precio ?? null);
+    // P01 v3: lista para retirar → verde claro; entregada → gris, con pago y «Sin reparación» en color.
+    const fondo = entregada
+        ? 'border-gray-400 bg-gray-200'
+        : lista
+          ? 'border-emerald-400 bg-emerald-100'
+          : o.atrasada
+            ? 'border-red-200 bg-red-50/40'
+            : 'border-gray-200 bg-white';
     return (
         <Link
             href={route('panel.ordenes.show', o.id)}
-            className={`flex h-full flex-col gap-2 rounded-xl border p-4 transition-shadow hover:shadow-theme-md ${
-                o.atrasada ? 'border-red-200 bg-red-50/40' : 'border-gray-200 bg-white'
-            }`}
+            className={`flex h-full flex-col gap-2 rounded-xl border p-4 transition-shadow hover:shadow-theme-md ${fondo}`}
         >
-            <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                    <p className="font-mono text-sm font-semibold text-gray-800">{o.numero}</p>
-                    <p className="text-xs text-gray-500">{o.antiguedad}</p>
-                </div>
-                <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-medium ${CLASE_ESTADO[o.estado] ?? 'bg-gray-100 text-gray-700'}`}>
-                    {o.estado_texto}
-                </span>
+            <div className="flex flex-wrap items-center gap-1.5">
+                {entregada ? (
+                    <>
+                        <span className="rounded-md bg-gray-700 px-2.5 py-1 text-xs font-extrabold tracking-wide text-white">ENTREGADA</span>
+                        {o.entregada?.sin_reparacion && (
+                            <span className="rounded-md bg-violet-600 px-2 py-1 text-xs font-bold text-white">Sin reparación</span>
+                        )}
+                    </>
+                ) : lista ? (
+                    <span className="rounded-md bg-emerald-600 px-2.5 py-1 text-xs font-extrabold tracking-wide text-white">LISTA PARA RETIRAR</span>
+                ) : (
+                    <span className={`rounded-md px-2.5 py-1 text-xs font-bold ${CLASE_ESTADO[o.estado] ?? 'bg-gray-100 text-gray-700'}`}>
+                        {o.estado_texto}
+                    </span>
+                )}
+                {situacion && <span className={`rounded-md px-2 py-1 text-xs font-bold ${situacion.clase}`}>{situacion.texto}</span>}
+                <span className="ml-auto text-xs text-gray-500">{o.antiguedad}</span>
             </div>
 
-            <div className="min-w-0">
-                <p className="truncate text-sm font-semibold text-gray-800">{o.cliente}</p>
-                <p className="truncate text-sm text-gray-700">
+            <p className="font-mono text-base font-bold text-gray-900">{o.numero}</p>
+            <div className="-mt-1 min-w-0">
+                <p className="truncate text-base font-semibold text-gray-900">{o.cliente}</p>
+                <p className="truncate text-sm font-medium text-gray-700">
                     {o.equipo}
                     {o.no_catalogado && <span className="ml-1 text-xs font-normal text-amber-700">(fuera del catálogo)</span>}
                 </p>
-                <p className="line-clamp-2 text-xs text-gray-500">{o.falla}</p>
             </div>
+            {o.pendiente !== null && (
+                <p className="text-base font-bold text-gray-900">
+                    {precio ?? <span className="text-sm font-medium text-gray-500">Sin precio</span>}
+                    {o.cotizacion && o.cotizacion.total && <span className="ml-1 text-xs font-normal text-gray-500">({o.cotizacion.estado})</span>}
+                </p>
+            )}
+            <p className="line-clamp-2 text-xs text-gray-600">{o.falla}</p>
 
-            {o.tipos_trabajo.length > 0 && (
-                <div className="flex flex-wrap gap-1">
-                    {o.tipos_trabajo.map((t) => (
-                        <span key={t} className="rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-medium text-gray-700">
-                            {t}
-                        </span>
-                    ))}
-                </div>
+            {entregada && o.entregada && (
+                <dl className="grid grid-cols-2 gap-x-3 gap-y-1 rounded-lg bg-white/80 p-2 text-xs ring-1 ring-gray-200">
+                    {o.pagado !== null && (
+                        <div>
+                            <dt className="text-gray-500">Cobrado</dt>
+                            <dd className="font-bold text-gray-900">{moneda(o.pagado)}</dd>
+                        </div>
+                    )}
+                    {o.pendiente !== null && (
+                        <div>
+                            <dt className="text-gray-500">Saldo</dt>
+                            <dd className={`font-bold ${centavos(o.pendiente) > 0 ? 'text-red-600' : 'text-gray-900'}`}>
+                                {centavos(o.pendiente) > 0 ? `Debe ${moneda(o.pendiente)}` : 'Sin deuda'}
+                            </dd>
+                        </div>
+                    )}
+                    {o.entregada.medios.length > 0 && (
+                        <div>
+                            <dt className="text-gray-500">Medio</dt>
+                            <dd className="font-medium text-gray-800">{o.entregada.medios.join(', ')}</dd>
+                        </div>
+                    )}
+                    <div>
+                        <dt className="text-gray-500">Entregada</dt>
+                        <dd className="font-medium text-gray-800">{o.entregada.fecha}</dd>
+                    </div>
+                </dl>
             )}
 
-            <div className="mt-auto grid grid-cols-2 gap-x-3 gap-y-1 border-t border-gray-100 pt-2 text-xs text-gray-600">
-                <span className="flex min-w-0 items-center gap-1">
-                    <User className="size-3.5 shrink-0" aria-hidden="true" />
-                    <span className="truncate">{o.tecnico ?? 'Sin técnico'}</span>
-                </span>
-                <span className={`flex items-center gap-1 ${o.atrasada ? 'font-semibold text-red-700' : ''}`}>
-                    {o.atrasada ? (
-                        <AlertTriangle className="size-3.5 shrink-0" aria-hidden="true" />
-                    ) : (
-                        <CalendarClock className="size-3.5 shrink-0" aria-hidden="true" />
-                    )}
-                    {o.fecha_estimada ? `${o.atrasada ? 'Atrasada: ' : ''}${o.fecha_estimada}` : 'Sin fecha'}
-                </span>
-                <span className="col-span-2 flex flex-wrap justify-between gap-1">
-                    {/* Etapa 16B: sin "ordenes.importes" llega el estado de la cotización pero no el total. */}
-                    {o.cotizacion ? (
-                        <span>
-                            Cotización:{' '}
-                            {o.cotizacion.total !== null ? (
-                                <>
-                                    <span className="font-medium text-gray-800">{moneda(o.cotizacion.total)}</span> ({o.cotizacion.estado})
-                                </>
-                            ) : (
-                                <span className="font-medium text-gray-800">{o.cotizacion.estado}</span>
-                            )}
-                        </span>
-                    ) : (
-                        <span className="text-gray-400">Sin cotizar</span>
-                    )}
+            {!entregada && (
+                <div className="mt-auto grid grid-cols-2 gap-x-3 gap-y-1 border-t border-gray-100 pt-2 text-xs text-gray-600">
+                    <span className="flex min-w-0 items-center gap-1">
+                        <User className="size-3.5 shrink-0" aria-hidden="true" />
+                        <span className="truncate">{o.tecnico ?? 'Sin técnico'}</span>
+                    </span>
+                    <span className={`flex items-center gap-1 ${o.atrasada ? 'font-semibold text-red-700' : ''}`}>
+                        {o.atrasada ? (
+                            <AlertTriangle className="size-3.5 shrink-0" aria-hidden="true" />
+                        ) : (
+                            <CalendarClock className="size-3.5 shrink-0" aria-hidden="true" />
+                        )}
+                        {o.fecha_estimada ? `${o.atrasada ? 'Atrasada: ' : ''}${o.fecha_estimada}` : 'Sin fecha'}
+                    </span>
                     {o.pendiente !== null && centavos(o.pendiente) > 0 && (
-                        <span className="font-medium text-red-600">Debe {moneda(o.pendiente)}</span>
+                        <span className="col-span-2 font-medium text-red-600">Debe {moneda(o.pendiente)}</span>
                     )}
-                </span>
-            </div>
+                </div>
+            )}
         </Link>
     );
 }

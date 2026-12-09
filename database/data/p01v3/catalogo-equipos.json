@@ -1,0 +1,1062 @@
+{
+ "fuente": "P01 v3: investigación de catálogos de comercios argentinos (2026-12-08)",
+ "generado": "2026-12-08",
+ "categorias": {
+  "tablet": [
+   {
+    "marca": "Apple",
+    "modelos": [
+     "iPad (5.ª generación)",
+     "iPad (6.ª generación)",
+     "iPad (7.ª generación)",
+     "iPad (8.ª generación)",
+     "iPad (9.ª generación)",
+     "iPad (10.ª generación)",
+     "iPad (A16)",
+     "iPad mini (5.ª generación)",
+     "iPad mini (6.ª generación)",
+     "iPad mini (A17 Pro)",
+     "iPad Air (3.ª generación)",
+     "iPad Air (4.ª generación)",
+     "iPad Air (5.ª generación)",
+     "iPad Air 11 (M2)",
+     "iPad Air 13 (M2)",
+     "iPad Air 11 (M3)",
+     "iPad Air 13 (M3)",
+     "iPad Air 11 (M4)",
+     "iPad Air 13 (M4)",
+     "iPad Pro 10.5 (2017)",
+     "iPad Pro 11 (1.ª generación, 2018)",
+     "iPad Pro 11 (2.ª generación, 2020)",
+     "iPad Pro 12.9 (4.ª generación, 2020)",
+     "iPad Pro 11 (3.ª generación, M1)",
+     "iPad Pro 12.9 (5.ª generación, M1)",
+     "iPad Pro 11 (4.ª generación, M2)",
+     "iPad Pro 12.9 (6.ª generación, M2)",
+     "iPad Pro 11 (M4)",
+     "iPad Pro 13 (M4)",
+     "iPad Pro 11 (M5)",
+     "iPad Pro 13 (M5)"
+    ],
+    "fuentes": [
+     "https://www.oncity.com/ipad-9th-gen-apple-64gb-wifi-space-gray-167975/p",
+     "https://www.carrefour.com.ar/apple-ipad-10-gen-chip-a14-64gb-1751757/p",
+     "https://www.naldo.com.ar/tablet-apple-ipad-11-pulgadas-chip-a16-liquid-retina-128gb-wi-fi-6-50230/p",
+     "https://www.oncity.com/tablet-apple-ipad-mini-6ta-generacion-8-3-pulgadas-256gb-wi-fi-cellular-8-gb-ram-a15-bionic-167978/p",
+     "https://www.carrefour.com.ar/ipad-mini-apple-chip-a17-pro-7th-gen-8-3--128gb-wi-fi-starlight-1781176/p",
+     "https://www.fravega.com/ipad-air-10-9-wi-fi-cellular-256gb--5ta-gen--space-grey-990017210/p",
+     "https://www.gsmarena.com/apple-phones-48.php"
+    ]
+   },
+   {
+    "marca": "Samsung",
+    "modelos": [
+     "Galaxy Tab A 10.5 (2018)",
+     "Galaxy Tab A 10.1 (2019)",
+     "Galaxy Tab A7 10.4",
+     "Galaxy Tab A7 Lite",
+     "Galaxy Tab A8 10.5",
+     "Galaxy Tab A9",
+     "Galaxy Tab A9+",
+     "Galaxy Tab A11",
+     "Galaxy Tab A11+",
+     "Galaxy Tab S4",
+     "Galaxy Tab S5e",
+     "Galaxy Tab S6",
+     "Galaxy Tab S6 Lite (2020 / 2022 / 2024)",
+     "Galaxy Tab S7",
+     "Galaxy Tab S7+",
+     "Galaxy Tab S7 FE",
+     "Galaxy Tab S8",
+     "Galaxy Tab S8+",
+     "Galaxy Tab S8 Ultra",
+     "Galaxy Tab S9",
+     "Galaxy Tab S9+",
+     "Galaxy Tab S9 Ultra",
+     "Galaxy Tab S9 FE",
+     "Galaxy Tab S9 FE+",
+     "Galaxy Tab S10+",
+     "Galaxy Tab S10 Ultra",
+     "Galaxy Tab S10 FE",
+     "Galaxy Tab S10 FE+",
+     "Galaxy Tab S10 Lite",
+     "Galaxy Tab S11",
+     "Galaxy Tab S11 Ultra",
+     "Galaxy Tab S12+",
+     "Galaxy Tab S12 Ultra"
+    ],
+    "fuentes": [
+     "https://www.carrefour.com.ar/tablet-samsung-galaxy-tab-a-sm-t510-black/p",
+     "https://www.coppel.com.ar/tablet-samsung-tab-a7-10-4--3gb-64gbsm-t500-827622/p",
+     "https://www.coppel.com.ar/tablet-samsung-galaxy-tab-a7-lite-plateada-833291/p",
+     "https://www.coppel.com.ar/tablet-samsung-galaxy-tab-a8-10-5--4gb-64gb--sm-x200-831999/p",
+     "https://www.oncity.com/tablet-samsung-galaxy-a9---sm-x110n-8-7--64-gb-gris-150226/p",
+     "https://www.oncity.com/tablet-samsung-galaxy-a9----sm-x210n-11--64-gb-gris-150228/p",
+     "https://www.gsmarena.com/samsung-phones-9.php"
+    ]
+   },
+   {
+    "marca": "Lenovo",
+    "modelos": [
+     "Tab E10 (TB-X104F)",
+     "Tab M7",
+     "Tab M8 (HD) TB-8505F",
+     "Tab M8 (4.ª gen)",
+     "Tab M10 HD (TB-X505F)",
+     "Tab M10 FHD Plus (TB-X606F)",
+     "Tab M10 HD (2.ª gen) TB-X306F",
+     "Tab M10 (3.ª gen)",
+     "Tab M9",
+     "Tab M11",
+     "Tab P11 (TB-J606F)",
+     "Tab P11 Plus",
+     "Tab K11",
+     "Tab One (8.7\")",
+     "Tab (10.1\", TB311FU)",
+     "Tab Plus (11.5\")",
+     "Idea Tab (11\", TB336FU)",
+     "Idea Tab Pro (12.7\")",
+     "Idea Tab Plus (12.1\")",
+     "Yoga Smart Tab (YT-X705F)",
+     "Yoga Tab 11",
+     "Yoga Tab Plus"
+    ],
+    "fuentes": [
+     "https://www.carrefour.com.ar/tablet-lenovo-7-essential-tb-7304f-negro/p",
+     "https://www.coppel.com.ar/tablet-lenovo-tb8304f-825727/p",
+     "https://www.coppel.com.ar/tablet-lenovo-tb-x104f-825085/p",
+     "https://www.coppel.com.ar/tablet-lenovo-tab-m7-tb7305f-825581/p",
+     "https://www.coppel.com.ar/tablet-lenovo-8--2gb-32gb-m8-tb-8505f-831451/p",
+     "https://www.coppel.com.ar/tablet-lenovo-8--m8-4th-gen-4gb-64gb--folio-case---film-846945/p",
+     "https://www.gsmarena.com/lenovo-phones-73.php"
+    ]
+   },
+   {
+    "marca": "Xiaomi",
+    "modelos": [
+     "Pad 5",
+     "Pad 6",
+     "Pad 7",
+     "Pad 7 Pro",
+     "Pad 8",
+     "Redmi Pad",
+     "Redmi Pad SE",
+     "Redmi Pad Pro",
+     "Redmi Pad 2",
+     "Redmi Pad 2 Pro",
+     "Poco Pad"
+    ],
+    "fuentes": [
+     "https://www.carrefour.com.ar/tablet-xiaomi-11-mi-pad-5-6gb-128gb-gris/p",
+     "https://www.oncity.com/tablet-xiaomi-pad-7-11-2-pulgadas-snapdragon-7--gen-3-8gb-ram-128gb-167982/p",
+     "https://www.carrefour.com.ar/tablet-xiaomi-mi-pad-7-pro-8gb-256gb-11-2-pulgadas-1773643/p",
+     "https://www.oncity.com/tablet-xiaomi-pad-8-11-2-pulgadas-snapdragon-8s-gen-4-8gb-ram-128gb-wi-fi-167986/p",
+     "https://www.oncity.com/tablet-xiaomi-pad-8-pro-11-2-pulgadas-12gb-512gb-167985/p",
+     "https://www.cetrogar.com.ar/tablet-xiaomi-redmi-pad-pro-12-6gb-128gb-cm4823/p",
+     "https://www.gsmarena.com/xiaomi-phones-80.php"
+    ]
+   },
+   {
+    "marca": "Huawei",
+    "modelos": [
+     "MediaPad T3 7",
+     "MediaPad M3 Lite 10",
+     "MatePad T8",
+     "MatePad 11",
+     "MatePad SE 11",
+     "MatePad 11.5"
+    ],
+    "fuentes": [
+     "https://www.jumbo.com.ar/tablet-huawei-7-mediapad-t3/p",
+     "https://www.jumbo.com.ar/tablet-huawei-m3-lite-10/p",
+     "https://www.naldo.com.ar/tablet-matepad-11-8-128gb-blue-spen-406908-1/p",
+     "https://www.fravega.com/tablet-huawei-matepad-se-11--128-8gb-nebula-gray-990484591/p",
+     "https://www.gsmarena.com/huawei-phones-58.php"
+    ]
+   },
+   {
+    "marca": "Motorola",
+    "modelos": [
+     "Moto Tab G20",
+     "Moto Tab G62",
+     "Moto Tab G70",
+     "Moto Pad 60 Pro"
+    ],
+    "fuentes": [
+     "https://www.gsmarena.com/motorola-phones-4.php"
+    ]
+   },
+   {
+    "marca": "TCL",
+    "modelos": [
+     "Tab 7 Lite",
+     "Tab 10 Gen 2",
+     "Tab 10L",
+     "Tab 10L Gen 4",
+     "NxtPaper 11",
+     "NxtPaper 11 Gen 2",
+     "NxtPaper 14",
+     "Tab A1",
+     "Tab A1 Plus"
+    ],
+    "fuentes": [
+     "https://www.carrefour.com.ar/tablet-tcl-7-lite-16-1gb-9309x-2alcar1-negra-1655434/p",
+     "https://www.carrefour.com.ar/tablet-tcl-tab-10-5g-10-1”-32gb-4gb-ram-android-12-negra-1767838/p",
+     "https://www.oncity.com/tablet-tcl-tab10-gen2-10-4--64-gb-negro-151750/p",
+     "https://www.carrefour.com.ar/tablet-tcl-tab-10l-future-dusk-4-8-128gb---parlante-bt-hune---corteza--combo---1775762/p",
+     "https://www.oncity.com/tablet-tcl-10l-gen-4---tpu-case-10-1--128-gb-future-dusk-158239/p",
+     "https://www.coppel.com.ar/tablet-tcl-nxtpaper-11-11--4gb-128gb-dark-gray-846236/p",
+     "https://www.gsmarena.com/tcl-phones-123.php"
+    ]
+   },
+   {
+    "marca": "Alcatel",
+    "modelos": [
+     "1T 7",
+     "1T 10",
+     "3T 10"
+    ],
+    "fuentes": [
+     "https://www.coppel.com.ar/tablet-alcatel-1t-7-16gb-bluish-black-829072/p",
+     "https://www.fravega.com/tablet-alcatel-1t10-8091-16-1gb-negro-990015864/p",
+     "https://www.jumbo.com.ar/tablet-alcatel-7-pixi-4-quad-core-a-7-8gb-1gb/p",
+     "https://www.jumbo.com.ar/tablet-alcatel-7-pixi-3-8gb-1gb-wifi-bluetooth-android-4-4/p",
+     "https://www.gsmarena.com/alcatel-phones-5.php"
+    ]
+   },
+   {
+    "marca": "Amazon",
+    "modelos": [
+     "Fire 7 (2017)",
+     "Fire HD 8 (2022)",
+     "Fire HD 10 (2021)"
+    ],
+    "fuentes": [
+     "https://www.fravega.com/tablet-amazon-fire-hd-8-64gb-12va-gen-rosa-22716965/p",
+     "https://www.carrefour.com.ar/tablet-10-amazon-3gb-32gb-t76n2b-fire-hd-black/p",
+     "https://www.gsmarena.com/amazon-phones-76.php"
+    ]
+   },
+   {
+    "marca": "Microsoft",
+    "modelos": [
+     "Surface Pro (5.ª generación)",
+     "Surface Pro 6",
+     "Surface Pro 7",
+     "Surface Pro 8",
+     "Surface Pro 11 (Snapdragon X)"
+    ],
+    "fuentes": [
+     "https://www.fravega.com/laptop-microsoft-surface-pro-fjr-00001-intel-core-m-4gb-128g-plateado-23266194/p",
+     "https://www.fravega.com/notebook-microsoft-surface-pro-6-128gb-intel-core-ultra-delg-platino-23266088/p",
+     "https://www.fravega.com/tablet-microsoft-surface-pro-7-i3-10ª-gen-4gb-128gb-ssd-tact-platino-23270867/p",
+     "https://www.fravega.com/laptop-2-en-1-microsoft-surface-pro-8-intel-core-22939757/p",
+     "https://www.fravega.com/tablet-microsoft-surface-pro-x-13-sq1-256gb-windows-10-negro-mate-23270883/p",
+     "https://www.fravega.com/tablet-microsoft-surface-pro-10-intel-core-ultra-7-22934253/p",
+     "https://www.microsoft.com/es-ar/surface"
+    ]
+   },
+   {
+    "marca": "Acer",
+    "modelos": [
+     "Iconia Tab M10 (M10-11)",
+     "Iconia V10",
+     "Iconia X12"
+    ],
+    "fuentes": [
+     "https://www.jumbo.com.ar/tablet-acer-7-b1-770-1gb-16gb-android-5-0/p",
+     "https://www.naldo.com.ar/tablet-m10-10-1-m10-11-k01z-4-64gb-406405/p",
+     "https://www.fravega.com/tablet-acer-iconia-tab-p10-10-4-2k-4gb-64gb-android-12-gris-23271168/p",
+     "https://www.cetrogar.com.ar/tablet-acer-iconia-v10-10-1-4gb-128gb-cm4782/p",
+     "https://www.oncity.com/tablet-acer-iconia-x12-126--8gb-ram-128gb-android-14-nt-lhual-002-147003/p"
+    ]
+   },
+   {
+    "marca": "Philco",
+    "modelos": [
+     "TP7A6",
+     "TP7A464",
+     "TP10A332",
+     "TP10A464"
+    ],
+    "fuentes": [
+     "https://www.coppel.com.ar/tablet-philco-tp7a6-7--1gb-16gb-android-10-826995/p",
+     "https://www.coppel.com.ar/tablet-philco-94tp7a464-7--4gb-64gb-846821/p",
+     "https://www.jumbo.com.ar/tablet-philco-10-1-tp10a3-quad-core-ram-1g/p",
+     "https://www.coppel.com.ar/tablet-philco-94tp10a332-859753/p",
+     "https://www.coppel.com.ar/tablet-philco-94tp10a464-10--4gb-64gb-846831/p",
+     "https://www.carrefour.com.ar/tablet-philco-10-2gb-32gb-tp10f-negro/p",
+     "https://www.megatone.net/producto/tablet-philco-10-pulgadas-64-gb-tp10a464_TAB1064PLO/",
+     "https://www.fravega.com/p/tablet-philco-7-tp7a464-4gb-64gb-700954/"
+    ]
+   },
+   {
+    "marca": "Noblex",
+    "modelos": [
+     "TN11A8128 (11\")",
+     "TN11A6128 (11\")",
+     "Lilypad Toy Story 5 (10\")"
+    ],
+    "fuentes": [
+     "https://www.coppel.com.ar/tablet-noblex-lilypad-toy-story-5-10--ips-6gb-64gb-854841/p",
+     "https://www.jumbo.com.ar/tablet-noblex-7-t7a3ist-starwars-the-dar/p",
+     "https://www.jumbo.com.ar/tablet-noblex-10-1-t10a5i-intel-quad-cor/p",
+     "https://www.mercadolibre.com.ar/blog/compare/lenovo-idea-tab-plus-vs-noblex-tn11a8128",
+     "https://www.fravega.com/p/tablet-noblex-11-8gb-128gb-incell-ips-gris-metal-con-funda-tn11a6128-990226396/"
+    ]
+   },
+   {
+    "marca": "X-View",
+    "modelos": [
+     "Proton Neon Pro Go (7\")",
+     "Proton Tungsten Max Pro (10\")",
+     "Titanium Colors Max (10\")",
+     "Quantum Q7S (7\")",
+     "Pro Tab 10"
+    ],
+    "fuentes": [
+     "https://www.carrefour.com.ar/tablet-x-view-7-2gb-32gb-proton-neon-pro-go-borgona/p",
+     "https://www.naldo.com.ar/tablet-prot-tungsten-max-pro-10-3-32gb-406250/p",
+     "https://www.carrefour.com.ar/tablet-x-view-10-2gb-32gb-titanium-colors-max/p",
+     "https://www.carrefour.com.ar/tablet-xview-10-1gb-16gb-titanium-color-go/p",
+     "https://www.fravega.com/tablet-x-view-quantum-q7s-64g-bordo----990304931/p",
+     "https://www.oncity.com/tablet-x-view-pro-tab-10-4gb-ram-64gb-rom-android-14---azul-162826/p",
+     "https://www.fravega.com/p/tablet-xview-protab10-4gb-64gb-10-hd-701199/"
+    ]
+   },
+   {
+    "marca": "Exo",
+    "modelos": [
+     "Wave I101 T2",
+     "Wave i101GMC",
+     "Wave I726 (7\")"
+    ],
+    "fuentes": [
+     "https://www.coppel.com.ar/tablet-exo-wave-i101-t2-4g-lte-839231/p",
+     "https://www.naldo.com.ar/tablet-exo-i101gmc-10-1”-octa-core-4gb-ram-64gb-4g-lte-android14-46571/p",
+     "https://www.carrefour.com.ar/tablet-exo-wave-t4-10--octa-core-a523-4gb-ram-64gb-android14-1752998/p",
+     "https://www.coppel.com.ar/tablet-exo-wave-i726-7--2gb-16gb-a12go-839248/p",
+     "https://www.jumbo.com.ar/tablet-exo-wave-i007t/p"
+    ]
+   },
+   {
+    "marca": "BGH",
+    "modelos": [
+     "Q10 (10\")",
+     "Positivo BGH T790 (7\")"
+    ],
+    "fuentes": [
+     "https://www.carrefour.com.ar/tablet-bgh-q10-ips-64gb-android-11-2gb-10pulg-1742927/p",
+     "https://www.carrefour.com.ar/tablet-7-positivo-bgh-2gb-32gb-t790/p",
+     "https://www.carrefour.com.ar/tablet-positivo-bgh-7-1gb-16gb-t770k/p",
+     "https://www.jumbo.com.ar/tablet-positivo-bgh-8-y400-intel/p"
+    ]
+   },
+   {
+    "marca": "Kanji",
+    "modelos": [
+     "Pampa (10.1\")",
+     "Ailu Max (9\")"
+    ],
+    "fuentes": [
+     "https://www.carrefour.com.ar/tablet-kanji-101-1gb-16gb-pampa-negro/p",
+     "https://www.carrefour.com.ar/tablet-kanji-9-1gb-16gb-kj-ailumax-azul/p",
+     "https://www.carrefour.com.ar/tablet-kaji-10-2gb-32gb-lander-3g-negro/p"
+    ]
+   }
+  ],
+  "laptop": [
+   {
+    "marca": "Lenovo",
+    "modelos": [
+     "IdeaPad 1 14",
+     "IdeaPad 1 15 (15IJL7 / 15IAU7 / 15AMN7)",
+     "IdeaPad 3 14",
+     "IdeaPad 3 15 (15ITL6 / 15ALC6)",
+     "IdeaPad Slim 3 14",
+     "IdeaPad Slim 3 15 (15IAH8 / 15AMN8 / 15IRU8)",
+     "IdeaPad Slim 5",
+     "IdeaPad Flex 5",
+     "V15 G3",
+     "V15 G4",
+     "V15 G5",
+     "ThinkPad E14",
+     "ThinkPad E16",
+     "ThinkPad T14",
+     "ThinkPad X1 Carbon",
+     "ThinkBook 14",
+     "ThinkBook 16",
+     "Yoga 7 / 7i",
+     "Yoga Slim 7",
+     "LOQ 15",
+     "Legion 5 / 5i",
+     "Chromebook"
+    ],
+    "fuentes": [
+     "https://www.oncity.com/notebook-lenovo-ideapad-1-intel-celeron-n4020-4gb-ram-128gb-14-pulgadas-168779/p",
+     "https://www.oncity.com/notebook-lenovo-ideapad-1-15ijl7-15-6-pulgadas-intel-celeron-n4500-20gb-ram-1tb-ssd-windows-11-home-168818/p",
+     "https://www.coppel.com.ar/notebook-lenovo-ideapad-3i-14--fhd-ci3-8gb-1-tb-5400--256-gb-ssd-82h701amar--837997/p",
+     "https://www.oncity.com/notebook-lenovo-ideapad-3i-intel-core-i5-1235u-8gb-ram-512gb-ssd-15-6-pulgadas-fhd-windows-11-pro-168715/p",
+     "https://www.oncity.com/laptop-lenovo-ideapad-slim-3i-14-pulgadas-16gb-ram-512gb-ssd-168769/p",
+     "https://www.naldo.com.ar/note-ip3-15amn8-r5-15-6-8-512gb-w11-407214/p"
+    ]
+   },
+   {
+    "marca": "HP",
+    "modelos": [
+     "14-dq",
+     "14-em",
+     "14-ep (Pavilion x360 14)",
+     "15-dw",
+     "15-dy",
+     "15-ef",
+     "15-fc",
+     "15-fd",
+     "Victus 15-fa",
+     "Victus 15-fb",
+     "240 G9",
+     "250 G9",
+     "250 G10",
+     "255 G10",
+     "ProBook 440 G11",
+     "ProBook 445 G10",
+     "EliteBook 840",
+     "Pavilion 15",
+     "Pavilion x360",
+     "Envy x360",
+     "Victus 16",
+     "Omen",
+     "OmniBook 3",
+     "Chromebook 14"
+    ],
+    "fuentes": [
+     "https://www.oncity.com/notebook-hp-14-dq6105dx-14--hd-intel-n150-4-gb-ram-128-gb-ufs-windows-11-home-s-pale-rose-gold-163112/p",
+     "https://www.coppel.com.ar/notebook-hp-14--celeron-n4020-4gb-128gb-w10h-14-cf2531la-4g128ssd-831311/p",
+     "https://www.oncity.com/notebook-hp-14-em0027la---a4gv3la-amd-r5-154186/p",
+     "https://www.oncity.com/notebook-hp-n150-4gb-ram-128gb-ufs-14-14-ep2111wm-rosa-166852/p",
+     "https://www.carrefour.com.ar/notebook-hp-156-intel-i7-8gb-1tb-15-da0062la/p",
+     "https://www.coppel.com.ar/notebook-hp-15-6--ci7-8gb-512gb-ssd-15-dw1084la-833134/p"
+    ]
+   },
+   {
+    "marca": "ASUS",
+    "modelos": [
+     "Vivobook 14 (X1404 / X1402)",
+     "Vivobook 15 (X1504 / X1502)",
+     "Vivobook 16 (X1605 / F1605)",
+     "Vivobook 16X",
+     "Vivobook Go 14 (E1404 / E410)",
+     "Vivobook Go 15 (E1504 / E510)",
+     "VivoBook 15 X515EA / X515MA",
+     "VivoBook 15 X509",
+     "Zenbook 14",
+     "Zenbook Duo",
+     "TUF Gaming F15",
+     "TUF Gaming F16",
+     "TUF Gaming A15",
+     "TUF Gaming A16",
+     "ROG Strix G16",
+     "ROG Zephyrus",
+     "Chromebook"
+    ],
+    "fuentes": [
+     "https://www.oncity.com/notebook-asus-vivobook-14-pulgadas-fhd-intel-core-i3-1215u-8gb-ram-256gb-ssd-windows-11-home-168182/p",
+     "https://www.oncity.com/notebook-asus-vivobook-15-amd-ryzen-7-7840hs-8gb-512gb-win-167754/p",
+     "https://www.oncity.com/notebook-asus-vivobook-16-intel-core-i7-16gb-ram-2tb-ssd-168164/p",
+     "https://www.oncity.com/laptop-asus-vivobook-16x-16-pulgadas-intel-core-i7-1355u-16gb-ram-1tb-ssd-windows-11-pro-168165/p",
+     "https://www.coppel.com.ar/notebook-asus-14--celeron--4gb-128ssd-e410-848182/p",
+     "https://www.oncity.com/notebook-asus-e1504fa-bq2783-ryzen-5-40-8gb-512gb-ssd-win-167760/p"
+    ]
+   },
+   {
+    "marca": "Acer",
+    "modelos": [
+     "Aspire 3 (A315-xx)",
+     "Aspire 5 A515 (A515-54 / A515-55)",
+     "Aspire Go 15",
+     "Aspire Lite 15",
+     "Aspire 14 AI",
+     "Nitro 5",
+     "Nitro V (15 / 16)",
+     "Swift 3",
+     "Swift Go",
+     "Predator Helios",
+     "Chromebook"
+    ],
+    "fuentes": [
+     "https://www.coppel.com.ar/notebook-acer-15-6--i5-8gb-512gb-a315-59-56nj-847781/p",
+     "https://www.coppel.com.ar/notebook-acer-aspire-5-15-6--ci5-10210u-8gb-256ssd-nxhmdal01u-a515-54-55hz-839451/p",
+     "https://www.oncity.com/notebook-acer-aspire-go-15-ryzen-7-7730u-16gb-512gb-win-167752/p",
+     "https://www.oncity.com/notebook-acer-aspire-lite-14-al14-32p-38h9-intel-core-i3-157406/p",
+     "https://www.oncity.com/notebook-acer-aspire-lite-15-156-fhd-intel-core-3-n350-8gb-ram-128gb-ssd-windows-11-plata-clara-light-silver-151299/p",
+     "https://www.oncity.com/notebook-acer-aspire-14-ai-a14-52mt-59dp-proc-intel-core-ultra-5-226v-16gb-lpddr5x-1tb-ssd-pantalla-14-tactil-wuxga-graficos-intel-arc-gris-166856/p"
+    ]
+   },
+   {
+    "marca": "Dell",
+    "modelos": [
+     "Inspiron 15 3511",
+     "Inspiron 15 3520",
+     "Inspiron 15 3530",
+     "Inspiron 15 3535",
+     "Inspiron 14 7440",
+     "Vostro 3400",
+     "Vostro 3500",
+     "Latitude 3410",
+     "Latitude 5520",
+     "XPS 13",
+     "15 (DC15250)",
+     "16 (DC16250 / DC16255)",
+     "16 Plus"
+    ],
+    "fuentes": [
+     "https://www.coppel.com.ar/notebook-dell-inspiron-3501-i3-1115g4-15-6--ci3-4-gb-1tb-hdd-w10h-834343/p",
+     "https://www.naldo.com.ar/laptop-dell-inspiron-3511-intel-core-i5-32gb-ram-1tb-ssd-15-6-pulgadas-pantalla-tactil-windows-11-50920/p",
+     "https://www.coppel.com.ar/notebook-dell-inspiron-3515-ryzen-7-15-6--8gb-512gb-w11-m8hw4--834335/p",
+     "https://www.oncity.com/notebook-dell-inspiron-15-3520-15-6-pulgadas-intel-core-i5-1235u-8gb-ram-512gb-ssd-windows-11-168464/p",
+     "https://www.oncity.com/notebook-dell-inspiron-15-3530-15-6-pulgadas-tactil-intel-core-i7-1355u-32gb-ram-1tb-ssd-windows-11-pro-168467/p",
+     "https://www.oncity.com/notebook-dell-inspiron-15-3535-15-6-pulgadas-fhd-amd-ryzen-5-7520u-8gb-ram-512gb-ssd-windows-11-home-168465/p"
+    ]
+   },
+   {
+    "marca": "Apple",
+    "modelos": [
+     "MacBook Air 13 (M1, 2020)",
+     "MacBook Air 13 (M2, 2022)",
+     "MacBook Air 15 (M2, 2023)",
+     "MacBook Air 13 (M3)",
+     "MacBook Air 13 (M4)",
+     "MacBook Air 15 (M4)",
+     "MacBook Air 13 (M5)",
+     "MacBook Air 15 (M5)",
+     "MacBook Pro 13 (Intel, 2017)",
+     "MacBook Pro 13 (M1)",
+     "MacBook Pro 14 (M1 Pro)",
+     "MacBook Pro 14 (M4)",
+     "MacBook Pro 14 (M4 Pro)",
+     "MacBook Pro 14 (M5)"
+    ],
+    "fuentes": [
+     "https://www.fravega.com/macbook-air-apple-m1-13-retina-8gb-512gb-22724834/p",
+     "https://www.carrefour.com.ar/macbook-air-13--apple-m2-cpu-8core-gpu-10core-512gb-24gb-negro-1760923/p",
+     "https://www.oncity.com/notebook-apple-macbook-air-15-pulgadas-chip-m2-16gb-memoria-unificada-256gb-ssd-161612/p",
+     "https://www.carrefour.com.ar/macbook-air-13-m3-8-ram-256gbssd-gris/p",
+     "https://www.fravega.com/macbook-air-15-m3-8-cpu-10-gpu-16gb--256gb-ssd---gris-espaci-990407791/p",
+     "https://www.oncity.com/apple-macbook-air-13-6----m4---10c-cpu---8c-gpu---16gb---256gb---silver-69056/p"
+    ]
+   },
+   {
+    "marca": "Samsung",
+    "modelos": [
+     "Galaxy Book3",
+     "Galaxy Book3 Pro",
+     "Galaxy Book4",
+     "Galaxy Book4 360",
+     "Galaxy Book5 Pro",
+     "Galaxy Chromebook Go"
+    ],
+    "fuentes": [
+     "https://www.cetrogar.com.ar/notebook-samsung-galaxy-book3-15-6-i5-8-512-silver-cm4533/p",
+     "https://www.cetrogar.com.ar/notebook-samsung-galaxy-book3-pro-ci7-14-32-1tb-graphite-cm4829/p",
+     "https://www.oncity.com/notebook-samsung-galaxy-book4-15-6-intel-core-i3-ram-8-gb-135530/p",
+     "https://www.fravega.com/notebook-2-en-1-samsung-galaxy-book4-360-intel-23026659/p",
+     "https://www.carrefour.com.ar/notebook-samsung-galaxy-book4-edge-15-6-16gb-512gb-snapdragon-w11-1778950/p",
+     "https://www.oncity.com/laptop-samsung-galaxy-book5-pro-16-intel-core-7-16gb-512gb-167936/p"
+    ]
+   },
+   {
+    "marca": "MSI",
+    "modelos": [
+     "Cyborg 15",
+     "Katana 15",
+     "Thin 15 / Thin A15",
+     "Prestige 16",
+     "GF65 Thin"
+    ],
+    "fuentes": [
+     "https://www.oncity.com/notebook-msi-msi-cyborg-15-b2rwfkg-7-240h-48gb-1tb-rtx-5060-165822/p",
+     "https://www.fravega.com/notebook-gamer-msi-katana-15-6-pulgadas-intel-core-22925268/p",
+     "https://www.carrefour.com.ar/notebook-gamer-msi-thin-b13uc-1000-156-4-gb-intel-core-i5-13420h-rtx-3050-1756026/p",
+     "https://www.fravega.com/notebook-convertible-msi-prestige-16-flip-ai--22946682/p",
+     "https://www.fravega.com/laptop-msi-raider-ge68hx-16-i9-14900hx-rtx-4070-22717981/p",
+     "https://www.fravega.com/laptop-gaming-msi-crosshair-15-intel-i7-rtx-3060-16gb-gris-titanium-23270541/p"
+    ]
+   },
+   {
+    "marca": "Microsoft",
+    "modelos": [
+     "Surface Laptop 4",
+     "Surface Laptop 5",
+     "Surface Laptop (7.ª edición, Snapdragon X)"
+    ],
+    "fuentes": [
+     "https://www.fravega.com/laptop-microsoft-surface-laptop-4-13-5-i5-8gb-512gb-ssd-platino-23265980/p",
+     "https://www.fravega.com/laptop-microsoft-surface-laptop-5-i7-1265u-16gb-22717819/p",
+     "https://www.fravega.com/laptop-microsoft-surface-laptop-2024-snapdragon-x-22878131/p"
+    ]
+   },
+   {
+    "marca": "LG",
+    "modelos": [
+     "gram 14 (14Z90U)",
+     "gram 16 (16Z90T)",
+     "gram 17 (17Z90T)"
+    ],
+    "fuentes": [
+     "https://www.fravega.com/laptop-lg-gram-14z90u-intel-core-ultra-7-32gb-ram-22887802/p",
+     "https://www.fravega.com/notebook-lg-gram-15-6-intel-core-ultra-7-64gb-ram-22937066/p",
+     "https://www.fravega.com/notebook-lg-gram-16z90t-g-aab4u1-intel-core-ultra-22940074/p",
+     "https://www.fravega.com/notebook-lg-gram-17-ultra-7-258v-32gb-ram-8tb-ssd-23001884/p",
+     "https://www.fravega.com/notebook-convertible-lg-gram-16t90q-intel-core-i7-22939896/p"
+    ]
+   },
+   {
+    "marca": "Exo",
+    "modelos": [
+     "Smart XR2",
+     "Smart XQ3H",
+     "Smart XQ3J",
+     "Smart L65",
+     "M48 Plus"
+    ],
+    "fuentes": [
+     "https://www.oncity.com/notebook-exo-smart-xr2-intel-celeron-150795/p",
+     "https://www.carrefour.com.ar/notebook-exo-15-6-i3-smart-xq3h-2-8gb-256gb-ssd-gris-695622/p",
+     "https://www.coppel.com.ar/notebook-exo-15-6-i3-xq3j-c382-8gb-256gb-w11-850055/p",
+     "https://www.carrefour.com.ar/notebook-exo-15-ci5-1135g7-8gb-256gb-smart-xq5c-10/p",
+     "https://www.carrefour.com.ar/notebook-exo-14-smart-l65-cel-4020-4gb-64gb-gris/p",
+     "https://www.carrefour.com.ar/notebook-exo-14-smart-l69-cel-4020-4gb-64gb--1tb-gris/p"
+    ]
+   },
+   {
+    "marca": "BGH",
+    "modelos": [
+     "Positivo BGH AT510",
+     "Positivo BGH AT520LN",
+     "Positivo BGH AT550",
+     "Positivo BGH A1100"
+    ],
+    "fuentes": [
+     "https://www.carrefour.com.ar/notebook-positivo-bgh-14-atom-x5-z8350-2gb-32gb-at300b-gris/p",
+     "https://www.carrefour.com.ar/notebook-14-bgh-positivo-4gb-64gb-at510-negra/p",
+     "https://www.carrefour.com.ar/notebook-positivo-bgh-intel-celeron-at520ln-4gb-ram-128gb-ssd-windows-11-home-1756048/p",
+     "https://www.carrefour.com.ar/notebook-positivo-bgh-at525ln-intel-celeron-256gb-windows-11-home-4gb-ram/p",
+     "https://www.carrefour.com.ar/notebook-positivo-bgh-14-celeron-n3350-4-gb-500-gb-at550-gris/p",
+     "https://www.carrefour.com.ar/notebook-positivo-bgh-14-intel-celeron-4gb-500gb-a1100i/p"
+    ]
+   },
+   {
+    "marca": "Banghó",
+    "modelos": [
+     "Max L4",
+     "Max L5",
+     "Bes T4 Pro",
+     "Bes T5 Pro"
+    ],
+    "fuentes": [
+     "https://www.coppel.com.ar/notebook-bangho-max-l4-i1-14--celeron-n4020-4gb-120gb-ssd-w10h-826766/p",
+     "https://www.carrefour.com.ar/notebook-max-l5-i7-1751990/p",
+     "https://www.carrefour.com.ar/notebook-bes-pro-t4-i7-1659702/p",
+     "https://www.carrefour.com.ar/notebook-bes-pro-t5-i7-1659873/p",
+     "https://www.carrefour.com.ar/notebook-bes-pro-x4-i7-1659874/p",
+     "https://www.carrefour.com.ar/notebook-gamer-i7-gm-15z13-rtx-3050-1754330/p"
+    ]
+   },
+   {
+    "marca": "Noblex",
+    "modelos": [
+     "N14W21",
+     "N14WC1128",
+     "N14X3000",
+     "N15WI3256F"
+    ],
+    "fuentes": [
+     "https://www.coppel.com.ar/notebook-noblex-14-celeron-3350-4gb-500gb-w10h-94n14wd21-828629/p",
+     "https://www.coppel.com.ar/notebook-noblex-14--celeron-n3350-4gb-128gb-ssd-w10h-94n14wce128-829412/p",
+     "https://www.carrefour.com.ar/notebook-noblex-14-cel-n4020-4gb-128gb-n14wc1128ar/p",
+     "https://www.carrefour.com.ar/notebook-noblex-intel-celeron-n4020c-4gb-ram-128gb-ssd-n14x1010-1756041/p",
+     "https://www.coppel.com.ar/notebook-noblex-14-1-core-i31115g4-8gb-256-gb-91n14x3000-839329/p",
+     "https://www.carrefour.com.ar/notebook-noblex-15-ci3-10110u-4gb-256gb-n15wi3256f/p",
+     "https://www.mercadolibre.com.ar/blog/compare/lenovo-idea-tab-plus-vs-noblex-tn11a8128",
+     "https://www.fravega.com/p/tablet-noblex-11-8gb-128gb-incell-ips-gris-metal-con-funda-tn11a6128-990226396/"
+    ]
+   },
+   {
+    "marca": "Philco",
+    "modelos": [
+     "N14P4500",
+     "PHN14C1E"
+    ],
+    "fuentes": [
+     "https://www.oncity.com/notebook-philco-14-1--n4500-4gb-ram-128gb-ssd-n14p4500-161662/p",
+     "https://www.jumbo.com.ar/notebook-philco-phn14c1e-intel-pentium-b940-doble-nucleo-4-gb-ddr3-500-gb-placa-de-video-intel-hd/p",
+     "https://www.jumbo.com.ar/notebook-philco-phn14c2e-intel-core-i3-2310-m-4gb-500gb-led-14-1-w7hp-phn14c2e-intel-core-i3-2310/p",
+     "https://www.megatone.net/producto/tablet-philco-10-pulgadas-64-gb-tp10a464_TAB1064PLO/",
+     "https://www.fravega.com/p/tablet-philco-7-tp7a464-4gb-64gb-700954/"
+    ]
+   },
+   {
+    "marca": "Gfast",
+    "modelos": [
+     "N-140",
+     "N-150",
+     "N-321R",
+     "N-537R"
+    ],
+    "fuentes": [
+     "https://www.coppel.com.ar/notebook-gfast-n-130-13-5--celeron-n4020-4gb-128gb-839191/p",
+     "https://www.coppel.com.ar/notebook-gfast-n-140-14--celeron-n4020-4gb-128gb-847828/p",
+     "https://www.coppel.com.ar/notebook-gfast-n-150w-celeron-156-4gb-128gb-859765/p",
+     "https://www.cetrogar.com.ar/notebook-gfast-n152-n4020-cel-4-120gb-15-6-w11-cm4852/p",
+     "https://www.oncity.com/notebook-gfast-n-154r-intel-celeron-157797/p",
+     "https://www.naldo.com.ar/note-n-321r-15-6-r3-3200u-8-240gb-sdd-407179/p"
+    ]
+   },
+   {
+    "marca": "Enova",
+    "modelos": [
+     "C141PP",
+     "C141EK5",
+     "NE14R310"
+    ],
+    "fuentes": [
+     "https://www.coppel.com.ar/notebook-enova-14--celeron-n4020-4gb-128gb-w11h-c141pp-a3s1-840548/p",
+     "https://www.coppel.com.ar/notebook-enova-14-core-i3-8gb-240gb-ssd-c141ek3-i3st-w10h-833835/p",
+     "https://www.coppel.com.ar/notebook-enova-14--ci5-1035g1-8gb--240gb-w10h-c141ek5-sc512-833851/p",
+     "https://www.coppel.com.ar/notebook-enova-ne14-r310-14-r3-08gb-240gb-w11h-850187/p",
+     "https://www.coppel.com.ar/notebook-enova-ne15r510-08240w11h-8gb-240gb-845582/p"
+    ]
+   }
+  ],
+  "televisor": [
+   {
+    "marca": "Samsung",
+    "modelos": [
+     "T4300 HD (UN32T4300A)",
+     "T5300 FHD (UN43T5300A)",
+     "Crystal UHD RU7100 (UN43RU7100G)",
+     "Crystal UHD TU7000 (UN43TU7000G)",
+     "Crystal UHD TU8000 (UN75TU8000G)",
+     "Crystal UHD AU7000 (UN50AU7000G)",
+     "Crystal UHD CU7000 (UN50CU7000G)",
+     "Crystal UHD CU8000 (UN65CU8000G)",
+     "Crystal UHD DU7000 (UN50DU7000G)",
+     "Crystal UHD U8000F (UN55U8000F)",
+     "Crystal UHD U8000H (UN65U8000H)",
+     "F6000 FHD (UN43F6000F)",
+     "H5000 HD (UN32H5000F)",
+     "QLED Q65D (QN55Q65D)",
+     "QLED Q70A (QN65Q70A)",
+     "QLED Q80A (QN65Q80A)",
+     "Neo QLED QN70F (QN55QN70F)",
+     "Neo QLED QN85C (QN55QN85C)",
+     "OLED S90C (QN55S90C)",
+     "The Frame LS03B (QN55LS03B)"
+    ],
+    "fuentes": [
+     "https://www.carrefour.com.ar/smart-tv-samsung-32-hd-un32t4300agczb-negro/p",
+     "https://www.carrefour.com.ar/smart-tv-samsung-t5300-43-t5300-full-hd-1755202/p",
+     "https://www.coppel.com.ar/tv-led-smart-4k-50--samsung-50ru7100gczb-227609/p",
+     "https://www.coppel.com.ar/tv-4k-smart-65-samsung-65mu6100-225622/p",
+     "https://www.carrefour.com.ar/smart-tv-50-samsung-4k-50tu7000/p",
+     "https://www.carrefour.com.ar/smart-tv-75-samsung-4k-led-un75tu8000gczb/p"
+    ]
+   },
+   {
+    "marca": "LG",
+    "modelos": [
+     "LM620 HD (32LM620)",
+     "LQ630 HD (32LQ630BPSA)",
+     "LK5700 FHD (43LK5700)",
+     "UM7360 (43UM7360)",
+     "UN7310 (50UN7310)",
+     "UP7750 (50UP7750)",
+     "UQ8050 (50UQ8050PSB)",
+     "UR8750 (50UR8750PSA)",
+     "UA8050 (50UA8050PSA)",
+     "NanoCell NANO80 (55NANO80)",
+     "NanoCell NANO77 (55NANO77SRA)",
+     "QNED80 (55QNED80SRA)",
+     "OLED C5 (OLED65C5PSA)"
+    ],
+    "fuentes": [
+     "https://www.carrefour.com.ar/smart-tv-lg-32-hd-32lm620-blanco/p",
+     "https://www.cetrogar.com.ar/smart-tv-led-32-lg-32lq630bpsa-hd-tv2964/p",
+     "https://www.carrefour.com.ar/smart-tv-lg-49-fhd-lk5700/p",
+     "https://www.coppel.com.ar/tv-led-4k-smart-43-lg-43uk6300-226726/p",
+     "https://www.carrefour.com.ar/smart-tv-lg-timemachine-43-4k-ultra-hd-4k-43um7360/p",
+     "https://www.carrefour.com.ar/smart-tv-70-lg-4k-70pug6774-77/p"
+    ]
+   },
+   {
+    "marca": "TCL",
+    "modelos": [
+     "S5400 (L32S5400)",
+     "P635 (L55P635)",
+     "P715 (L50P715)",
+     "P725 (L55P725)",
+     "P735 (L55P735)",
+     "P755 (50P755)",
+     "QLED C655 (55C655)",
+     "QLED C715 (L55C715)",
+     "QLED C725 (L55C725)",
+     "QD-Mini LED C755",
+     "V6C (55V6C)",
+     "C6K QD-Mini LED (65C6K)"
+    ],
+    "fuentes": [
+     "https://www.coppel.com.ar/smart-led-tv-32--tcl-l32s5400-f-238333/p",
+     "https://www.jumbo.com.ar/led-42-tcl-l42s6500-b-smart-tv/p",
+     "https://www.carrefour.com.ar/smart-tv-tcl-android-50-4k-l50p615-f-negro/p",
+     "https://www.coppel.com.ar/smart-led-tv-4k-55--tcl-l55p635-f------242144/p",
+     "https://www.carrefour.com.ar/smart-tv-tcl-55-4k-l55p715-f-plata/p",
+     "https://www.carrefour.com.ar/smart-tv-android-55-tcl-4k-l55p725-f/p"
+    ]
+   },
+   {
+    "marca": "Philips",
+    "modelos": [
+     "43PFG5102",
+     "50PUG6102",
+     "32PHD6917 / 6918 (Android)",
+     "32PHD6927 / 6929",
+     "43PFD6918 / 6927 / 6929",
+     "40PFD6920 (Google TV)",
+     "50PUD7406 / 55PUD7406",
+     "50PUD7408 / 55PUD7408",
+     "55PUD7906 / 65PUD7906",
+     "70PUD7908 (Ambilight)",
+     "OLED 65OLED707"
+    ],
+    "fuentes": [
+     "https://www.carrefour.com.ar/smart-tv-philips-32-hd-32phg5813-77/p",
+     "https://www.coppel.com.ar/smart-tv-philips-43pfg5102-222216/p",
+     "https://www.carrefour.com.ar/smart-tv-philips-50-ultra-hd-4k-50pug6102-77/p",
+     "https://www.jumbo.com.ar/led-55-philips-55pug6801-77-4k-smart-tv-andro/p",
+     "https://www.coppel.com.ar/smart-led-tv-hd-32--philips-32phd6918-238708/p",
+     "https://www.coppel.com.ar/smart-led-tv-32--philips-32phd6927-237507/p"
+    ]
+   },
+   {
+    "marca": "Noblex",
+    "modelos": [
+     "DB32X3000",
+     "DB43X3100",
+     "DJ43X5100",
+     "DJ50X6500",
+     "DK50X7500",
+     "DR32X7000",
+     "DR43X7100",
+     "DR50X8500",
+     "DQ55X9580 (QLED)",
+     "DV32X7080"
+    ],
+    "fuentes": [
+     "https://www.oncity.com/smart-tv-led-roku-noblex-32--hd-1366-x-768-db32x3010-157560/p",
+     "https://www.naldo.com.ar/43-db43x3110-smart-fhd-roku-tv-506273/p",
+     "https://www.oncity.com/smart-tv-noblex-58--android-tv-4k-db58x7580-161805/p",
+     "https://www.coppel.com.ar/tv-smart-43-noblex-dj43x5100-227111/p",
+     "https://www.coppel.com.ar/tv-led-smart-4k-50--noblex-dj50x6500-227731/p",
+     "https://www.carrefour.com.ar/smart-tv-50-noblex-android-4k-dk50x7500/p",
+     "https://www.mercadolibre.com.ar/blog/compare/lenovo-idea-tab-plus-vs-noblex-tn11a8128",
+     "https://www.fravega.com/p/tablet-noblex-11-8gb-128gb-incell-ips-gris-metal-con-funda-tn11a6128-990226396/"
+    ]
+   },
+   {
+    "marca": "Hisense",
+    "modelos": [
+     "HLE3217RT",
+     "A42K VIDAA (43A42K)",
+     "A64H (55A64H)",
+     "A64N (50A64N)",
+     "A6N (65A6N)",
+     "U60H (55U60H)",
+     "QLED Q6N (55Q6N)",
+     "QLED Q6QV (65Q6QV)",
+     "ULED U6QV (55U6QV)"
+    ],
+    "fuentes": [
+     "https://www.jumbo.com.ar/led-32-hisense-hle3217rt-hd-smart-tv/p",
+     "https://www.jumbo.com.ar/led-50-hisense-hle5017rtu-uhd-4k-smart-tv/p",
+     "https://www.carrefour.com.ar/smart-tv-32-hisense-hd-9132a42h/p",
+     "https://www.naldo.com.ar/40-a42k-led-smart-vidaa-fhd-hdmi-505841/p",
+     "https://www.carrefour.com.ar/smart-tv-55-hisense-4k-55a64h/p",
+     "https://www.naldo.com.ar/50-a64n-smart-tv-4k-vidaa-usb-hdmi-bt-505754-1/p"
+    ]
+   },
+   {
+    "marca": "BGH",
+    "modelos": [
+     "BLE3217RT",
+     "BLE4317RTF",
+     "B4319FK5",
+     "B4321FH5A",
+     "B4325FS5A",
+     "B4326FG5G (Google TV)",
+     "B3226G5G",
+     "B5026US6G",
+     "B6026US7G"
+    ],
+    "fuentes": [
+     "https://www.carrefour.com.ar/smart-tv-bgh-32-hd-ble3217rt/p",
+     "https://www.carrefour.com.ar/smart-tv-bgh-43-fhd-ble4317rtf/p",
+     "https://www.jumbo.com.ar/led-49-bgh-ble4917rtf-full-hd-smart-tv/p",
+     "https://www.carrefour.com.ar/smart-tv-43-bgh-fhd-tk4319fk5/p",
+     "https://www.carrefour.com.ar/smart-tv-bgh-43-android-fhd-b4321fh5a-negro/p",
+     "https://www.carrefour.com.ar/smart-tv-bgh-led-android-tv-full-hd-43--b4322fs5a-1755197/p"
+    ]
+   },
+   {
+    "marca": "RCA",
+    "modelos": [
+     "R32GL100",
+     "C50GL100",
+     "C32AND",
+     "C65AND",
+     "QL55TH300 (QLED Google TV)"
+    ],
+    "fuentes": [
+     "https://www.naldo.com.ar/32-r32gl100-f-google-tv-bt-hdmi-hdr-506022-1/p",
+     "https://www.naldo.com.ar/40-r40gl100-f-smart-google-tv-hdmi-hdr-506023-1/p",
+     "https://www.cetrogar.com.ar/smart-rca-50-c50gl100-f-google-tv-hd-4k-tv3312/p",
+     "https://www.oncity.com/smart-tv-led-google-rca-50--full-hd-1920-x-1080-c50gl200-f-157514/p",
+     "https://www.cetrogar.com.ar/smart-tv-32-c32and-hd-rca-tv2934/p",
+     "https://www.naldo.com.ar/65-c65and-smart-4k-android-tv-bt-hdmi-505896-1/p"
+    ]
+   },
+   {
+    "marca": "Philco",
+    "modelos": [
+     "PLD32HS24VH",
+     "PLD40HS24",
+     "PLD43FS25AH",
+     "PLD50US24CH",
+     "PLD58US26AC"
+    ],
+    "fuentes": [
+     "https://www.oncity.com/smart-tv-led-vidaa-philco-32--hd-1366-x-768-pld32hs24vh-158642/p",
+     "https://www.coppel.com.ar/smart-tv-40--philco-pld40hs24-full-hd-246761/p",
+     "https://www.cetrogar.com.ar/smart-tv-led-40-philco-pld40fs23ch-full-hd-android-tv-tv3031/p",
+     "https://www.oncity.com/smart-tv-philco-43--led-full-hd-android-tv-pld43fs25ah-161652/p",
+     "https://www.carrefour.com.ar/smart-tv-50--philco-4k-pld50hs22-negro/p",
+     "https://www.carrefour.com.ar/televisor-smart-tv-philco-pld50us24ch-50-pulg-android-4k-1742931/p",
+     "https://www.megatone.net/producto/tablet-philco-10-pulgadas-64-gb-tp10a464_TAB1064PLO/",
+     "https://www.fravega.com/p/tablet-philco-7-tp7a464-4gb-64gb-700954/"
+    ]
+   },
+   {
+    "marca": "Motorola",
+    "modelos": [
+     "MT3200",
+     "MT4300",
+     "MT5510",
+     "MT6510"
+    ],
+    "fuentes": [
+     "https://www.coppel.com.ar/smart-led-tv-hd-32--motorola-mt3200-242012/p",
+     "https://www.coppel.com.ar/smart-led-tv-fhd-43--motorola-mt4300-242021/p",
+     "https://www.cetrogar.com.ar/smart-tv-50--4k-ultra-hd-motorola-mt5010-tv3340/p",
+     "https://www.carrefour.com.ar/smart-tv--55--motorola-4k-google-tv-mt5510-1772263/p",
+     "https://www.cetrogar.com.ar/smart-tv-65--4k-ultra-hd-motorola-mt6510-tv3341/p",
+     "https://www.cetrogar.com.ar/smarttv-motorola-75-4kuhd-mt7510-tv3342/p"
+    ]
+   },
+   {
+    "marca": "Sony",
+    "modelos": [
+     "KD-55X725F",
+     "XBR-55X805D",
+     "BRAVIA 2 (K-55S20M2)",
+     "BRAVIA 3 (K-50S30)",
+     "BRAVIA 3 II (K-55XR30M2)",
+     "BRAVIA 8 II QD-OLED (K-55XR80M2)",
+     "BRAVIA XR A90K OLED"
+    ],
+    "fuentes": [
+     "https://www.jumbo.com.ar/led-55-sony-kd-55x725f-uhd-4k-smart-tv/p",
+     "https://www.jumbo.com.ar/led-55-sony-kd55x725e-4k-uhd-smart-tv/p",
+     "https://www.jumbo.com.ar/led-sony-55-xbr-55x805d/p",
+     "https://www.fravega.com/televisor-sony-serie-w830k-32-720p-hd-led-hdr-google-tv-202-22890586/p",
+     "https://www.fravega.com/smart-tv-sony-bravia-2-k43s20m2-led-google-tv-4k-22944022/p",
+     "https://www.fravega.com/smart-tv-sony-bravia-3-k50s30-led-4k-hdr-50-22942305/p"
+    ]
+   },
+   {
+    "marca": "Hitachi",
+    "modelos": [
+     "LE32SMART",
+     "LE50SMART",
+     "LE504KSMART (4K)"
+    ],
+    "fuentes": [
+     "https://www.jumbo.com.ar/led-32-hitachi-smart-tv-le32smart04-smart-tv-le32smart04-cja-un-1/p",
+     "https://www.jumbo.com.ar/led-40-hitachi-smart-tv-le40smart04-smart-tv-le40smart04-cja-un-1/p",
+     "https://www.jumbo.com.ar/led-50-hitachi-smart-tv-le50smart04-smart-tv-le50smart04-cja-un-1/p",
+     "https://www.fravega.com/smart-tv-hitachi-50-pulgadas-cdh-le504ksmart26-f-4k-googletv-990065335/p",
+     "https://www.fravega.com/smart-tv-hitachi-cdh-le554ksmart26-led-android-tv-4k-55-990140709/p"
+    ]
+   },
+   {
+    "marca": "Kanji",
+    "modelos": [
+     "KJ-32MT005",
+     "KJ-43ST005",
+     "KJ-50ST005"
+    ],
+    "fuentes": [
+     "https://www.carrefour.com.ar/smart-tv-kanji-32-hd-kj-32mt005-negro/p",
+     "https://www.fravega.com/smart-tv-kanji-kj-43st005-2-full-hd-43-pulgadas-google-tv-control-voz-990630463/p",
+     "https://www.carrefour.com.ar/smart-tv-kanji-50-4k-kj-50st005-negro/p",
+     "https://www.fravega.com/smart-tv-kanji-75-pulgadas-qled-google-tv-4k-kj-75st005-2q-22749144/p"
+    ]
+   },
+   {
+    "marca": "Sharp",
+    "modelos": [
+     "2T-C43FG6L",
+     "4T-C50FL6L",
+     "4T-C55FL6L"
+    ],
+    "fuentes": [
+     "https://www.carrefour.com.ar/smart-tv-sharp-43--full-hd-google-tv-2t-c43fg6l-1771392/p",
+     "https://www.fravega.com/smart-tv-sharp-4t-c50fl6l-aquos-50-pulgadas-4k-uhd-google-tv-hdr-990436110/p",
+     "https://www.carrefour.com.ar/smart-tv-sharp-55--4k-uhd-google-tv-4t-c55fl6l--1771184/p",
+     "https://www.carrefour.com.ar/tv-led-4k-65--sharp-4t-c65fl6l-gtv--uhd-smart-netflix-you-tube-1761870/p"
+    ]
+   },
+   {
+    "marca": "Hyundai",
+    "modelos": [
+     "HYLED-32HD7A",
+     "HYLED-58UHD5A"
+    ],
+    "fuentes": [
+     "https://www.carrefour.com.ar/smart-tv-32-hyundai-android-hd-hyled-32hd7a-/p",
+     "https://www.carrefour.com.ar/smart-tv-android-43-hyundai-fhd-hyled-43fhd5a/p",
+     "https://www.carrefour.com.ar/smart-tv-android-58-hyundai-4k-hyled-58uhd5a/p"
+    ]
+   },
+   {
+    "marca": "JVC",
+    "modelos": [
+     "LT-32DA71252V",
+     "LT-50DA71252A"
+    ],
+    "fuentes": [
+     "https://www.naldo.com.ar/32-lt32da71252v-led-smart-vidaa-505696/p",
+     "https://www.coppel.com.ar/smart-led-tv-4k-50--jvc-lt50da71252a-242421/p"
+    ]
+   }
+  ]
+ },
+ "notas": [
+  "Verificación: cada modelo se cruzó por expresión regular contra fichas reales de retailers argentinos (API pública VTEX de Frávega, Carrefour, Jumbo, On City, Naldo, Coppel y Cetrogar; 2026-12-08) y/o contra el listado de GSMArena (tablets). Las URLs en \"fuentes\" son ejemplos de productos donde apareció el modelo, no la lista completa.",
+  "No es exhaustivo: se recortó a propósito para quedar cerca del tamaño pedido. Se omitieron muchas variantes de tamaño/RAM y modelos marginales (marcas blancas: Sky, Enova tablets, PCBox, Quantic, Gadnic, Doogee, Blackview, Kassel, Aiwa; TV: Telefunken, Skyworth, AOC, Sansei, Crown Mustang, Quint, Kodak, Toshiba, Daewoo).",
+  "Mercado Libre, Musimundo y Megatone no se rastrearon en forma sistemática (ML bloquea la API anónima); Megatone y ML solo aportaron confirmaciones puntuales de Philco y Noblex tablets.",
+  "Tablets Apple, Samsung, Lenovo, Xiaomi, Huawei, Motorola, TCL, Alcatel y Amazon antiguas (2017-2022) están respaldadas por GSMArena; no todas se vendieron oficialmente en Argentina (Amazon Fire, Huawei MatePad recientes y Motorola Moto Tab/Moto Pad entran mayormente por importación o marketplace). Motorola: no se encontró ficha argentina, solo GSMArena.",
+  "Nombres de iPad con generación en español según la nomenclatura de Apple; la correspondencia año-generación se infirió de GSMArena (p. ej. iPad 10.2 (2021) = 9.ª generación). Lenovo Tab E7/E8/E10 y Tab M10 HD/FHD Plus se identificaron por código de modelo (TB-xxxx) visto en retailers.",
+  "Laptops: HP se agrupa por prefijo de modelo de consumo (14-dq, 15-fd, etc.) tal como lo listan los retailers; Lenovo/ASUS/Acer por línea comercial con códigos comunes. Las marcas locales (Exo, BGH/Positivo BGH, Banghó, Noblex, Philco, Gfast, Enova) incluyen modelos de varias generaciones; muchos ya están discontinuados.",
+  "Televisores: se usa serie + código de ejemplo (un tamaño); el mismo código existe en otros tamaños cambiando el prefijo de pulgadas. Samsung U8000F/U8000H, F6000 y H5000 son series 2025-2026 vistas en retailers. Faltan series LG/Samsung anteriores a 2017 y modelos de Sony/Panasonic/Sanyo de tubo/LCD antiguos.",
+  "Microsoft Surface Pro figura en tablets (en retailers aparece tanto como tablet como notebook); Surface Laptop en laptops. Surface Go no apareció en retailers argentinos."
+ ]
+}

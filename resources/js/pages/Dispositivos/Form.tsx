@@ -21,14 +21,18 @@ type Props = {
         observaciones: string | null;
         activo: boolean; // automático: true si algún módulo lo usa
         articulos: number; // módulos del inventario que lo usan
+        /** P01 v3: tipo de equipo (celular, tablet, reloj…); null = se deduce del modelo. */
+        tipo_equipo?: string | null;
     } | null;
     marcas: { id: number; nombre: string }[];
+    /** P01 v3: tipos de equipo, incluidos los ocultos en recepción. */
+    tipos?: { clave: string; nombre: string }[];
 };
 
 const inputClase =
     'h-10 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm text-gray-700 shadow-theme-xs focus:border-brand-300 focus:ring-3 focus:ring-brand-500/10 focus:outline-none';
 
-export default function Form({ dispositivo, marcas }: Props) {
+export default function Form({ dispositivo, marcas, tipos = [] }: Props) {
     const { flash } = usePage().props;
     // Texto que se está escribiendo en "Agregar código" (todavía no está en la lista).
     const [codigoNuevo, setCodigoNuevo] = useState('');
@@ -40,6 +44,7 @@ export default function Form({ dispositivo, marcas }: Props) {
         modelo: dispositivo?.modelo ?? '',
         codigos: dispositivo?.codigos ?? ([] as string[]),
         observaciones: dispositivo?.observaciones ?? '',
+        tipo_equipo: dispositivo?.tipo_equipo ?? '',
     });
 
     const err = errors as Record<string, string | undefined>;
@@ -72,9 +77,7 @@ export default function Form({ dispositivo, marcas }: Props) {
                     <Link href={route('panel.dispositivos.index')} className="text-sm text-gray-500 hover:text-gray-700">
                         ← Volver al catálogo
                     </Link>
-                    {flash.success && (
-                        <p className="rounded-lg bg-green-50 px-3 py-1.5 text-sm text-green-700">{flash.success}</p>
-                    )}
+                    {flash.success && <p className="rounded-lg bg-green-50 px-3 py-1.5 text-sm text-green-700">{flash.success}</p>}
                 </div>
 
                 <section className="space-y-5 rounded-2xl border border-gray-200 bg-white p-5 md:p-6">
@@ -100,14 +103,8 @@ export default function Form({ dispositivo, marcas }: Props) {
                         {data.marca_id === '' && (
                             <label className="block">
                                 <span className="mb-1.5 block text-sm font-medium text-gray-700">Nombre de la marca nueva</span>
-                                <input
-                                    value={data.marca_nueva}
-                                    onChange={(e) => setData('marca_nueva', e.target.value)}
-                                    className={inputClase}
-                                />
-                                {err.marca_nueva && (
-                                    <span className="mt-1 block text-xs text-red-500">{err.marca_nueva}</span>
-                                )}
+                                <input value={data.marca_nueva} onChange={(e) => setData('marca_nueva', e.target.value)} className={inputClase} />
+                                {err.marca_nueva && <span className="mt-1 block text-xs text-red-500">{err.marca_nueva}</span>}
                             </label>
                         )}
 
@@ -115,19 +112,29 @@ export default function Form({ dispositivo, marcas }: Props) {
                             <span className="mb-1.5 block text-sm font-medium text-gray-700">
                                 Modelo comercial (es lo que se muestra, ej. "A13" o "Moto G84")
                             </span>
-                            <input
-                                value={data.modelo}
-                                onChange={(e) => setData('modelo', e.target.value)}
-                                className={inputClase}
-                            />
+                            <input value={data.modelo} onChange={(e) => setData('modelo', e.target.value)} className={inputClase} />
                             {err.modelo && <span className="mt-1 block text-xs text-red-500">{err.modelo}</span>}
                         </label>
+
+                        {tipos.length > 0 && (
+                            <label className="block">
+                                <span className="mb-1.5 block text-sm font-medium text-gray-700">Tipo de equipo</span>
+                                <select value={data.tipo_equipo} onChange={(e) => setData('tipo_equipo', e.target.value)} className={inputClase}>
+                                    <option value="">Según el modelo (automático)</option>
+                                    {tipos.map((t) => (
+                                        <option key={t.clave} value={t.clave}>
+                                            {t.nombre}
+                                        </option>
+                                    ))}
+                                </select>
+                                <span className="mt-1 block text-xs text-gray-500">Decide en qué tipo aparece al buscarlo en la recepción.</span>
+                                {err.tipo_equipo && <span className="mt-1 block text-xs text-red-500">{err.tipo_equipo}</span>}
+                            </label>
+                        )}
                     </div>
 
                     <div>
-                        <span className="mb-1.5 block text-sm font-medium text-gray-700">
-                            Códigos técnicos (no se muestran, sirven para buscar)
-                        </span>
+                        <span className="mb-1.5 block text-sm font-medium text-gray-700">Códigos técnicos (no se muestran, sirven para buscar)</span>
                         <div className="mb-2 flex flex-wrap gap-2">
                             {data.codigos.map((c) => (
                                 <span
@@ -137,7 +144,12 @@ export default function Form({ dispositivo, marcas }: Props) {
                                     {c}
                                     <button
                                         type="button"
-                                        onClick={() => setData('codigos', data.codigos.filter((x) => x !== c))}
+                                        onClick={() =>
+                                            setData(
+                                                'codigos',
+                                                data.codigos.filter((x) => x !== c),
+                                            )
+                                        }
                                         aria-label={`Quitar ${c}`}
                                         className="rounded-full px-1.5 text-gray-500 hover:bg-gray-200"
                                     >

@@ -12,6 +12,7 @@ use App\Models\SimulacionPersonal;
 use App\Models\SimulacionReloj;
 use App\Support\Demo\GeneradorDemo;
 use App\Support\Demo\ModoDemo;
+use App\Support\Simulacion\Escenarios\EconomiaSimulada;
 use App\Support\Simulacion\Escenarios\Escenarios;
 use App\Support\Simulacion\Motor\BloqueoEscriturasReales;
 use App\Support\Simulacion\Motor\RegistroEventos;
@@ -303,14 +304,18 @@ final class Nomina
                     continue;
                 }
                 $l = self::liquidacion($e, $periodo, $corrida->id, true, $p);
+                // Fase 1 (S2): el sueldo se paga como gasto real de la demo (Finanzas → Gastos y Caja, categoría
+                // «Sueldos y cargas»), en la misma transacción que la liquidación y con la fecha virtual del cierre.
+                $gasto = EconomiaSimulada::gastoReal('Sueldos y cargas', "Sueldo {$periodo} — {$e->nombreCompleto()} (empleado virtual)", (string) $l['total'],
+                    'transferencia', $mes->endOfMonth()->utc());
                 SimulacionLiquidacion::query()->create([
                     'corrida_id' => $corrida->id, 'empleado_id' => $e->id, 'periodo' => $periodo, 'desde' => $l['desde'], 'hasta' => $l['hasta'], 'estado' => 'cerrada',
                     'base' => $l['base'], 'descuentos' => $l['descuentos'], 'extras' => $l['extras'], 'comisiones' => $l['comisiones'],
-                    'bonificaciones' => $l['bonificaciones'], 'cargas' => $l['cargas'], 'total' => $l['total'], 'detalle' => $l['detalle'],
+                    'bonificaciones' => $l['bonificaciones'], 'cargas' => $l['cargas'], 'total' => $l['total'], 'detalle' => $l['detalle'] + ['gasto_id' => $gasto?->id],
                     'cerrada' => $mes->endOfMonth()->utc(),
                 ]);
-                RegistroEventos::sistema("Liquidación de {$e->nombreCompleto()} — {$periodo}", 'Total: $ '.number_format((float) $l['total'], 2, ',', '.'),
-                    'nomina', 'nomina.liquidacion', $mes->endOfMonth(), null, $corrida->id);
+                RegistroEventos::sistema("Liquidación de {$e->nombreCompleto()} — {$periodo}", 'Total: $ '.number_format((float) $l['total'], 2, ',', '.')
+                    .($gasto ? " · pagada (gasto #{$gasto->id} en Finanzas)" : ''), 'nomina', 'nomina.liquidacion', $mes->endOfMonth(), null, $corrida->id);
                 $n++;
             }
         }

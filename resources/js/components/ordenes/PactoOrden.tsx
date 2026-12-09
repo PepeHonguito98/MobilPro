@@ -235,7 +235,7 @@ export function ModalSolicitud({ ordenId, pacto, onClose }: { ordenId: number; p
                     <button type="button" onClick={onClose} className={botonSecundario}>
                         Cancelar
                     </button>
-                    <button type="submit" disabled={processing || !data.valor || data.motivo.trim().length < 5} className={botonPrimario}>
+                    <button type="submit" disabled={processing || !data.valor} className={botonPrimario}>
                         Enviar solicitud
                     </button>
                 </div>
@@ -340,7 +340,7 @@ function Resolver({ s }: { s: Solicitud }) {
             <input
                 value={respuesta}
                 onChange={(e) => setRespuesta(e.target.value)}
-                placeholder="Respuesta (obligatoria para rechazar o pedir aclaración)"
+                placeholder="Respuesta (opcional; para pedir aclaración, escribí la pregunta)"
                 maxLength={500}
                 className={`${inputClase} h-9`}
             />

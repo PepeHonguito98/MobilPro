@@ -1,0 +1,436 @@
+﻿ID;Categoría;Marca;Producto;Precio;Stock;Color;Calidad;Página del PDF;Observación
+925;Hojas de glass;SAMSUNG;A03;4500;5;;;1;
+926;Hojas de glass;SAMSUNG;A04E;4500;1;;;1;
+927;Hojas de glass;SAMSUNG;A06;3000;11;;;1;
+928;Hojas de glass;SAMSUNG;A6+;3000;4;;;1;
+929;Hojas de glass;SAMSUNG;A10;3500;3;;;1;
+930;Hojas de glass;SAMSUNG;A10S;3500;4;;;1;
+931;Hojas de glass;SAMSUNG;A11;3500;8;;;1;
+932;Hojas de glass;SAMSUNG;A12;4000;4;;;1;
+933;Hojas de glass;SAMSUNG;A13 4G;4000;6;;;1;
+934;Hojas de glass;SAMSUNG;A16;4000;1;;;1;
+935;Hojas de glass;SAMSUNG;A20S;3500;1;;;1;
+936;Hojas de glass;SAMSUNG;A21;3500;2;;;1;
+937;Hojas de glass;SAMSUNG;A32 4G;4000;1;;;1;
+938;Hojas de glass;SAMSUNG;A33;4000;12;;;1;
+939;Hojas de glass;SAMSUNG;A34;4000;5;;;1;
+940;Hojas de glass;SAMSUNG;A51;4000;1;;;1;
+941;Hojas de glass;SAMSUNG;A54;4500;3;;;1;
+942;Hojas de glass;SAMSUNG;A70;4000;1;;;1;
+943;Hojas de glass;SAMSUNG;A71;4000;1;;;1;
+944;Hojas de glass;SAMSUNG;A72;4000;2;;;1;
+945;Hojas de glass;SAMSUNG;J4 CORE;3000;10;;;1;
+946;Hojas de glass;SAMSUNG;J7 PRIME;3000;6;;;1;
+947;Hojas de glass;SAMSUNG;J600;3000;2;;;1;
+948;Hojas de glass;MOTOROLA;E5 PLUS;3500;5;;;1;
+949;Hojas de glass;MOTOROLA;E6 PLUS;4500;2;;;1;
+950;Hojas de glass;MOTOROLA;E6S;4000;21;;;1;
+951;Hojas de glass;MOTOROLA;E13;4000;8;;;1;
+952;Hojas de glass;MOTOROLA;E20;4000;0;;;1;
+953;Hojas de glass;MOTOROLA;E22I;4000;4;;;1;
+954;Hojas de glass;MOTOROLA;E30;4000;1;;;1;
+955;Hojas de glass;MOTOROLA;G6 PLAY;4000;0;;;1;
+956;Hojas de glass;MOTOROLA;G7;4000;3;;;1;
+957;Hojas de glass;MOTOROLA;G7 PLAY;4000;3;;;1;
+958;Hojas de glass;MOTOROLA;G7 PLUS;4000;1;;;1;
+959;Hojas de glass;MOTOROLA;G7 POWER;4000;1;;;1;
+960;Hojas de glass;MOTOROLA;G8;4000;5;;;1;
+961;Hojas de glass;MOTOROLA;G8 PLAY;4000;4;;;1;
+962;Hojas de glass;MOTOROLA;G8 PLUS;4500;3;;;1;
+963;Hojas de glass;MOTOROLA;G8 POWER;4000;1;;;1;
+964;Hojas de glass;MOTOROLA;G9 PLAY;4000;0;;;1;
+965;Hojas de glass;MOTOROLA;G9 PLUS;4500;10;;;1;
+966;Hojas de glass;MOTOROLA;G13;4000;11;;;1;
+967;Hojas de glass;MOTOROLA;G15;4500;5;;;1;
+968;Hojas de glass;MOTOROLA;G22;4000;0;;;1;
+969;Hojas de glass;MOTOROLA;G24;4000;4;;;1;
+970;Hojas de glass;MOTOROLA;G31;4000;6;;;1;
+971;Hojas de glass;MOTOROLA;G42;4000;2;;;1;
+972;Hojas de glass;MOTOROLA;G50;4000;11;;;1;
+973;Hojas de glass;MOTOROLA;G54;4000;0;;;1;
+974;Hojas de glass;MOTOROLA;G82;4000;11;;;1;
+975;Hojas de glass;MOTOROLA;G100;4000;14;;;1;
+976;Hojas de glass;MOTOROLA;G200;4000;9;;;1;
+977;Hojas de glass;MOTOROLA;ONE MACRO;4000;1;;;1;
+978;Hojas de glass;XIAOMI;XIAOMI MI 11 LITE;4000;2;;;1;
+979;Hojas de glass;REDMI;REDMI 14C;4000;6;;;1;
+980;Hojas de glass;REDMI;REDMI NOTE 8;4000;4;;;1;
+981;Hojas de glass;REDMI;REDMI NOTE 9 PRO 4G;4000;2;;;1;
+982;Hojas de glass;REDMI;REDMI NOTE 11 4G;4000;0;;;1;
+983;Hojas de glass;REDMI;REDMI NOTE 11 5G;4000;2;;;2;
+984;Hojas de glass;POCO;POCO X3;4000;1;;;2;
+985;Hojas de glass;HUAWEI;P30 LITE;4000;3;;;2;
+986;Hojas de glass;HUAWEI;P40 LITE;4500;1;;;2;
+987;Hojas de glass;HUAWEI;Y9S;4500;5;;;2;
+988;Hojas de glass;LG;K22;4000;3;;;2;
+989;Hojas de glass;LG;K41S;4000;2;;;2;
+990;Hojas de glass;LG;K42;4000;2;;;2;
+991;Hojas de glass;LG;K50S;4000;2;;;2;
+992;Hojas de glass;LG;K51S;4000;2;;;2;
+993;Hojas de glass;LG;K52;4000;5;;;2;
+994;Hojas de glass;LG;K61;4000;3;;;2;
+995;Hojas de glass;TCL;20B;4000;2;;;2;
+996;Hojas de glass;TCL;20SE;4000;1;;;2;
+997;Hojas de glass;TCL;30 PLUS;4000;3;;;2;
+998;Hojas de glass;TCL;40SE;4000;1;;;2;
+999;Hojas de glass;OPPO;RENO 5;4000;2;;;2;
+1000;Hojas de glass;OPPO;RENO 5 LITE;4000;1;;;2;
+1001;Hojas de glass;OPPO;RENO 6;4000;3;;;2;
+1002;Hojas de glass;OPPO;RENO 6 LITE;4000;2;;;2;
+1003;Baterías;SAMSUNG;A02S/A03S/A03/A04/A04E (HQ50S-SLC50);13000;0;;;3;"CANTIDAD con nota [11] (lista anterior sin cantidad cargada); se importa la cantidad actual 0"
+1004;Baterías;SAMSUNG;A03 CORE (SLC-50);13000;10;;;3;
+1005;Baterías;SAMSUNG;A05;13000;5;;;3;
+1006;Baterías;SAMSUNG;A05S;14000;1;;;3;
+1007;Baterías;SAMSUNG;A10 (BA750);11000;4;;;3;
+1008;Baterías;SAMSUNG;A10S/A20S/A11/A22 (WTN6-HQ70N);13000;0;;;3;
+1009;Baterías;SAMSUNG;A15/A15 5G BA156;15000;3;;;3;
+1010;Baterías;SAMSUNG;A20/A30/A30S/A50/A50S (BA505);13000;11;;;3;
+1011;Baterías;SAMSUNG;A21S/A02/A04S/A12/A13 4G (BA217);13000;15;;;3;
+1012;Baterías;SAMSUNG;A22/A31/A32 4G BA315;13000;13;;;3;
+1013;Baterías;SAMSUNG;A24 BA245;15000;3;;;3;
+1014;Baterías;SAMSUNG;A25/A34/A54/A35/A55 (BA546);13000;1;;;3;
+1015;Baterías;SAMSUNG;A32 5G/A42/A72 (BA426);14000;5;;;3;
+1016;Baterías;SAMSUNG;A33 5G/A53 5G (BA336);13000;0;;;3;
+1017;Baterías;SAMSUNG;A42/A52/A52S/S20FE (BG781);13000;4;;;3;
+1018;Baterías;SAMSUNG;S21 5G BG991;13000;4;;;3;
+1019;Baterías;SAMSUNG;S21 FE (BG990);18000;0;;;3;"CANTIDAD con nota [40] (lista anterior sin cantidad cargada); se importa la cantidad actual 0"
+1020;Baterías;SAMSUNG;S21 PLUS;15000;0;;;3;
+1021;Baterías;SAMSUNG;S22 (BS901);13000;12;;;3;
+1022;Baterías;SAMSUNG;S22 PLUS;13000;2;;;3;
+1023;Baterías;SAMSUNG;S24 PLUS BS926;19000;3;;;3;
+1024;Baterías;SAMSUNG;S24 ULTRA;18000;2;;;3;
+1025;Baterías;SAMSUNG;GRAN PRIME;10000;6;;;3;
+1026;Baterías;SAMSUNG;J2PRIME;10000;6;;;3;
+1027;Baterías;SAMSUNG;J400;10000;0;;;3;
+1028;Baterías;SAMSUNG;J500M;10000;0;;;3;"CANTIDAD con nota [50] (lista anterior sin cantidad cargada); se importa la cantidad actual 0"
+1029;Baterías;SAMSUNG;J700;10000;1;;;3;
+1030;Baterías;SAMSUNG;J701;10000;0;;;3;
+1031;Baterías;MOTOROLA;E5 PLAY JE30;10000;7;;;3;
+1032;Baterías;MOTOROLA;E6I;12000;0;;;3;
+1033;Baterías;MOTOROLA;E6 PLAY;12000;0;;;3;
+1034;Baterías;MOTOROLA;E6 PLUS (KC40);10000;5;;;3;
+1035;Baterías;MOTOROLA;E6S (KS40);12000;3;;;3;
+1036;Baterías;MOTOROLA;E7PW/E7+/G9PL/G10/G20/G30/E40 (JK50);14000;0;;;3;
+1037;Baterías;MOTOROLA;E15/G05/G15 (RL52);14000;12;;;3;
+1038;Baterías;MOTOROLA;E20 (NT40);12000;0;;;3;"CANTIDAD con nota [69] (lista anterior sin cantidad cargada); se importa la cantidad actual 0"
+1039;Baterías;MOTOROLA;E22 (NH40);12000;6;;;3;
+1040;Baterías;MOTOROLA;G8 PLAY/G8/E7/ONE MACRO (KG40);14000;9;;;3;
+1041;Baterías;MOTOROLA;G9 POWER/G60 (MC50);14000;2;;;3;"CANTIDAD con nota [77] (lista anterior sin cantidad cargada); se importa la cantidad actual 2"
+1042;Baterías;MOTOROLA;G14/G54 (PC50);16000;0;;;3;
+1043;Baterías;MOTOROLA;G22/E13/E32/G53/G13 (NH50);14000;0;;;3;"CANTIDAD con nota [80] (lista anterior sin cantidad cargada); se importa la cantidad actual 0"
+1044;Baterías;MOTOROLA;G23 (PH50);12000;6;;;3;
+1045;Baterías;MOTOROLA;G24/G34/G04/G04S/E14/G24PW (QF50);14000;14;;;3;
+1046;Baterías;MOTOROLA;G32/G41 (NC50);15000;1;;;3;
+1047;Baterías;MOTOROLA;G35 QG50;13000;4;;;3;
+1048;Baterías;MOTOROLA;G52/G72/G82 (NE50);14000;9;;;3;
+1049;Baterías;MOTOROLA;EDGE 20 LITE NT50;15000;4;;;3;
+1050;Baterías;MOTOROLA;EDGE 30 (ND40);16000;1;;;3;
+1051;Baterías;MOTOROLA;G54 POWER (PC60);18000;5;;;3;
+1052;Baterías;MOTOROLA;G86 (RA52);18000;3;;;3;
+1053;Baterías;MOTOROLA;G200 5G/EDGE 2021/EDGE S30 (MB50);18000;4;;;3;
+1054;Baterías;MOTOROLA;EDGE 40/EDGE 30 FUSION (NP44);18000;8;;;3;
+1055;Baterías;MOTOROLA;ONE/G7 PLAY (JE40);18000;3;;;3;
+1056;Baterías;REDMI;REDMI 10A/10C (BN5G);12000;5;;;4;
+1057;Baterías;REDMI;REDMI 14C/POCO C75 (BN5X);14000;1;;;4;
+1058;Baterías;REDMI;REDMI NOTE 9/9T/POCO M3;12000;4;;;4;
+1059;Baterías;REDMI;REDMI NOTE 10 4G/NOTE 10S (BN59);12000;8;;;4;
+1060;Baterías;REDMI;REDMI NOTE 11 5G/11T/POCO M4 PRO (BN5C);12000;3;;;4;
+1061;Baterías;REDMI;REDMI NOTE 12 (BN5M);14000;6;;;4;
+1062;Baterías;REDMI;REDMI NOTE 13 5G (BN5P);15000;0;;;4;"CANTIDAD con nota [107] (lista anterior sin cantidad cargada); se importa la cantidad actual 0"
+1063;Baterías;POCO;POCO X3/X3 PRO (BN57);14000;0;;;4;
+1064;Baterías;IPHONE;IPHONE 7;10000;9;;;4;
+1065;Baterías;IPHONE;IPHONE 7 PLUS;10000;0;;;4;
+1066;Baterías;IPHONE;IPHONE 8;13000;3;;;4;
+1067;Baterías;IPHONE;IPHONE 8 PLUS;10000;4;;;4;"CANTIDAD con nota [119] (lista anterior sin cantidad cargada); se importa la cantidad actual 4"
+1068;Baterías;IPHONE;IPHONE X;16000;4;;;4;"CANTIDAD con nota [122] (lista anterior sin cantidad cargada); se importa la cantidad actual 4"
+1069;Baterías;IPHONE;IPHONE XR;16000;0;;;4;"CANTIDAD con nota [125] (lista anterior sin cantidad cargada); se importa la cantidad actual 0"
+1070;Baterías;IPHONE;IPHONE XS;16000;1;;;4;"CANTIDAD con nota [128] (lista anterior sin cantidad cargada); se importa la cantidad actual 1"
+1071;Baterías;IPHONE;IPHONE XS MAX;16000;0;;;4;
+1072;Baterías;IPHONE;IPHONE 11 FOXCONN;19000;0;;;4;
+1073;Baterías;IPHONE;IPHONE 11 PRO FOXCONN;19000;5;;;4;"CANTIDAD con nota [135] (lista anterior sin cantidad cargada); se importa la cantidad actual 5"
+1074;Baterías;IPHONE;IPHONE 11 PRO MAX FOXCONN;19000;3;;;4;"CANTIDAD con nota [138] (lista anterior sin cantidad cargada); se importa la cantidad actual 3"
+1075;Baterías;IPHONE;IPHONE 12/12 PRO FOXCONN;19000;8;;;4;
+1076;Baterías;IPHONE;IPHONE 12 PRO MAX;20000;3;;;4;"CANTIDAD con nota [143] (lista anterior sin cantidad cargada); se importa la cantidad actual 3"
+1077;Baterías;IPHONE;IPHONE 13 FOXCONN;23000;0;;;4;"CANTIDAD con nota [146] (lista anterior sin cantidad cargada); se importa la cantidad actual 0"
+1078;Baterías;IPHONE;IPHONE 13 PRO FOXCONN;20000;3;;;4;
+1079;Baterías;IPHONE;IPHONE 13 PRO MAX;22000;3;;;4;
+1080;Baterías;IPHONE;IPHONE 14;19000;0;;;4;
+1081;Baterías;IPHONE;IPHONE 14 PLUS;21000;3;;;4;
+1082;Baterías;IPHONE;IPHONE 14 PRO;23000;3;;;4;
+1083;Baterías;TCL;40 SE/TLP049C8;26000;0;;;4;"CANTIDAD con nota [162] (lista anterior sin cantidad cargada); se importa la cantidad actual 0"
+1084;Subplacas;SAMSUNG;A01;4000;2;;;18;
+1085;Subplacas;SAMSUNG;A01 CORE;4000;4;;;18;
+1086;Subplacas;SAMSUNG;A02;4000;1;;;18;
+1087;Subplacas;SAMSUNG;A02 ORIGINAL;10000;1;;ORIGINAL;18;"CANTIDAD con nota [165] (lista anterior sin cantidad cargada); se importa la cantidad actual 1"
+1088;Subplacas;SAMSUNG;A02S;4000;0;;;18;
+1089;Subplacas;SAMSUNG;A03;5000;0;;;18;"CANTIDAD con nota [166] (lista anterior sin cantidad cargada); se importa la cantidad actual 0"
+1090;Subplacas;SAMSUNG;A03 ORIGINAL;7500;0;;ORIGINAL;18;"CANTIDAD con nota [167] (lista anterior sin cantidad cargada); se importa la cantidad actual 0"
+1091;Subplacas;SAMSUNG;A03 CORE;5000;0;;;18;"CANTIDAD con nota [168] (lista anterior sin cantidad cargada); se importa la cantidad actual 0"
+1092;Subplacas;SAMSUNG;A03S;4000;2;;;18;
+1093;Subplacas;SAMSUNG;A04;5000;0;;;18;"CANTIDAD con nota [169] (lista anterior sin cantidad cargada); se importa la cantidad actual 0"
+1094;Subplacas;SAMSUNG;A04E;5000;0;;;18;"CANTIDAD con nota [170] (lista anterior sin cantidad cargada); se importa la cantidad actual 0"
+1095;Subplacas;SAMSUNG;A04S;4000;2;;;18;
+1096;Subplacas;SAMSUNG;A05S;4000;1;;;18;"CANTIDAD con nota [171] (lista anterior sin cantidad cargada); se importa la cantidad actual 1"
+1097;Subplacas;SAMSUNG;A10;4000;0;;;18;
+1098;Subplacas;SAMSUNG;A10S;5000;0;;;18;
+1099;Subplacas;SAMSUNG;A10S ORIGINAL;8500;0;;ORIGINAL;18;
+1100;Subplacas;SAMSUNG;A11;5000;2;;;18;
+1101;Subplacas;SAMSUNG;A11 ORIGINAL;8500;2;;ORIGINAL;18;
+1102;Subplacas;SAMSUNG;A12;5000;2;;;18;
+1103;Subplacas;SAMSUNG;A13 4G;5000;0;;;18;"CANTIDAD con nota [172] (lista anterior sin cantidad cargada); se importa la cantidad actual 0"
+1104;Subplacas;SAMSUNG;A13 5G;5000;2;;;18;
+1105;Subplacas;SAMSUNG;A14 4G;5000;0;;;18;"CANTIDAD con nota [173] (lista anterior sin cantidad cargada); se importa la cantidad actual 0"
+1106;Subplacas;SAMSUNG;A14 5G;5000;1;;;18;
+1107;Subplacas;SAMSUNG;A15 4G;5000;0;;;18;"CANTIDAD con nota [174] (lista anterior sin cantidad cargada); se importa la cantidad actual 0"
+1108;Subplacas;SAMSUNG;A15 5G;5000;0;;;18;"CANTIDAD con nota [175] (lista anterior sin cantidad cargada); se importa la cantidad actual 0"
+1109;Subplacas;SAMSUNG;A16 4G;5000;1;;;18;
+1110;Subplacas;SAMSUNG;A16 5G;5000;0;;;18;
+1111;Subplacas;SAMSUNG;A20;5000;0;;;18;
+1112;Subplacas;SAMSUNG;A20S;5000;0;;;18;"CANTIDAD con nota [176] (lista anterior sin cantidad cargada); se importa la cantidad actual 0"
+1113;Subplacas;SAMSUNG;A21S;5000;0;;;18;
+1114;Subplacas;SAMSUNG;A22 4G;5000;0;;;18;
+1115;Subplacas;SAMSUNG;A22 5G;5000;0;;;18;"CANTIDAD con nota [178] (lista anterior sin cantidad cargada); se importa la cantidad actual 0"
+1116;Subplacas;SAMSUNG;A23 4G;5000;0;;;18;
+1117;Subplacas;SAMSUNG;A24 4G;5000;3;;;18;
+1118;Subplacas;SAMSUNG;A25 5G;5000;4;;;18;
+1119;Subplacas;SAMSUNG;A30;5000;1;;;18;
+1120;Subplacas;SAMSUNG;A30S;5000;0;;;18;"CANTIDAD con nota [180] (lista anterior sin cantidad cargada); se importa la cantidad actual 0"
+1121;Subplacas;SAMSUNG;A31;5000;0;;;18;"CANTIDAD con nota [181] (lista anterior sin cantidad cargada); se importa la cantidad actual 0"
+1122;Subplacas;SAMSUNG;A32 4G;5000;0;;;18;
+1123;Subplacas;SAMSUNG;A32 5G;5000;1;;;18;
+1124;Subplacas;SAMSUNG;A33 5G;5000;1;;;18;
+1125;Subplacas;SAMSUNG;A34;6000;2;;;18;
+1126;Subplacas;SAMSUNG;A35 5G;5000;2;;;18;
+1127;Subplacas;SAMSUNG;A36;5000;2;;;18;
+1128;Subplacas;SAMSUNG;A50;5000;1;;;18;
+1129;Subplacas;SAMSUNG;A50S;5000;1;;;18;
+1130;Subplacas;SAMSUNG;A51;5000;0;;;18;
+1131;Subplacas;SAMSUNG;A51 ORIGINAL;9000;3;;ORIGINAL;18;
+1132;Subplacas;SAMSUNG;A52 ORIGINAL;16000;0;;ORIGINAL;18;"CANTIDAD con nota [182] (lista anterior sin cantidad cargada); se importa la cantidad actual 0"
+1133;Subplacas;SAMSUNG;A52/A52S;8500;0;;;18;"CANTIDAD con nota [183] (lista anterior sin cantidad cargada); se importa la cantidad actual 0"
+1134;Subplacas;SAMSUNG;A53 5G;5000;2;;;18;
+1135;Subplacas;SAMSUNG;A54;6000;0;;;18;"CANTIDAD con nota [184] (lista anterior sin cantidad cargada); se importa la cantidad actual 0"
+1136;Subplacas;SAMSUNG;A54 5G;5000;0;;;18;"CANTIDAD con nota [185] (lista anterior sin cantidad cargada); se importa la cantidad actual 0"
+1137;Subplacas;SAMSUNG;A55 5G;5000;1;;;18;
+1138;Subplacas;SAMSUNG;A70;6000;0;;;18;"CANTIDAD con nota [186] (lista anterior sin cantidad cargada); se importa la cantidad actual 0"
+1139;Subplacas;SAMSUNG;A71;6000;0;;;18;"CANTIDAD con nota [187] (lista anterior sin cantidad cargada); se importa la cantidad actual 0"
+1140;Subplacas;SAMSUNG;S20 FE;6000;1;;;18;
+1141;Subplacas;SAMSUNG;S21 ULTRA;15000;1;;;18;
+1142;Subplacas;SAMSUNG;S23 ULTRA;15000;2;;;18;
+1143;Subplacas;SAMSUNG;S24 ULTRA;17000;2;;;18;
+1144;Subplacas;MOTOROLA;E5 PLAY;5000;2;;;18;
+1145;Subplacas;MOTOROLA;E6I;5000;0;;;18;"CANTIDAD con nota [188] (lista anterior sin cantidad cargada); se importa la cantidad actual 0"
+1146;Subplacas;MOTOROLA;E6 PLAY;5000;0;;;18;
+1147;Subplacas;MOTOROLA;E6 PLUS;5000;0;;;18;
+1148;Subplacas;MOTOROLA;E6S;5000;0;;;19;"CANTIDAD con nota [189] (lista anterior sin cantidad cargada); se importa la cantidad actual 0"
+1149;Subplacas;MOTOROLA;E7;5000;2;;;19;
+1150;Subplacas;MOTOROLA;E7 PLUS;5000;0;;;19;"CANTIDAD con nota [190] (lista anterior sin cantidad cargada); se importa la cantidad actual 0"
+1151;Subplacas;MOTOROLA;E7 POWER;5000;3;;;19;
+1152;Subplacas;MOTOROLA;E13;5000;0;;;19;
+1153;Subplacas;MOTOROLA;E14;5000;1;;;19;
+1154;Subplacas;MOTOROLA;E15;5000;2;;;19;
+1155;Subplacas;MOTOROLA;E20;5000;1;;;19;
+1156;Subplacas;MOTOROLA;E22;5000;0;;;19;
+1157;Subplacas;MOTOROLA;E32;5000;2;;;19;
+1158;Subplacas;MOTOROLA;E40;5000;3;;;19;"CANTIDAD con nota [191] (lista anterior sin cantidad cargada); se importa la cantidad actual 3"
+1159;Subplacas;MOTOROLA;G04;5000;1;;;19;
+1160;Subplacas;MOTOROLA;G04S;5000;0;;;19;
+1161;Subplacas;MOTOROLA;G5;5000;2;;;19;
+1162;Subplacas;MOTOROLA;G6 PLAY;5000;0;;;19;"CANTIDAD con nota [192] (lista anterior sin cantidad cargada); se importa la cantidad actual 0"
+1163;Subplacas;MOTOROLA;G7 POWER;5000;0;;;19;"CANTIDAD con nota [193] (lista anterior sin cantidad cargada); se importa la cantidad actual 0"
+1164;Subplacas;MOTOROLA;G8;5000;0;;;19;
+1165;Subplacas;MOTOROLA;G8 POWER;5000;1;;;19;
+1166;Subplacas;MOTOROLA;G8 POWER LITE;5000;0;;;19;"CANTIDAD con nota [194] (lista anterior sin cantidad cargada); se importa la cantidad actual 0"
+1167;Subplacas;MOTOROLA;G9 PLAY;5000;0;;;19;
+1168;Subplacas;MOTOROLA;G9 PLUS;5000;1;;;19;
+1169;Subplacas;MOTOROLA;G9 POWER;5000;0;;;19;
+1170;Subplacas;MOTOROLA;G10;5000;0;;;19;"CANTIDAD con nota [195] (lista anterior sin cantidad cargada); se importa la cantidad actual 0"
+1171;Subplacas;MOTOROLA;G10 POWER;5000;2;;;19;
+1172;Subplacas;MOTOROLA;G13;5000;1;;;19;
+1173;Subplacas;MOTOROLA;G14;5000;0;;;19;
+1174;Subplacas;MOTOROLA;G15;7500;1;;;19;
+1175;Subplacas;MOTOROLA;G20;5000;0;;;19;
+1176;Subplacas;MOTOROLA;G22;5000;2;;;19;"CANTIDAD con nota [196] (lista anterior sin cantidad cargada); se importa la cantidad actual 2"
+1177;Subplacas;MOTOROLA;G23;5000;1;;;19;
+1178;Subplacas;MOTOROLA;G24;5000;1;;;19;
+1179;Subplacas;MOTOROLA;G24 POWER;5000;1;;;19;
+1180;Subplacas;MOTOROLA;G30;5000;2;;;19;"CANTIDAD con nota [197] (lista anterior sin cantidad cargada); se importa la cantidad actual 2"
+1181;Subplacas;MOTOROLA;G31;5000;0;;;19;"CANTIDAD con nota [199] (lista anterior sin cantidad cargada); se importa la cantidad actual 0"
+1182;Subplacas;MOTOROLA;G34 5G;5000;0;;;19;
+1183;Subplacas;MOTOROLA;G35;5000;2;;;19;
+1184;Subplacas;MOTOROLA;G42;5000;0;;;19;"CANTIDAD con nota [201] (lista anterior sin cantidad cargada); se importa la cantidad actual 0"
+1185;Subplacas;MOTOROLA;G50 4G;5000;2;;;19;
+1186;Subplacas;MOTOROLA;G51;5000;0;;;19;"CANTIDAD con nota [202] (lista anterior sin cantidad cargada); se importa la cantidad actual 0"
+1187;Subplacas;MOTOROLA;G52;5000;0;;;19;"CANTIDAD con nota [203] (lista anterior sin cantidad cargada); se importa la cantidad actual 0"
+1188;Subplacas;MOTOROLA;G53;5000;0;;;19;"CANTIDAD con nota [204] (lista anterior sin cantidad cargada); se importa la cantidad actual 0"
+1189;Subplacas;MOTOROLA;G54;5000;1;;;19;
+1190;Subplacas;MOTOROLA;G60;5000;2;;;19;
+1191;Subplacas;MOTOROLA;G62 5G;5000;2;;;19;
+1192;Subplacas;MOTOROLA;G82;9000;2;;;19;
+1193;Subplacas;MOTOROLA;G100;5000;2;;;19;
+1194;Subplacas;MOTOROLA;EDGE 20;5000;2;;;19;
+1195;Subplacas;MOTOROLA;EDGE 20 LITE;5000;1;;;19;
+1196;Subplacas;MOTOROLA;EDGE 20 PRO;9000;1;;;19;
+1197;Subplacas;MOTOROLA;EDGE 30;6000;2;;;19;
+1198;Subplacas;MOTOROLA;EDGE 30 ULTRA;5000;2;;;19;
+1199;Subplacas;MOTOROLA;EDGE 50 FUSION;5000;1;;;19;
+1200;Subplacas;MOTOROLA;EDGE 50 NEO;9000;2;;;19;
+1201;Subplacas;MOTOROLA;ONE;5000;0;;;19;"CANTIDAD con nota [205] (lista anterior sin cantidad cargada); se importa la cantidad actual 0"
+1202;Subplacas;MOTOROLA;ONE ACTION;5000;2;;;19;
+1203;Subplacas;MOTOROLA;ONE HYPER;5000;2;;;19;
+1204;Subplacas;XIAOMI;XIAOMI MI 9;5000;2;;;19;
+1205;Subplacas;XIAOMI;XIAOMI MI 10 LITE;5000;2;;;19;
+1206;Subplacas;XIAOMI;XIAOMI MI 11 LITE;5000;2;;;19;
+1207;Subplacas;XIAOMI;XIAOMI MI A2 LITE;5000;2;;;19;
+1208;Subplacas;XIAOMI;XIAOMI MI A8 LITE;5000;2;;;19;
+1209;Subplacas;XIAOMI;XIAOMI MI NOTE 10;5000;0;;;19;
+1210;Subplacas;XIAOMI;XIAOMI 9SE;11000;2;;;19;
+1211;Subplacas;XIAOMI;XIAOMI 10T 5G;6000;3;;;19;
+1212;Subplacas;XIAOMI;XIAOMI 10T/10T PRO;5000;0;;;19;
+1213;Subplacas;XIAOMI;XIAOMI 11T;5000;2;;;20;
+1214;Subplacas;REDMI;REDMI 7;5000;2;;;20;
+1215;Subplacas;REDMI;REDMI 9A/9C;5000;0;;;20;"CANTIDAD con nota [207] (lista anterior sin cantidad cargada); se importa la cantidad actual 0"
+1216;Subplacas;REDMI;REDMI 10 4G;5000;2;;;20;
+1217;Subplacas;REDMI;REDMI 10A;5000;2;;;20;
+1218;Subplacas;REDMI;REDMI 10C;5000;2;;;20;
+1219;Subplacas;REDMI;REDMI 12 5G;5000;2;;;20;
+1220;Subplacas;REDMI;REDMI 12C;5000;0;;;20;"CANTIDAD con nota [208] (lista anterior sin cantidad cargada); se importa la cantidad actual 0"
+1221;Subplacas;REDMI;REDMI 13;5000;8;;;20;
+1222;Subplacas;REDMI;REDMI 13C;5000;2;;;20;
+1223;Subplacas;REDMI;REDMI 14C;5000;0;;;20;"CANTIDAD con nota [209] (lista anterior sin cantidad cargada); se importa la cantidad actual 0"
+1224;Subplacas;REDMI;REDMI NOTE 8;5000;1;;;20;
+1225;Subplacas;REDMI;REDMI NOTE 8 PRO;5000;2;;;20;"CANTIDAD con nota [210] (lista anterior sin cantidad cargada); se importa la cantidad actual 2"
+1226;Subplacas;REDMI;REDMI NOTE 10 5G;5000;1;;;20;
+1227;Subplacas;REDMI;REDMI NOTE 10 PRO 4G;5000;2;;;20;
+1228;Subplacas;REDMI;REDMI NOTE 10S;5000;2;;;20;"CANTIDAD con nota [211] (lista anterior sin cantidad cargada); se importa la cantidad actual 2"
+1229;Subplacas;REDMI;REDMI NOTE 11 4G;5000;1;;;20;
+1230;Subplacas;REDMI;REDMI NOTE 11 5G;5000;2;;;20;
+1231;Subplacas;REDMI;REDMI NOTE 13 4G;5000;0;;;20;"CANTIDAD con nota [212] (lista anterior sin cantidad cargada); se importa la cantidad actual 0"
+1232;Subplacas;REDMI;REDMI NOTE 13 5G;5000;3;;;20;
+1233;Subplacas;REDMI;REDMI NOTE 13 PRO 4G;5000;9;;;20;
+1234;Subplacas;REDMI;REDMI NOTE 13 PRO PLUS;5000;9;;;20;
+1235;Subplacas;IPHONE;IPHONE 7;5000;3;;;20;
+1236;Subplacas;IPHONE;IPHONE 7 PLUS;5000;0;;;20;
+1237;Subplacas;IPHONE;IPHONE 8;5000;1;;;20;
+1238;Subplacas;IPHONE;IPHONE 8 PLUS;8000;0;;;20;"CANTIDAD con nota [213] (lista anterior sin cantidad cargada); se importa la cantidad actual 0"
+1239;Subplacas;IPHONE;IPHONE X;5000;3;;;20;
+1240;Subplacas;IPHONE;IPHONE XR;5000;0;;;20;
+1241;Subplacas;IPHONE;IPHONE XS;8000;5;;;20;
+1242;Subplacas;IPHONE;IPHONE XS MAX;8000;6;;;20;
+1243;Subplacas;IPHONE;IPHONE 12/12 PRO;10000;0;;;20;
+1244;Subplacas;IPHONE;IPHONE 13;10000;8;;;20;
+1245;Subplacas;IPHONE;IPHONE 13 PRO;10000;9;;;20;
+1246;Subplacas;IPHONE;IPHONE 13 PRO MAX;10000;9;;;20;
+1247;Subplacas;IPHONE;IPHONE 14;10000;12;;;20;
+1248;Subplacas;IPHONE;IPHONE 14 PRO;13000;0;;;20;"CANTIDAD con nota [214] (lista anterior sin cantidad cargada); se importa la cantidad actual 0"
+1249;Subplacas;IPHONE;IPHONE 14 PRO MAX;13000;6;;;20;
+1250;Subplacas;IPHONE;IPHONE 15 PRO;16000;6;;;20;
+1251;Subplacas;IPHONE;IPHONE 15 PRO MAX;20000;6;;;20;
+1252;Subplacas;IPHONE;IPHONE 16;20000;3;;;20;
+1253;Subplacas;IPHONE;IPHONE 16 PLUS;18000;3;;;20;
+1254;Subplacas;IPHONE;IPHONE 16 PRO;20000;2;;;20;
+1255;Subplacas;IPHONE;IPHONE 16 PRO MAX;20000;2;;;20;
+1256;Subplacas;LG;K42/K52/K60/K62;5000;1;;;20;
+1257;Subplacas;TCL;505;5000;2;;;20;
+1258;Tapas;SAMSUNG;A8 2018;7900;2;;;21;
+1259;Tapas;SAMSUNG;A14;8500;1;;;21;
+1260;Tapas;SAMSUNG;A31;6000;1;;;21;
+1261;Tapas;SAMSUNG;A51;8500;2;;;21;
+1262;Tapas;SAMSUNG;J7 2015 BLANCO;3100;2;Blanco;;21;
+1263;Tapas;SAMSUNG;J7 2015 NEGRO;3100;2;;;21;
+1264;Tapas;SAMSUNG;J7 2016 BLANCO;3100;2;Blanco;;21;
+1265;Tapas;SAMSUNG;J7 2016 NEGRO;3100;2;;;21;
+1266;Tapas;MOTOROLA;E6 PLAY;9000;2;;;21;
+1267;Tapas;MOTOROLA;E6S GRIS;9000;4;Gris;;21;
+1268;Tapas;MOTOROLA;E22 AZUL;9000;3;Azul;;21;
+1269;Tapas;MOTOROLA;E22 BLANCO;9000;3;Blanco;;21;
+1270;Tapas;MOTOROLA;E22 NEGRO;9000;3;;;21;
+1271;Tapas;MOTOROLA;E32 GRIS;9000;2;Gris;;21;
+1272;Tapas;MOTOROLA;E32 ROSA;9000;2;Rosa;;21;
+1273;Tapas;MOTOROLA;G9 PLAY ROSA;9000;2;Rosa;;21;
+1274;Tapas;MOTOROLA;G13 AZUL;9000;2;Azul;;21;
+1275;Tapas;MOTOROLA;G13 NEGRO;9000;2;;;21;
+1276;Tapas;MOTOROLA;G13 ROSA;9000;2;Rosa;;21;
+1277;Tapas;MOTOROLA;G22 AZUL;9000;2;Azul;;21;
+1278;Tapas;MOTOROLA;G22 NEGRO;9000;1;;;21;
+1279;Tapas;MOTOROLA;G23 AZUL;9000;2;Azul;;21;
+1280;Tapas;MOTOROLA;G23 BLANCO;9000;1;Blanco;;21;
+1281;Tapas;MOTOROLA;G23 NEGRO;9000;2;;;21;
+1282;Tapas;MOTOROLA;G54 AZUL;9000;1;Azul;;21;
+1283;Tapas;MOTOROLA;G60 NEGRO;9000;0;;;21;"CANTIDAD con nota [222] (lista anterior sin cantidad cargada); se importa la cantidad actual 0"
+1284;Tapas;MOTOROLA;G60S VERDE;9000;2;Verde;;21;
+1285;Tapas;MOTOROLA;EDGE 20 NEGRO;9000;0;;;21;
+1286;Tapas;MOTOROLA;EDGE 20 LITE NEGRO;8500;1;;;21;
+1287;Tapas;MOTOROLA;EDGE 20 LITE VERDE;9000;2;Verde;;21;
+1288;Tapas;MOTOROLA;EDGE 20 PRO AZUL;9000;1;Azul;;21;
+1289;Tapas;MOTOROLA;EDGE 20 PRO BLANCO;9000;1;Blanco;;21;
+1290;Tapas;MOTOROLA;EDGE 30 AZUL;9000;2;Azul;;21;
+1291;Tapas;REDMI;REDMI 9;8500;0;;;21;
+1292;Tapas;IPHONE;IPHONE 11 AMARILLO;10000;2;Amarillo;;21;
+1293;Tapas;IPHONE;IPHONE 11 GRIS;10000;2;Gris;;21;
+1294;Tapas;IPHONE;IPHONE 11 VERDE;10000;3;Verde;;21;
+1295;Tapas;IPHONE;IPHONE 11 PRO BLANCO;10000;6;Blanco;;21;
+1296;Tapas;IPHONE;IPHONE 11 PRO DORADO;10000;0;Dorado;;21;
+1297;Tapas;IPHONE;IPHONE 11 PRO GRIS;10000;1;Gris;;21;
+1298;Tapas;IPHONE;IPHONE 11 PRO VERDE;10000;0;Verde;;21;
+1299;Tapas;IPHONE;IPHONE 11 PRO MAX BLANCO;10000;0;Blanco;;21;
+1300;Tapas;IPHONE;IPHONE 11 PRO MAX GRIS;10000;3;Gris;;21;
+1301;Tapas;IPHONE;IPHONE 11 PRO MAX VERDE;10000;2;Verde;;21;
+1302;Tapas;IPHONE;IPHONE 12 BLANCO;10000;0;Blanco;;21;
+1303;Tapas;IPHONE;IPHONE 12 NEGRO;10000;4;;;21;
+1304;Tapas;IPHONE;IPHONE 12 VERDE;10000;2;Verde;;21;
+1305;Tapas;IPHONE;IPHONE 12 PRO AZUL;10000;1;Azul;;21;
+1306;Tapas;IPHONE;IPHONE 12 PRO DORADO;10000;1;Dorado;;21;
+1307;Tapas;IPHONE;IPHONE 12 PRO GRAFITO;10000;1;Grafito;;21;
+1308;Tapas;IPHONE;IPHONE 12 PRO PLATEADO;10000;0;Plateado;;21;
+1309;Tapas;IPHONE;IPHONE 12 PRO MAX AZUL;10000;0;Azul;;21;
+1310;Tapas;IPHONE;IPHONE 12 PRO MAX PLATEADO;10000;2;Plateado;;21;
+1311;Tapas;IPHONE;IPHONE 13 AZUL;11000;2;Azul;;21;
+1312;Tapas;IPHONE;IPHONE 13 NEGRO;11000;1;;;21;
+1313;Tapas;IPHONE;IPHONE 13 ROJO;11000;2;Rojo;;21;
+1314;Tapas;IPHONE;IPHONE 13 VERDE;11000;2;Verde;;22;
+1315;Tapas;IPHONE;IPHONE 13 PRO DORADO;11000;0;Dorado;;22;
+1316;Tapas;IPHONE;IPHONE 13 PRO PLATEADO;11000;3;Plateado;;22;
+1317;Tapas;IPHONE;IPHONE 13 PRO VERDE;11000;1;Verde;;22;
+1318;Tapas;IPHONE;IPHONE 13 PRO MAX PLATEADO;11000;0;Plateado;;22;
+1319;Tapas;IPHONE;IPHONE 13 PRO MAX VERDE;11000;2;Verde;;22;
+1320;Tapas;IPHONE;IPHONE 14 AZUL;11000;2;Azul;;22;
+1321;Tapas;IPHONE;IPHONE 14 BLANCO;11000;0;Blanco;;22;
+1322;Tapas;IPHONE;IPHONE 14 GRIS OSCURO;11000;2;Gris Oscuro;;22;
+1323;Tapas;IPHONE;IPHONE 14 VIOLETA;17000;1;Violeta;;22;
+1324;Tapas;IPHONE;IPHONE 14 PLUS AMARILLO;11000;2;Amarillo;;22;
+1325;Tapas;IPHONE;IPHONE 14 PLUS AZUL;11000;4;Azul;;22;
+1326;Tapas;IPHONE;IPHONE 14 PLUS VIOLETA;11000;2;Violeta;;22;
+1327;Tapas;IPHONE;IPHONE 14 PRO DORADO;11000;2;Dorado;;22;
+1328;Tapas;IPHONE;IPHONE 14 PRO PLATEADO;11000;2;Plateado;;22;
+1329;Tapas;IPHONE;IPHONE 14 PRO VIOLETA;11000;0;Violeta;;22;"CANTIDAD con nota [224] (lista anterior sin cantidad cargada); se importa la cantidad actual 0"
+1330;Tapas;IPHONE;IPHONE 14 PRO MAX DORADO;11000;0;Dorado;;22;
+1331;Tapas;IPHONE;IPHONE 14 PRO MAX NEGRO;11000;0;;;22;
+1332;Tapas;IPHONE;IPHONE 14 PRO MAX PLATEADO;11000;1;Plateado;;22;
+1333;Tapas;IPHONE;IPHONE 15 AMARILLO;17000;2;Amarillo;;22;
+1334;Tapas;IPHONE;IPHONE 15 AZUL;17000;2;Azul;;22;
+1335;Tapas;IPHONE;IPHONE 15 NEGRO;17000;2;;;22;
+1336;Tapas;IPHONE;IPHONE 15 ROSA;17000;2;Rosa;;22;
+1337;Tapas;IPHONE;IPHONE 15 VERDE;17000;2;Verde;;22;
+1338;Tapas;IPHONE;IPHONE 15 PLUS AMARILLO;17000;2;Amarillo;;22;
+1339;Tapas;IPHONE;IPHONE 15 PLUS AZUL;17000;2;Azul;;22;
+1340;Tapas;IPHONE;IPHONE 15 PLUS NEGRO;17000;2;;;22;
+1341;Tapas;IPHONE;IPHONE 15 PLUS ROSA;17000;1;Rosa;;22;
+1342;Tapas;IPHONE;IPHONE 15 PLUS VERDE;17000;2;Verde;;22;
+1343;Tapas;IPHONE;IPHONE 15 PRO AZUL;17000;2;Azul;;22;
+1344;Tapas;IPHONE;IPHONE 15 PRO BLANCO;17000;2;Blanco;;22;
+1345;Tapas;IPHONE;IPHONE 15 PRO NEGRO;17000;2;;;22;
+1346;Tapas;IPHONE;IPHONE 15 PRO TITANIO;17000;2;Titanio;;22;
+1347;Tapas;IPHONE;IPHONE 15 PRO MAX AZUL;17000;1;Azul;;22;
+1348;Tapas;IPHONE;IPHONE 15 PRO MAX BLANCO;17000;2;Blanco;;22;
+1349;Tapas;IPHONE;IPHONE 15 PRO MAX GRIS;17000;2;Gris;;22;
+1350;Tapas;IPHONE;IPHONE 15 PRO MAX NEGRO;17000;2;;;22;
+1351;Tapas;IPHONE;IPHONE 16 BLANCO;20000;2;Blanco;;22;
+1352;Tapas;IPHONE;IPHONE 16 ROSA;20000;2;Rosa;;22;
+1353;Tapas;IPHONE;IPHONE 16 VERDE;20000;2;Verde;;22;
+1354;Tapas;IPHONE;IPHONE 16 PLUS AZUL;20000;2;Azul;;22;
+1355;Tapas;IPHONE;IPHONE 16 PLUS BLANCO;20000;2;Blanco;;22;
+1356;Tapas;IPHONE;IPHONE 16 PLUS NEGRO;20000;2;;;22;
+1357;Tapas;IPHONE;IPHONE 16 PLUS ROSA;20000;2;Rosa;;22;
+1358;Tapas;IPHONE;IPHONE 16 PLUS VERDE;20000;2;Verde;;22;
+1359;Tapas;IPHONE;IPHONE 16 PRO NEGRO;20000;1;;;22;

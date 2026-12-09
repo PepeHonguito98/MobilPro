@@ -14,6 +14,7 @@ use App\Models\OrdenCambio;
 use App\Models\OrdenCosto;
 use App\Models\OrdenCotizacion;
 use App\Models\OrdenNota;
+use App\Models\OrdenPago;
 use App\Models\OrdenPrueba;
 use App\Models\OrdenReparacion;
 use App\Models\TipoTrabajo;
@@ -28,6 +29,8 @@ use App\Support\Clientes\Dinero;
 use App\Support\Clientes\Telefonos;
 use App\Support\Esquema\Correcciones;
 use App\Support\Esquema\Etapa22;
+use App\Support\Esquema\P01Complemento;
+use App\Support\Esquema\P01v3;
 use App\Support\Finanzas\Costos;
 use App\Support\Numerador;
 use App\Support\Ordenes\ControlCalidad;
@@ -37,14 +40,20 @@ use App\Support\Ordenes\Cronometro;
 use App\Support\Ordenes\DatosProtegidos;
 use App\Support\Ordenes\Finalizacion;
 use App\Support\Ordenes\FlujoOrden;
+use App\Support\Ordenes\MensajeRetiro;
+use App\Support\Ordenes\MensajesCliente;
+use App\Support\Ordenes\Pactos;
 use App\Support\Ordenes\PagosOrden;
 use App\Support\Ordenes\Participantes;
 use App\Support\Ordenes\RegistroOrden;
+use App\Support\Ordenes\Reingresos;
 use App\Support\Ordenes\RelojOrden;
 use App\Support\Ordenes\ReservaNumero;
+use App\Support\Ordenes\SectoresTaller;
 use App\Support\Ordenes\TableroTaller;
 use App\Support\Ordenes\Tecnicos;
 use App\Support\Ordenes\TiposEquipo;
+use App\Support\Ordenes\TrabajoTecnico;
 use App\Support\Ordenes\VerificacionEquipo;
 use App\Support\Permisos\DatosEconomicos;
 use App\Support\Permisos\Jerarquia;
@@ -209,6 +218,9 @@ class OrdenController extends Controller
             'entrega' => $o->textoFechaEstimada(),
             'precio' => $importes ? $o->textoPrecio() : null,
             'ingreso' => $o->fecha_ingreso->format('d/m/Y H:i'),
+            'estado' => $o->estado,
+            // Lista para retirar (reparada o sin reparación): aviso al cliente en lugar del comprobante de recepción.
+            'mensaje_retiro' => MensajeRetiro::texto($o, Negocio::nombreComercial()),
         ];
     }
 
@@ -220,13 +232,14 @@ class OrdenController extends Controller
         return [
             'encendido_recepcion' => $lista(OrdenReparacion::ENCENDIDO_RECEPCION),
             'elementos' => $lista(OrdenReparacion::ELEMENTOS),
-            'precio_modalidades' => $lista(OrdenReparacion::PRECIO_MODALIDADES),
+            // P01: «A cotizar» primero (no exige precio); se guarda sin precio informado.
+            'precio_modalidades' => $lista([OrdenReparacion::PRECIO_A_COTIZAR => 'A cotizar (sin precio)'] + OrdenReparacion::PRECIO_MODALIDADES),
             // Seña o pago inicial al recibir (medios activos de Ajustes).
             'medios_pago' => $lista(MedioPago::opciones()),
             'grupos_trabajo' => $lista(TipoTrabajo::GRUPOS),
             'detalles_trabajo' => TipoTrabajo::DETALLES,
             'tipos_trabajo' => TipoTrabajo::query()->activos()->get(['id', 'nombre', 'grupo', 'detalle'])
-                ->map(fn ($t) => ['valor' => (string) $t->id, 'texto' => $t->nombre, 'grupo' => $t->grupo ?? 'generales', 'detalle' => $t->detalle])->values()->all(),
+                ->map(fn ($t) => ['valor' => (string) $t->id, 'texto' => $t->nombre, 'grupo' => $t->grupo ?? 'generales', 'detalle' => TipoTrabajo::claveDetalle($t->nombre, $t->detalle)])->values()->all(),
             'colores' => collect(config('taller.colores_equipo'))->map(fn ($hex, $nombre) => ['nombre' => $nombre, 'hex' => $hex])->values()->all(),
             'horarios' => Negocio::leer()['horarios'],
         ];
@@ -236,12 +249,13 @@ class OrdenController extends Controller
     {
         $orden->load(['cliente.contactos', 'cliente.datosFiscales', 'dispositivo.marca', 'dispositivo.codigos', 'recibidoPor:id,name', 'tecnico:id,name',
             'historial.usuario:id,name', 'checklist', 'accesorios', 'diagnosticos.tecnico:id,name', 'cotizaciones.detalles',
-            'cotizaciones.autorizacion.usuario:id,name', 'cotizaciones.usuario:id,name', 'repuestos.usuario:id,name', 'pruebas.usuario:id,name',
+            'cotizaciones.autorizacion.usuario:id,name', 'cotizaciones.usuario:id,name', 'repuestos.usuario:id,name', ...(P01Complemento::migrada() ? ['repuestos.proveedor:id,nombre'] : []), 'pruebas.usuario:id,name',
             'adjuntos', 'entrega.entregadoPor:id,name', 'tiposTrabajo:id,nombre,activo,detalle']);
         // Etapa 16B: sin "ordenes.importes" no se envían precio, presupuestos, pagos ni
         // importes de entrega (se quitan acá, no en la pantalla).
         $importes = DatosEconomicos::verImportes($request->user());
         $si = fn ($valor) => $importes ? $valor : null;
+        $verCostos = $importes || $request->user()->can('finanzas.costos');
         $totales = CuentaCorriente::totalesDeOrigen($orden);
         $checklist = $orden->checklist->keyBy('item');
 
@@ -296,7 +310,7 @@ class OrdenController extends Controller
                 'para_cliente' => self::paraCliente($orden, $importes),
                 'tecnico_id' => $orden->tecnico_id,
                 // Etapa 17A: una asignación anterior a alguien que hoy no es técnico activo se informa (no se cambia sola).
-                'tecnico_valido' => $orden->tecnico_id === null ? null : Tecnicos::esTecnico($orden->tecnico),
+                'tecnico_valido' => $orden->tecnico_id === null ? null : Tecnicos::puedeTomar($orden->tecnico),
                 'asignaciones' => $orden->asignaciones()->with(['tecnico:id,name', 'tecnicoAnterior:id,name', 'usuario:id,name'])->latest('id')->limit(20)->get()
                     ->map(fn ($a) => [
                         'id' => $a->id, 'accion' => OrdenAsignacion::ACCIONES[$a->accion] ?? $a->accion, 'tecnico' => $a->tecnico?->name,
@@ -340,11 +354,25 @@ class OrdenController extends Controller
                     'trabajo' => $orden->reparacion_trabajo, 'inicio' => $orden->reparacion_inicio?->format('Y-m-d\TH:i'),
                     'fin' => $orden->reparacion_fin?->format('Y-m-d\TH:i'), 'minutos' => $orden->reparacion_minutos,
                     'observaciones' => $orden->reparacion_observaciones, 'tecnico_id' => $orden->reparacion_tecnico_id,
+                    // P01b: lo que el sistema ya registró, para mostrarlo sin pedirlo (hora del negocio).
+                    'inicio_texto' => $orden->reparacion_inicio?->copy()->setTimezone(CuentaCorriente::ZONA)->format('d/m/Y H:i'),
+                    'fin_texto' => $orden->reparacion_fin?->copy()->setTimezone(CuentaCorriente::ZONA)->format('d/m/Y H:i'),
+                    'tecnico' => $orden->reparacion_tecnico_id ? User::query()->whereKey($orden->reparacion_tecnico_id)->value('name') : null,
+                    // P01 v3: mensaje con el que se informó el trabajo y si el trabajo realizado cambió respecto de él.
+                    'mensaje_id' => P01v3::migrada() ? $orden->reparacion_mensaje_id : null,
+                    'modificado_respecto_mensaje' => TrabajoTecnico::modificadoRespectoMensaje($orden),
                 ],
+                // Complemento P01: ¿se puede indicar el proveedor del repuesto?
+                'proveedor_repuesto' => P01Complemento::migrada(),
                 'repuestos' => $orden->repuestos->map(fn ($r) => [
                     'id' => $r->id, 'descripcion' => $r->descripcion, 'cantidad' => $r->cantidad, 'estado' => $r->estado,
                     'inventario' => $r->articulo_inventario_id !== null, 'usuario' => $r->usuario?->name,
+                    // P01 v3: fuera del inventario (no descontó stock) y su costo (solo para quien ve importes o costos).
+                    'externo' => $r->articulo_inventario_id === null,
+                    'costo_unitario' => $verCostos && $r->getRawOriginal('costo_unitario') !== null ? Dinero::normalizar((string) $r->getRawOriginal('costo_unitario')) : null,
                     'fecha' => $r->created_at->setTimezone(CuentaCorriente::ZONA)->format('d/m/Y H:i'), 'motivo_devolucion' => $r->motivo_devolucion,
+                    // Complemento P01: proveedor del repuesto (null si no se indicó o la base no tiene la migración).
+                    'proveedor' => $r->getAttribute('proveedor_id') ? $r->proveedor?->nombre : null,
                 ])->values(),
                 'pruebas' => $orden->pruebas->map(fn ($p) => [
                     'id' => $p->id, 'prueba' => $p->prueba, 'resultado' => $p->resultado, 'resultado_texto' => OrdenPrueba::RESULTADOS[$p->resultado],
@@ -375,15 +403,28 @@ class OrdenController extends Controller
                     'saldo_pendiente' => $si(Dinero::normalizar($orden->entrega->getRawOriginal('saldo_pendiente'))),
                     'garantia_dias' => $orden->entrega->garantia_dias, 'garantia_alcance' => $orden->entrega->garantia_alcance,
                     'observaciones' => $orden->entrega->observaciones, 'conformidad' => $orden->entrega->conformidad,
+                    // P01 v3: se entregó sin reparar (venía de «Sin reparación» o «Cancelado»).
+                    'sin_reparacion' => $orden->entregadaSinReparacion(),
                 ] : null,
+                // P01 v3: mensajes armados para el cliente, más nuevo primero.
+                'mensajes_cliente' => MensajesCliente::paraMostrar($orden, $request->user()),
                 'transiciones' => FlujoOrden::disponibles($orden),
                 'tipos_trabajo_ids' => $orden->tiposTrabajo->pluck('id')->map(fn ($id) => (string) $id)->values(),
                 // Con nombre y estado: un tipo desactivado después sigue visible (y se puede quitar).
                 'tipos_trabajo_asignados' => $orden->tiposTrabajo->map(fn ($t) => ['valor' => (string) $t->id, 'texto' => $t->nombre.($t->activo ? '' : ' (inactivo)'),
+                    'clave' => TipoTrabajo::claveDetalle($t->nombre, $t->detalle),
                     'detalle' => $t->pivot->detalle !== null ? (TipoTrabajo::DETALLES[$t->detalle]['opciones'][$t->pivot->detalle] ?? $t->pivot->detalle) : null])->values(),
                 'credencial' => CredencialesEquipo::paraMostrar($orden, $request->user()),
                 'desbloqueo_metodo' => $orden->desbloqueo,
                 'entregable' => in_array($orden->estado, OrdenReparacion::ENTREGABLES, true),
+                // Reingreso por garantía sobre la misma orden (Support\Ordenes\Reingresos).
+                'reingresos' => Reingresos::paraFicha($orden),
+                'reingreso' => [
+                    'disponible' => Reingresos::migrada(),
+                    'abierto' => Reingresos::abierto($orden) !== null,
+                    'puede' => Reingresos::migrada() && $orden->estado === 'entregado' && $orden->entrega !== null && $request->user()->can('ordenes.crear'),
+                    'garantia' => $orden->estado === 'entregado' ? Reingresos::garantia($orden) : null,
+                ],
                 'stock_movimientos' => InventarioMovimiento::query()->where('origen_type', 'orden_repuesto')
                     ->whereIn('origen_id', $orden->repuestos->pluck('id'))->count(),
                 // Correcciones funcionales.
@@ -397,6 +438,21 @@ class OrdenController extends Controller
                 'responsable' => $orden->responsable_id ? User::query()->whereKey($orden->responsable_id)->value('name') : null,
                 'puede_tomar' => $orden->tecnico_id === null && in_array($orden->estado, Tecnicos::ESTADOS_TOMABLES, true)
                     && $request->user()->can('ordenes.tomar') && Tecnicos::puedeTomar($request->user()),
+                // P01: vista de trabajo del técnico (cierre, espera de repuesto, checklist) y compromiso con el cliente.
+                'p01' => TrabajoTecnico::paraMostrar($orden, $request->user()) + [
+                    'etiqueta' => SectoresTaller::etiqueta($orden->loadMissing('tiposTrabajo'), $orden->cotizaciones()->where('estado', '!=', 'reemplazada')
+                        ->orderByDesc('version')->orderByDesc('id')->value('estado')),
+                    'urgencia' => SectoresTaller::urgencia($orden),
+                    'compromiso' => ($fe = Pactos::fechaEfectiva($orden))[0]?->copy()->setTimezone(CuentaCorriente::ZONA)->format('d/m/Y H:i'),
+                    'compromiso_origen' => $fe[1],
+                    'modelo_a_confirmar' => $orden->solicitud_catalogo === OrdenReparacion::SOLICITUD_A_CONFIRMAR && $orden->dispositivo_id === null,
+                    // P01c: precio fijo informado al recibir (se aprueba sin otra cotización) y equipo confirmado.
+                    'precio_fijo' => $importes && $orden->precio_modalidad === 'fijo' && $orden->getRawOriginal('precio_desde') !== null
+                        ? Dinero::normalizar((string) $orden->getRawOriginal('precio_desde')) : null,
+                    'equipo_verificado' => ! Correcciones::migrada() || VerificacionEquipo::verificado($orden),
+                    // P01d: lo escrito en «Otro» (Detallar trabajo a realizar) es la descripción principal.
+                    'trabajo_detallado' => $orden->trabajoDetallado(),
+                ],
             ],
             'opciones' => self::opciones(),
             'ahora' => now(CuentaCorriente::ZONA)->format('Y-m-d\TH:i'),
@@ -421,7 +477,8 @@ class OrdenController extends Controller
 
         return Inertia::render('Ordenes/Comprobante', [
             'tipo' => $tipo,
-            'taller' => config('taller.datos'),
+            // Nombre comercial configurable (Ajustes); el resto de los datos, de config/taller.php.
+            'taller' => array_merge((array) config('taller.datos'), ['nombre' => Negocio::nombreComercial()]),
             'logo' => Apariencia::logoUrl('comprobante'),
             'condiciones' => config('taller.condiciones_recepcion'),
             'terminos_url' => Negocio::terminosUrl(), // etapa 21.7
@@ -481,7 +538,7 @@ class OrdenController extends Controller
             'categoria' => $o->categoria_cliente !== null ? (Cliente::CATEGORIAS[$o->categoria_cliente] ?? $o->categoria_cliente) : null,
             'fecha_ingreso' => $o->fecha_ingreso->format('d/m/Y H:i'),
             'cliente' => $o->cliente?->nombreCompleto() ?? ($o->cliente_snapshot['nombre'] ?? ''),
-            'equipo' => $o->dispositivo ? trim($o->dispositivo->marca->nombre.' '.IdentidadEquipo::etiqueta($o->dispositivo->modelo, $o->variante)) : $o->nombreEquipo(),
+            'equipo' => $o->nombreEquipoActual(),
             'no_catalogado' => $o->dispositivo_id === null,
             'falla' => Str::limit($o->falla_declarada, 90),
             'estado' => $o->estado,
@@ -494,7 +551,26 @@ class OrdenController extends Controller
             'antiguedad' => self::antiguedad($o),
             'fecha_estimada' => $o->textoFechaEstimada(),
             'atrasada' => $o->atrasada(),
+            // P01 v2: precio a la vista en el listado, y lo importante de una orden entregada.
+            'precio' => $importes ? $o->textoPrecio() : null,
+            'entregada' => $o->estado === 'entregado' ? self::resumenEntrega($o, $importes) : null,
         ];
+    }
+
+    /** P01 v2: fecha de entrega y medios de cobro (sin tocar los registros: solo se leen). */
+    private static function resumenEntrega(OrdenReparacion $o, bool $importes): ?array
+    {
+        $entrega = $o->relationLoaded('entrega') ? $o->entrega : $o->entrega()->first();
+        if (! $entrega) {
+            return null;
+        }
+        $medios = $importes
+            ? OrdenPago::query()->where('orden_id', $o->id)->pluck('medio')->unique()->map(fn ($m) => MedioPago::nombre($m))->values()->all()
+            : [];
+
+        return ['fecha' => $entrega->fecha->copy()->setTimezone(CuentaCorriente::ZONA)->format('d/m/Y H:i'), 'medios' => $medios,
+            // P01 v3: entregada sin reparar.
+            'sin_reparacion' => $o->entregadaSinReparacion()];
     }
 
     private static function clienteResumen(Cliente $c): array
@@ -583,7 +659,9 @@ class OrdenController extends Controller
             'tipos_dispositivo' => TiposEquipo::opciones(),
             'encendido' => $lista(OrdenReparacion::ENCENDIDO),
             'desbloqueo' => $lista(OrdenReparacion::METODOS_ACCESO),
-            'tipos_trabajo' => TipoTrabajo::query()->activos()->get(['id', 'nombre'])->map(fn ($t) => ['valor' => (string) $t->id, 'texto' => $t->nombre])->values()->all(),
+            // P01d: con la clave de aclaración («otro» pide el trabajo detallado al editar en la ficha).
+            'tipos_trabajo' => TipoTrabajo::query()->activos()->get(['id', 'nombre', 'detalle'])
+                ->map(fn ($t) => ['valor' => (string) $t->id, 'texto' => $t->nombre, 'detalle' => TipoTrabajo::claveDetalle($t->nombre, $t->detalle)])->values()->all(),
             'medios_comunicacion' => $lista(OrdenReparacion::MEDIOS_COMUNICACION),
             'resultados_checklist' => $lista(OrdenReparacion::RESULTADOS_CHECKLIST),
             'checklist' => $lista(config('taller.checklist')),

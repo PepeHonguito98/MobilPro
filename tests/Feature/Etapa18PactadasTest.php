@@ -69,7 +69,7 @@ test('un técnico pide un cambio; aprobado se aplica y avisa en el Centro de ope
     $this->post(route('panel.solicitudes.resolver', $s), ['decision' => 'rechazar', 'respuesta' => 'Ya no'])->assertSessionHasErrors('decision');
 });
 
-test('pedir aclaración devuelve la solicitud a quien la hizo; rechazar exige motivo', function () {
+test('pedir aclaración devuelve la solicitud a quien la hizo; rechazar con motivo opcional', function () {
     $o = e17Orden($this->vendedor);
     $o->forceFill(['fecha_pactada' => Carbon::now(CuentaCorriente::ZONA)->addDays(3)->format('Y-m-d H:i:s')])->save();
     $this->actingAs($this->asistente)->post(route('panel.ordenes.solicitudes.store', $o), ['tipo' => 'adelantar', 'valor' => e18Fecha(96), 'motivo' => 'El cliente viaja antes'])
@@ -90,8 +90,8 @@ test('pedir aclaración devuelve la solicitud a quien la hizo; rechazar exige mo
     expect($s->fresh()->estado)->toBe('pendiente')->and($s->fresh()->aclaracion_respuesta)->toBe('Antes de las 10');
 
     auth()->forgetGuards();
-    $this->actingAs($this->admin)->post(route('panel.solicitudes.resolver', $s), ['decision' => 'rechazar'])->assertSessionHasErrors('respuesta');
-    $this->post(route('panel.solicitudes.resolver', $s), ['decision' => 'rechazar', 'respuesta' => 'No llegan los repuestos'])->assertSessionHasNoErrors();
+    // P01d: rechazar no exige motivo; si se escribe, queda como respuesta.
+    $this->actingAs($this->admin)->post(route('panel.solicitudes.resolver', $s), ['decision' => 'rechazar', 'respuesta' => 'No llegan los repuestos'])->assertSessionHasNoErrors();
     expect($s->fresh()->estado)->toBe('rechazada')
         ->and(OrdenPactoHistorial::where('campo', 'solicitud')->where('solicitud_id', $s->id)->count())->toBe(4)
         ->and(OrdenPactoHistorial::where('campo', 'fecha_pactada')->exists())->toBeFalse();

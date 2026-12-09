@@ -196,36 +196,54 @@ export default function Index({ filtros, demo, ventas, ventas_por_dia, economia,
                     {modulos_usados.length === 0 ? (
                         <p className="text-sm text-gray-500">No se usaron módulos en este período.</p>
                     ) : (
-                        <div className="-mx-1 overflow-x-auto">
-                            <table className="w-full text-sm">
-                                <thead>
-                                    <tr className="text-left text-xs text-gray-500">
-                                        <th className="px-1 py-1.5 font-medium">Módulo</th>
-                                        <th className="px-1 py-1.5 text-right font-medium">Reparac.</th>
-                                        <th className="px-1 py-1.5 text-right font-medium">Ventas</th>
-                                        <th className="px-1 py-1.5 text-right font-medium">Stock</th>
-                                    </tr>
-                                </thead>
-                                <tbody className="divide-y divide-gray-100">
-                                    {modulos_usados.map((m) => (
-                                        <tr key={m.id}>
-                                            <td className="max-w-0 px-1 py-1.5">
-                                                <Link
-                                                    href={enlaceModulo(m.id, m.nombre)}
-                                                    className="block truncate text-gray-800 hover:text-brand-600"
-                                                    title={m.nombre}
-                                                >
-                                                    {m.nombre}
-                                                </Link>
-                                            </td>
-                                            <td className="px-1 py-1.5 text-right tabular-nums">{m.reparaciones}</td>
-                                            <td className="px-1 py-1.5 text-right tabular-nums">{m.ventas}</td>
-                                            <td className="px-1 py-1.5 text-right text-gray-500 tabular-nums">{m.stock ?? '—'}</td>
+                        <>
+                            {/* Celulares: una fila compacta por módulo, el nombre completo arriba y las cifras debajo. */}
+                            <ul className="divide-y divide-gray-100 text-sm sm:hidden">
+                                {modulos_usados.map((m) => (
+                                    <li key={m.id} className="py-2">
+                                        <Link
+                                            href={enlaceModulo(m.id, m.nombre)}
+                                            className="block font-medium wrap-break-word text-gray-800 hover:text-brand-600"
+                                        >
+                                            {m.nombre}
+                                        </Link>
+                                        <p className="mt-0.5 text-xs text-gray-500 tabular-nums">
+                                            {m.reparaciones} reparac. · {m.ventas} ventas · stock {m.stock ?? '—'}
+                                        </p>
+                                    </li>
+                                ))}
+                            </ul>
+                            <div className="-mx-1 hidden overflow-x-auto sm:block">
+                                <table className="w-full text-sm">
+                                    <thead>
+                                        <tr className="text-left text-xs text-gray-500">
+                                            <th className="px-1 py-1.5 font-medium">Módulo</th>
+                                            <th className="px-1 py-1.5 text-right font-medium">Reparac.</th>
+                                            <th className="px-1 py-1.5 text-right font-medium">Ventas</th>
+                                            <th className="px-1 py-1.5 text-right font-medium">Stock</th>
                                         </tr>
-                                    ))}
-                                </tbody>
-                            </table>
-                        </div>
+                                    </thead>
+                                    <tbody className="divide-y divide-gray-100">
+                                        {modulos_usados.map((m) => (
+                                            <tr key={m.id}>
+                                                <td className="max-w-0 px-1 py-1.5">
+                                                    <Link
+                                                        href={enlaceModulo(m.id, m.nombre)}
+                                                        className="block truncate text-gray-800 hover:text-brand-600"
+                                                        title={m.nombre}
+                                                    >
+                                                        {m.nombre}
+                                                    </Link>
+                                                </td>
+                                                <td className="px-1 py-1.5 text-right tabular-nums">{m.reparaciones}</td>
+                                                <td className="px-1 py-1.5 text-right tabular-nums">{m.ventas}</td>
+                                                <td className="px-1 py-1.5 text-right text-gray-500 tabular-nums">{m.stock ?? '—'}</td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </>
                     )}
                 </Panel>
 
@@ -361,7 +379,7 @@ function BarrasPorDia({ dias }: { dias: Props['ventas_por_dia'] }) {
             <div className="ml-16 flex gap-0.5 pt-1 text-[10px] text-gray-400" aria-hidden>
                 {dias.map((d, i) => (
                     <span key={d.dia} className="min-w-0 flex-1 overflow-visible text-center whitespace-nowrap">
-                        {i % etiquetaCada === 0 ? fechaCorta(d.dia) : ''}
+                        {i % etiquetaCada === 0 && <span className={(i / etiquetaCada) % 2 === 1 ? 'max-sm:hidden' : ''}>{fechaCorta(d.dia)}</span>}
                     </span>
                 ))}
             </div>

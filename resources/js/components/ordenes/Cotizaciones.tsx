@@ -242,13 +242,13 @@ function EditorCotizacion({
     onClose: () => void;
 }) {
     const aTexto = (v: string) => (centavos(v) === 0 ? '' : v.replace(/\.00$/, '').replace('.', ','));
-    const { data, setData, post, put, processing, errors } = useForm({
+    const { data, setData, post, put, processing, errors, transform } = useForm({
         lineas: (cotizacion?.lineas.map((l) => ({
             tipo: l.tipo,
             descripcion: l.descripcion,
             cantidad: l.cantidad.replace(/\.00$/, '').replace('.', ','),
             precio_unitario: aTexto(l.precio_unitario ?? '0'),
-        })) ?? [{ tipo: 'mano_obra', descripcion: '', cantidad: '1', precio_unitario: '' }]) as Linea[],
+        })) ?? [{ tipo: 'servicio', descripcion: '', cantidad: '1', precio_unitario: '' }]) as Linea[],
         descuento: aTexto(cotizacion?.descuento ?? '0'),
         sena: aTexto(cotizacion?.sena ?? '0'),
         fecha: cotizacion?.fecha ?? hoy,
@@ -256,6 +256,20 @@ function EditorCotizacion({
         observaciones: cotizacion?.observaciones ?? '',
     });
     const err = errors as Record<string, string | undefined>;
+    // P01b: cotización simple (descripción + precio). Lo demás (varios conceptos, cantidades,
+    // descuento, seña, vencimiento, observaciones) queda en «Opciones avanzadas». Una cotización
+    // existente que ya usa algo de eso se abre directamente en el modo completo.
+    const [completa, setCompleta] = useState(
+        () =>
+            !!cotizacion &&
+            (cotizacion.lineas.length > 1 ||
+                centavos(cotizacion.lineas[0]?.cantidad ?? '1') !== 100 ||
+                centavos(cotizacion.descuento ?? '0') !== 0 ||
+                centavos(cotizacion.sena ?? '0') !== 0 ||
+                !!cotizacion.vencimiento ||
+                !!cotizacion.observaciones),
+    );
+    const linea0 = data.lineas[0];
 
     const cambiar = (i: number, campo: keyof Linea, valor: string) =>
         setData(
@@ -274,6 +288,18 @@ function EditorCotizacion({
     const enviar = (e: FormEvent) => {
         e.preventDefault();
         const opts = { preserveScroll: true, onSuccess: onClose };
+        if (!completa) {
+            transform((d) => ({
+                ...d,
+                lineas: [{ ...d.lineas[0], cantidad: '1' }],
+                descuento: '0',
+                sena: '0',
+                vencimiento: '',
+                observaciones: '',
+            }));
+        } else {
+            transform((d) => d);
+        }
         if (cotizacion) {
             put(route('panel.ordenes.cotizaciones.update', [orden.id, cotizacion.id]), opts);
         } else {
@@ -284,113 +310,161 @@ function EditorCotizacion({
     return (
         <Modal abierto titulo={cotizacion ? `Editar cotización v${cotizacion.version}` : 'Nueva cotización'} onClose={onClose}>
             <form onSubmit={enviar} className="space-y-4">
-                <div className="space-y-3">
-                    {data.lineas.map((l, i) => (
-                        <div key={i} className="space-y-2 rounded-lg border border-gray-200 p-3">
-                            <div className="grid grid-cols-[1fr_auto] gap-2">
-                                <Select
-                                    valor={l.tipo}
-                                    onChange={(v) => cambiar(i, 'tipo', v)}
-                                    opciones={opciones.tipos_linea}
-                                    etiqueta="Tipo de concepto"
-                                />
-                                <button
-                                    type="button"
-                                    onClick={() =>
-                                        setData(
-                                            'lineas',
-                                            data.lineas.filter((_, j) => j !== i),
-                                        )
-                                    }
-                                    disabled={data.lineas.length === 1}
-                                    className={botonSecundario}
-                                    aria-label="Quitar concepto"
-                                >
-                                    ✕
-                                </button>
-                            </div>
+                {!completa && (
+                    <div className="space-y-3">
+                        <Campo
+                            label="Descripción"
+                            ayuda={`Todo lo que se va a hacer, en una línea. ${linea0.descripcion.length}/200`}
+                            error={err['lineas.0.descripcion'] ?? err.lineas}
+                        >
+                            <textarea
+                                value={linea0.descripcion}
+                                onChange={(e) => cambiar(0, 'descripcion', e.target.value.replace(/\s*\n\s*/g, ' '))}
+                                maxLength={200}
+                                rows={3}
+                                placeholder="Ej.: cambio de módulo, limpieza interna y revisión del sistema de carga"
+                                className={areaClase}
+                            />
+                        </Campo>
+                        <Campo label="Precio $" error={err['lineas.0.precio_unitario']}>
                             <input
-                                value={l.descripcion}
-                                onChange={(e) => cambiar(i, 'descripcion', e.target.value)}
-                                placeholder="Descripción"
-                                aria-label="Descripción"
-                                list={`servicios-${orden.id}`}
+                                value={linea0.precio_unitario}
+                                onChange={(e) => cambiar(0, 'precio_unitario', soloImporte(e.target.value))}
+                                inputMode="decimal"
+                                placeholder="0"
                                 className={inputClase}
                             />
-                            <div className="grid grid-cols-2 gap-2">
-                                <input
-                                    value={l.cantidad}
-                                    onChange={(e) => cambiar(i, 'cantidad', soloImporte(e.target.value))}
-                                    inputMode="decimal"
-                                    placeholder="Cantidad"
-                                    aria-label="Cantidad"
-                                    className={inputClase}
-                                />
-                                <input
-                                    value={l.precio_unitario}
-                                    onChange={(e) => cambiar(i, 'precio_unitario', soloImporte(e.target.value))}
-                                    inputMode="decimal"
-                                    placeholder="Precio unitario $"
-                                    aria-label="Precio unitario"
-                                    className={inputClase}
-                                />
-                            </div>
-                            {['descripcion', 'cantidad', 'precio_unitario', 'tipo'].map(
-                                (c) =>
-                                    err[`lineas.${i}.${c}`] && (
-                                        <p key={c} className="text-xs text-red-500">
-                                            {err[`lineas.${i}.${c}`]}
-                                        </p>
-                                    ),
-                            )}
+                        </Campo>
+                        <button type="button" onClick={() => setCompleta(true)} className="text-sm font-medium text-brand-600 hover:underline">
+                            Opciones avanzadas (varios conceptos, descuento, seña, vencimiento)
+                        </button>
+                    </div>
+                )}
+                {completa && (
+                    <>
+                        <div className="space-y-3">
+                            {data.lineas.map((l, i) => (
+                                <div key={i} className="space-y-2 rounded-lg border border-gray-200 p-3">
+                                    <div className="grid grid-cols-[1fr_auto] gap-2">
+                                        <Select
+                                            valor={l.tipo}
+                                            onChange={(v) => cambiar(i, 'tipo', v)}
+                                            opciones={opciones.tipos_linea}
+                                            etiqueta="Tipo de concepto"
+                                        />
+                                        <button
+                                            type="button"
+                                            onClick={() =>
+                                                setData(
+                                                    'lineas',
+                                                    data.lineas.filter((_, j) => j !== i),
+                                                )
+                                            }
+                                            disabled={data.lineas.length === 1}
+                                            className={botonSecundario}
+                                            aria-label="Quitar concepto"
+                                        >
+                                            ✕
+                                        </button>
+                                    </div>
+                                    <input
+                                        value={l.descripcion}
+                                        onChange={(e) => cambiar(i, 'descripcion', e.target.value)}
+                                        placeholder="Descripción"
+                                        aria-label="Descripción"
+                                        list={`servicios-${orden.id}`}
+                                        className={inputClase}
+                                    />
+                                    <div className="grid grid-cols-2 gap-2">
+                                        <input
+                                            value={l.cantidad}
+                                            onChange={(e) => cambiar(i, 'cantidad', soloImporte(e.target.value))}
+                                            inputMode="decimal"
+                                            placeholder="Cantidad"
+                                            aria-label="Cantidad"
+                                            className={inputClase}
+                                        />
+                                        <input
+                                            value={l.precio_unitario}
+                                            onChange={(e) => cambiar(i, 'precio_unitario', soloImporte(e.target.value))}
+                                            inputMode="decimal"
+                                            placeholder="Precio unitario $"
+                                            aria-label="Precio unitario"
+                                            className={inputClase}
+                                        />
+                                    </div>
+                                    {['descripcion', 'cantidad', 'precio_unitario', 'tipo'].map(
+                                        (c) =>
+                                            err[`lineas.${i}.${c}`] && (
+                                                <p key={c} className="text-xs text-red-500">
+                                                    {err[`lineas.${i}.${c}`]}
+                                                </p>
+                                            ),
+                                    )}
+                                </div>
+                            ))}
+                            {/* Correcciones funcionales: servicios del taller (incluye «Cambio de glass») y los de la orden como sugerencias. */}
+                            <datalist id={`servicios-${orden.id}`}>
+                                {[
+                                    ...new Set([...orden.tipos_trabajo_asignados.map((t) => t.texto), ...opciones.tipos_trabajo.map((t) => t.texto)]),
+                                ].map((t) => (
+                                    <option key={t} value={t} />
+                                ))}
+                            </datalist>
+                            <button
+                                type="button"
+                                onClick={() =>
+                                    setData('lineas', [...data.lineas, { tipo: 'repuesto', descripcion: '', cantidad: '1', precio_unitario: '' }])
+                                }
+                                className={botonSecundario}
+                            >
+                                + Agregar concepto
+                            </button>
                         </div>
-                    ))}
-                    {/* Correcciones funcionales: servicios del taller (incluye «Cambio de glass») y los de la orden como sugerencias. */}
-                    <datalist id={`servicios-${orden.id}`}>
-                        {[...new Set([...orden.tipos_trabajo_asignados.map((t) => t.texto), ...opciones.tipos_trabajo.map((t) => t.texto)])].map((t) => (
-                            <option key={t} value={t} />
-                        ))}
-                    </datalist>
-                    <button
-                        type="button"
-                        onClick={() => setData('lineas', [...data.lineas, { tipo: 'repuesto', descripcion: '', cantidad: '1', precio_unitario: '' }])}
-                        className={botonSecundario}
-                    >
-                        + Agregar concepto
-                    </button>
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                    <Campo label="Descuento $" error={err.descuento}>
-                        <input
-                            value={data.descuento}
-                            onChange={(e) => setData('descuento', soloImporte(e.target.value))}
-                            inputMode="decimal"
-                            placeholder="0"
-                            className={inputClase}
-                        />
-                    </Campo>
-                    <Campo label="Seña pedida $" error={err.sena}>
-                        <input
-                            value={data.sena}
-                            onChange={(e) => setData('sena', soloImporte(e.target.value))}
-                            inputMode="decimal"
-                            placeholder="0"
-                            className={inputClase}
-                        />
-                    </Campo>
-                    <Campo label="Fecha" error={err.fecha}>
-                        <input type="date" value={data.fecha} onChange={(e) => setData('fecha', e.target.value)} className={inputClase} />
-                    </Campo>
-                    <Campo label="Válida hasta" error={err.vencimiento}>
-                        <input type="date" value={data.vencimiento} onChange={(e) => setData('vencimiento', e.target.value)} className={inputClase} />
-                    </Campo>
-                </div>
-                <Campo label="Observaciones" error={err.observaciones}>
-                    <textarea value={data.observaciones} onChange={(e) => setData('observaciones', e.target.value)} rows={2} className={areaClase} />
-                </Campo>
-                <p className="text-right text-sm text-gray-700">
-                    Total estimado: <span className="font-semibold">{moneda(desdeCentavos(total))}</span>
-                </p>
+                        <div className="grid grid-cols-2 gap-3">
+                            <Campo label="Descuento $" error={err.descuento}>
+                                <input
+                                    value={data.descuento}
+                                    onChange={(e) => setData('descuento', soloImporte(e.target.value))}
+                                    inputMode="decimal"
+                                    placeholder="0"
+                                    className={inputClase}
+                                />
+                            </Campo>
+                            <Campo label="Seña pedida $" error={err.sena}>
+                                <input
+                                    value={data.sena}
+                                    onChange={(e) => setData('sena', soloImporte(e.target.value))}
+                                    inputMode="decimal"
+                                    placeholder="0"
+                                    className={inputClase}
+                                />
+                            </Campo>
+                            <Campo label="Fecha" error={err.fecha}>
+                                <input type="date" value={data.fecha} onChange={(e) => setData('fecha', e.target.value)} className={inputClase} />
+                            </Campo>
+                            <Campo label="Válida hasta" error={err.vencimiento}>
+                                <input
+                                    type="date"
+                                    value={data.vencimiento}
+                                    onChange={(e) => setData('vencimiento', e.target.value)}
+                                    className={inputClase}
+                                />
+                            </Campo>
+                        </div>
+                        <Campo label="Observaciones" error={err.observaciones}>
+                            <textarea
+                                value={data.observaciones}
+                                onChange={(e) => setData('observaciones', e.target.value)}
+                                rows={2}
+                                className={areaClase}
+                            />
+                        </Campo>
+                        <p className="text-right text-sm text-gray-700">
+                            Total estimado: <span className="font-semibold">{moneda(desdeCentavos(total))}</span>
+                        </p>
+                    </>
+                )}
                 <ErroresForm errores={{ lineas: err.lineas }} />
                 <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
                     <button type="button" onClick={onClose} className={botonSecundario}>

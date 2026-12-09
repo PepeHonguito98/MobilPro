@@ -74,7 +74,7 @@ export default function Index({ ventas, filtros, estados, vendedores, indicadore
                             <li key={i} className="flex justify-between gap-2">
                                 <span>
                                     {i + 1}. {m.descripcion}{' '}
-                                    <span className="text-xs text-gray-500">({m.tipo === 'equipo' ? 'equipo' : 'módulo'})</span>
+                                    <span className="text-xs text-gray-500">({m.tipo === 'equipo' ? 'equipo' : 'inventario'})</span>
                                 </span>
                                 <span className="font-medium">{m.unidades} u.</span>
                             </li>

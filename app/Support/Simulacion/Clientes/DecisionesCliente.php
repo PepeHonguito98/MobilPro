@@ -123,6 +123,11 @@ final class DecisionesCliente
     public static function elegirProductos(SimulacionClienteVirtual $c, array $opciones, array $f, GeneradorDemo $azar): array
     {
         $pref = $c->preferencia('producto', 'cualquiera');
+        // S4: en Navidad y fechas comerciales una parte compra regalos: mira equipos y accesorios y lleva uno más.
+        $regalo = ($f['regalos_pct'] ?? 0) > 0 && $azar->probabilidad((int) $f['regalos_pct']);
+        if ($regalo && $pref === 'cualquiera' && $azar->probabilidad(50)) {
+            $pref = 'equipos';
+        }
         $deTipo = array_values(array_filter($opciones, fn ($o) => $pref === 'cualquiera' || ($pref === 'equipos' ? $o['tipo'] === 'equipo' : $o['tipo'] === 'articulo')));
         if ($deTipo === []) {
             $deTipo = $opciones; // no está lo que buscaba: mira otra cosa
@@ -131,7 +136,7 @@ final class DecisionesCliente
         $factor = 1 - $f['descuento_pct'] / 100;
         $elegidos = [];
         $gasto = 0.0;
-        $cantidad = $azar->entero(1, 2);
+        $cantidad = $azar->entero(1, 2) + ($regalo ? 1 : 0);
         for ($i = 0; $i < 6 && count($elegidos) < $cantidad; $i++) {
             $alcanza = array_values(array_filter($deTipo, fn ($o) => ! isset($elegidos[$o['tipo'].$o['id']]) && $gasto + $o['precio'] * $factor <= $limite));
             if ($alcanza === []) {
@@ -150,6 +155,10 @@ final class DecisionesCliente
     {
         $pref = $c->preferencia('medio', 'cualquiera');
         $medio = $pref === 'cualquiera' ? $azar->elegir(['efectivo', 'transferencia', 'tarjeta']) : $pref;
+        // S4: cambio en los medios de pago: una parte de los que no tenían preferencia pasa al medio del escenario.
+        if ($pref === 'cualquiera' && ($f['medio_preferido'] ?? null) !== null && $azar->probabilidad((int) ($f['medio_pct'] ?? 0))) {
+            $medio = $f['medio_preferido'];
+        }
         if ($f['solo_efectivo'] && $medio !== 'efectivo') {
             return ['efectivo', true];
         }

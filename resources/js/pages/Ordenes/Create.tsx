@@ -4,7 +4,7 @@
  * Etapa 15, recepción rápida. A la vista, en este orden: cliente, equipo (tipo y modelo
  * vinculados, con variante 4G/5G y código técnico), precio, falla y observaciones, tipo de
  * trabajo, elementos recibidos y ¿enciende?, entrega estimada y acceso al dispositivo. El
- * resto (técnico, color, IMEI, checklist, daños, accesorios…) va en «Datos avanzados»,
+ * resto (técnico, color, IMEI, checklist, daños, accesorios…) va en «Opciones avanzadas»,
  * plegado: ahí nunca hay nada obligatorio.
  *
  * «Revisar y crear» valida en Laravel y reserva el número (vista previa). «Volver y
@@ -40,7 +40,7 @@ import AdminLayout from '@/layouts/AdminLayout';
 import { enviarJson } from '@/lib/http';
 import { usePuede } from '@/lib/permisos';
 import type { DispositivoOpcion } from '@/types/inventario';
-import type { ClienteElegido, OpcionesRecepcion } from '@/types/operaciones';
+import type { ClienteElegido, OpcionesRecepcion, TipoTrabajoOpcion } from '@/types/operaciones';
 import { normalizarImporte, soloImporte } from '@/lib/importe';
 import { nombreEquipo } from '@/lib/nombreEquipo';
 
@@ -154,15 +154,24 @@ function Formulario({ opciones, ahora, inicial }: { opciones: OpcionesRecepcion;
     const puedeCobrar = usePuede()('ordenes.cobrar') && verImportes;
     const [dispositivo, setDispositivo] = useState<DispositivoOpcion | null>(null);
     const [noCatalogado, setNoCatalogado] = useState(false);
+    // P01: el modelo se confirma después (el técnico lo vincula desde la ficha).
+    const [modeloAConfirmar, setModeloAConfirmar] = useState(false);
+    // P01: diagnóstico y cotización (predeterminado) o reparación ya autorizada por el cliente.
+    const [tipoOrden, setTipoOrden] = useState<'cotizar' | 'autorizada'>('cotizar');
     const [avisoTipo, setAvisoTipo] = useState('');
     const [avanzados, setAvanzados] = useState(false);
+    // P01 v2: desplegables dentro de los recuadros de falla y de precio.
+    const [masFalla, setMasFalla] = useState(false);
+    const [masPrecio, setMasPrecio] = useState(false);
+    // P01b: «¿Cómo se dañó?» con texto libre solo si no es una de las opciones.
+    const [danoOtro, setDanoOtro] = useState(false);
     const [previa, setPrevia] = useState<{ numero: string; token: string } | null>(null);
     const [revisando, setRevisando] = useState(false);
     const [errorGeneral, setErrorGeneral] = useState('');
     const token = useRef<string | null>(null);
     const confirmando = useRef(false);
     const arriba = useRef<HTMLDivElement>(null);
-    // Campo al que hay que llevar al usuario (se procesa después de dibujar, con «Datos avanzados» ya abierta).
+    // Campo al que hay que llevar al usuario (se procesa después de dibujar, con «Opciones avanzadas» ya abierta).
     const [destino, setDestino] = useState<{ ancla: string; vez: number } | null>(null);
 
     const { data, setData, post, processing, errors, setError, clearErrors, transform } = useForm({
@@ -208,8 +217,8 @@ function Formulario({ opciones, ahora, inicial }: { opciones: OpcionesRecepcion;
         autorizacion_previa_importe: '',
         autorizacion_previa_detalle: '',
         tecnico_id: inicial.tecnico_id ?? '',
-        // Correcciones funcionales: «Precio fijo» predeterminado; elegir una modalidad es obligatorio.
-        precio_modalidad: inicial.precio_modalidad || 'fijo',
+        // P01: «A cotizar» (sin precio) predeterminado; elegir una modalidad sigue siendo obligatorio.
+        precio_modalidad: inicial.precio_modalidad || 'cotizar',
         precio_desde: inicial.precio_desde ?? '',
         precio_hasta: inicial.precio_hasta ?? '',
         // Seña o pago inicial (dinero real; vacío o 0 = no paga al recibir).
@@ -229,17 +238,18 @@ function Formulario({ opciones, ahora, inicial }: { opciones: OpcionesRecepcion;
 
     const armar = (d: Datos) => ({
         ...d,
-        dispositivo_id: noCatalogado ? null : d.dispositivo_id,
-        codigo_tecnico: noCatalogado ? '' : d.codigo_tecnico,
-        equipo_no_catalogado: noCatalogado ? d.equipo_no_catalogado : '',
+        dispositivo_id: noCatalogado || modeloAConfirmar ? null : d.dispositivo_id,
+        codigo_tecnico: noCatalogado || modeloAConfirmar ? '' : d.codigo_tecnico,
+        equipo_no_catalogado: noCatalogado && !modeloAConfirmar ? d.equipo_no_catalogado : '',
+        modelo_a_confirmar: modeloAConfirmar,
         // Sin PIN/patrón/contraseña no viaja ningún dato de desbloqueo.
         credencial_valor: metodoConDato(d.desbloqueo) ? d.credencial_valor : '',
         credencial_consentimiento: metodoConDato(d.desbloqueo) ? d.credencial_consentimiento : false,
         precio_modalidad: verImportes ? d.precio_modalidad : '',
         precio_desde: verImportes && ['fijo', 'rango'].includes(d.precio_modalidad) ? d.precio_desde : '',
         precio_hasta: verImportes && ['rango', 'maximo'].includes(d.precio_modalidad) ? d.precio_hasta : '',
-        autorizacion_previa_importe: verImportes ? d.autorizacion_previa_importe : '',
-        autorizacion_previa_detalle: verImportes ? d.autorizacion_previa_detalle : '',
+        autorizacion_previa_importe: verImportes && tipoOrden === 'autorizada' && d.precio_modalidad !== 'fijo' ? d.autorizacion_previa_importe : '',
+        autorizacion_previa_detalle: verImportes && tipoOrden === 'autorizada' && d.precio_modalidad !== 'fijo' ? d.autorizacion_previa_detalle : '',
         pago_inicial_importe: puedeCobrar ? normalizarImporte(d.pago_inicial_importe) : '',
         pago_inicial_medio: puedeCobrar && (importe(d.pago_inicial_importe) ?? 0) > 0 ? d.pago_inicial_medio : '',
         reserva_token: token.current,
@@ -273,6 +283,12 @@ function Formulario({ opciones, ahora, inicial }: { opciones: OpcionesRecepcion;
         if (ANCLAS_AVANZADAS.has(ancla)) {
             setAvanzados(true);
         }
+        if (ANCLAS_FALLA.has(ancla)) {
+            setMasFalla(true);
+        }
+        if (ANCLAS_PRECIO.has(ancla)) {
+            setMasPrecio(true);
+        }
         setDestino({ ancla, vez: Date.now() });
     };
 
@@ -302,13 +318,10 @@ function Formulario({ opciones, ahora, inicial }: { opciones: OpcionesRecepcion;
         if (data.cliente_id && !data.categoria_cliente) {
             e.categoria_cliente = TEXTO_SIN_CATEGORIA;
         }
-        if (noCatalogado ? data.equipo_no_catalogado.trim() === '' : !data.dispositivo_id) {
+        if (!modeloAConfirmar && (noCatalogado ? data.equipo_no_catalogado.trim() === '' : !data.dispositivo_id)) {
             e[noCatalogado ? 'equipo_no_catalogado' : 'dispositivo_id'] = noCatalogado
                 ? 'Escribí la marca y el modelo.'
                 : 'Elegí el modelo del equipo.';
-        }
-        if (!data.tipo_dispositivo) {
-            e.tipo_dispositivo = 'Elegí el tipo de equipo.';
         }
         // Alcanza con la falla escrita o con «¿Cómo se dañó?» (cada dato se guarda por separado).
         const falla = data.falla_declarada.trim();
@@ -327,13 +340,13 @@ function Formulario({ opciones, ahora, inicial }: { opciones: OpcionesRecepcion;
         if (verImportes && !data.precio_modalidad) {
             e.precio_desde = 'Elegí la modalidad de precio.';
         }
-        if (!data.estado_encendido) {
-            e.estado_encendido = 'Seleccioná si el equipo enciende o no.';
-        }
-        for (const el of opciones.elementos) {
-            if (!data[el.valor as 'porta_sim' | 'chip_memoria' | 'funda']) {
-                e[el.valor] = `Indicá si trae ${el.valor === 'porta_sim' ? 'el porta SIM' : el.texto.toLowerCase()}: Sí o No.`;
-            }
+        if (
+            verImportes &&
+            tipoOrden === 'autorizada' &&
+            data.precio_modalidad !== 'fijo' &&
+            !((importe(data.autorizacion_previa_importe) ?? 0) > 0)
+        ) {
+            e.autorizacion_previa_importe = 'Escribí hasta qué importe autorizó el cliente.';
         }
         const desde = importe(data.precio_desde);
         const hasta = importe(data.precio_hasta);
@@ -488,6 +501,9 @@ function Formulario({ opciones, ahora, inicial }: { opciones: OpcionesRecepcion;
     // Etapa 22: identificación y fallas según el tipo de equipo elegido.
     const tipoElegido = opciones.tipos_dispositivo.find((o) => o.valor === data.tipo_dispositivo);
     const fallasTipo = tipoElegido?.fallas ?? [];
+    const esOtroId = (id: string) => esOtroDe(opciones.tipos_trabajo, id);
+    const fallaConTipos = (falla: string, antes: string[], despues: string[], detalle: Record<string, string>) =>
+        fallaConTiposDe(opciones.tipos_trabajo, falla, antes, despues, detalle);
     const porSerie = tipoElegido?.identificacion === 'serie';
     useEffect(() => {
         const validas = data.fallas.filter((f) => fallasTipo.some((o) => o.valor === f));
@@ -585,21 +601,16 @@ function Formulario({ opciones, ahora, inicial }: { opciones: OpcionesRecepcion;
                 <div data-campo="cliente_id" className={marca('cliente_id')}>
                     <BuscadorCliente valor={cliente} onChange={elegirCliente} error={err.cliente_id} />
                 </div>
-            </Bloque>
-
-            {cliente && (
-                <Bloque
-                    titulo="Tipo de cliente"
-                    ayuda="Es el de la ficha del cliente y define el número: OR-F (minorista) u OR-M (mayorista). Para cambiarlo, editá la ficha."
-                >
-                    <div data-campo="categoria_cliente" className={marca('categoria_cliente')}>
-                        <p className="text-sm font-medium text-gray-800">
-                            {CATEGORIAS_ORDEN.find((c) => c.valor === data.categoria_cliente)?.texto ?? 'Sin definir en la ficha'}
+                {cliente && (
+                    <div data-campo="categoria_cliente" className={marca('categoria_cliente', 'mt-2')}>
+                        <p className="text-xs text-gray-500">
+                            {CATEGORIAS_ORDEN.find((c) => c.valor === data.categoria_cliente)?.texto ?? 'Tipo sin definir en la ficha'} (de la ficha
+                            del cliente)
                         </p>
                         {err.categoria_cliente && <p className="mt-1 text-xs text-red-500">{err.categoria_cliente}</p>}
                     </div>
-                </Bloque>
-            )}
+                )}
+            </Bloque>
 
             <Bloque titulo="Equipo" obligatorio>
                 <div data-campo="tipo_dispositivo" className={marca('tipo_dispositivo', 'mb-3')}>
@@ -618,7 +629,21 @@ function Formulario({ opciones, ahora, inicial }: { opciones: OpcionesRecepcion;
                     </p>
                 )}
                 <div data-campo="dispositivo_id" className={marca('dispositivo_id')}>
-                    {!noCatalogado ? (
+                    {modeloAConfirmar ? (
+                        <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+                            <p className="font-medium">Modelo a confirmar</p>
+                            <p className="text-xs">
+                                El técnico confirma el modelo desde la orden. Podés anotar lo que se sepa en «Falla» u observaciones.
+                            </p>
+                            <button
+                                type="button"
+                                onClick={() => setModeloAConfirmar(false)}
+                                className="mt-1 text-sm font-medium text-brand-600 underline"
+                            >
+                                Elegir el modelo ahora
+                            </button>
+                        </div>
+                    ) : !noCatalogado ? (
                         <>
                             <SelectorDispositivo
                                 valor={dispositivo}
@@ -627,9 +652,21 @@ function Formulario({ opciones, ahora, inicial }: { opciones: OpcionesRecepcion;
                                 detalle
                                 error={err.dispositivo_id ?? err.codigo_tecnico}
                             />
-                            <button type="button" onClick={() => setNoCatalogado(true)} className="mt-2 text-sm font-medium text-brand-600 underline">
-                                El modelo no está en el catálogo
-                            </button>
+                            <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
+                                <button type="button" onClick={() => setNoCatalogado(true)} className="text-sm font-medium text-brand-600 underline">
+                                    El modelo no está en el catálogo
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setModeloAConfirmar(true);
+                                        clearErrors('dispositivo_id');
+                                    }}
+                                    className="text-sm font-medium text-brand-600 underline"
+                                >
+                                    No sé el modelo: confirmarlo después
+                                </button>
+                            </div>
                         </>
                     ) : (
                         <>
@@ -657,153 +694,25 @@ function Formulario({ opciones, ahora, inicial }: { opciones: OpcionesRecepcion;
                 </div>
             </Bloque>
 
-            {verImportes && (
-                <Bloque titulo="Precio" obligatorio ayuda="Lo que se le informa al cliente: no es un pago ni una cotización. Predeterminado: precio fijo.">
-                    <div role="radiogroup" aria-label="Precio" className="flex flex-wrap gap-2">
-                        {opciones.precio_modalidades.map((m) => (
-                            <Opcion key={m.valor} activo={data.precio_modalidad === m.valor} onClick={() => setData('precio_modalidad', m.valor)}>
-                                {m.valor === 'fijo' ? 'Fijo' : m.valor === 'rango' ? 'Aproximado' : 'Máximo'}
-                            </Opcion>
-                        ))}
-                    </div>
-                    {data.precio_modalidad !== '' && (
-                        <div className="mt-3 flex flex-wrap items-start gap-2 text-sm text-gray-700">
-                            {data.precio_modalidad === 'rango' && <span className="pt-2.5">Entre</span>}
-                            {data.precio_modalidad === 'maximo' && <span className="pt-2.5">Hasta</span>}
-                            {data.precio_modalidad !== 'maximo' && (
-                                <div data-campo="precio_desde" className={marca('precio_desde')}>
-                                    <Importe
-                                        valor={data.precio_desde}
-                                        onChange={(v) => poner('precio_desde', v)}
-                                        error={err.precio_desde}
-                                        etiqueta="Importe"
-                                    />
-                                </div>
-                            )}
-                            {data.precio_modalidad === 'rango' && <span className="pt-2.5">y</span>}
-                            {data.precio_modalidad !== 'fijo' && (
-                                <div data-campo="precio_hasta" className={marca('precio_hasta')}>
-                                    <Importe
-                                        valor={data.precio_hasta}
-                                        onChange={(v) => poner('precio_hasta', v)}
-                                        error={err.precio_hasta}
-                                        etiqueta={data.precio_modalidad === 'rango' ? 'Hasta' : 'Importe máximo'}
-                                    />
-                                </div>
-                            )}
-                        </div>
-                    )}
-                    {textoPrecio && <p className="mt-2 text-sm font-semibold text-brand-700">{textoPrecio}</p>}
-                    {puedeCobrar && (
-                        <div className="mt-4 border-t border-gray-100 pt-3">
-                            <p className="text-sm font-medium text-gray-700">Seña o pago al recibir (opcional)</p>
-                            <p className="mb-2 text-xs text-gray-500">Dinero que deja el cliente ahora. Vacío o 0: no paga al recibir. El resto queda pendiente en la orden.</p>
-                            <div className="flex flex-wrap items-start gap-2">
-                                <div data-campo="pago_inicial_importe" className={marca('pago_inicial_importe')}>
-                                    <Importe valor={data.pago_inicial_importe} onChange={(v) => poner('pago_inicial_importe', v)} error={err.pago_inicial_importe} etiqueta="Seña" />
-                                </div>
-                                {(importe(data.pago_inicial_importe) ?? 0) > 0 && (
-                                    <div data-campo="pago_inicial_medio" className={marca('pago_inicial_medio')}>
-                                        <select
-                                            value={data.pago_inicial_medio}
-                                            onChange={(e) => poner('pago_inicial_medio', e.target.value)}
-                                            aria-label="Medio de pago de la seña"
-                                            className={`${inputClase} w-48`}
-                                        >
-                                            <option value="">Medio de pago…</option>
-                                            {(opciones.medios_pago ?? []).map((m) => (
-                                                <option key={m.valor} value={m.valor}>
-                                                    {m.texto}
-                                                </option>
-                                            ))}
-                                        </select>
-                                        {err.pago_inicial_medio && <p className="mt-1 text-xs text-red-500">{err.pago_inicial_medio}</p>}
-                                    </div>
-                                )}
-                            </div>
-                            {(() => {
-                                const ref = importe(data.precio_modalidad === 'fijo' ? data.precio_desde : data.precio_hasta);
-                                const sena = importe(data.pago_inicial_importe) ?? 0;
-                                return ref && ref > 0 ? (
-                                    <p className="mt-2 text-sm text-gray-700">
-                                        {sena >= ref ? 'Paga el total.' : sena > 0 ? 'Saldo restante' : 'Sin seña: saldo'}
-                                        {sena < ref && <span className="font-semibold"> {(ref - sena).toLocaleString('es-AR', { style: 'currency', currency: 'ARS' })}</span>}
-                                        {data.precio_modalidad !== 'fijo' && <span className="text-xs text-gray-500"> (sobre el máximo informado)</span>}
-                                    </p>
-                                ) : null;
-                            })()}
-                        </div>
-                    )}
-                </Bloque>
-            )}
-
+            {/* P01 v2: la falla primero. Los tipos de trabajo la completan; el resto, opcional y plegado en el mismo recuadro. */}
             <Bloque titulo="Falla" obligatorio>
-                {fallasTipo.length > 0 && (
-                    <div data-campo="fallas" className="mb-3">
-                        <p className="mb-1.5 text-sm font-medium text-gray-700">Fallas frecuentes de {tipoElegido?.texto.toLowerCase()}</p>
-                        <div className="flex flex-wrap gap-2" role="group" aria-label="Fallas frecuentes">
-                            {fallasTipo.map((f) => (
-                                <Opcion key={f.valor} activo={data.fallas.includes(f.valor)} onClick={() => alternarFalla(f.valor)} multiple>
-                                    {f.texto}
-                                </Opcion>
-                            ))}
-                        </div>
-                        <p className="mt-1 text-xs text-gray-500">Podés marcar varias. El texto del cliente se guarda aparte, tal como lo cuenta.</p>
-                        {err.fallas && <p className="mt-1 text-xs text-red-500">{err.fallas}</p>}
-                    </div>
-                )}
                 <div data-campo="falla_declarada" className={marca('falla_declarada')}>
-                    <Campo label="Falla declarada por el cliente" ayuda="Lo que cuenta el cliente, con sus palabras." error={err.falla_declarada}>
+                    <Campo
+                        label="Descripción de la falla"
+                        ayuda="Lo que cuenta el cliente, con sus palabras. Los tipos de trabajo de abajo la completan."
+                        error={err.falla_declarada}
+                    >
                         <textarea
                             value={data.falla_declarada}
                             onChange={(e) => poner('falla_declarada', e.target.value)}
-                            rows={2}
+                            rows={3}
                             aria-invalid={Boolean(err.falla_declarada)}
-                            className={`${inputClase} h-auto py-2`}
+                            className={`${inputClase} h-auto py-2 text-base`}
                         />
                     </Campo>
                 </div>
-                <div data-campo="como_se_dano" className={marca('como_se_dano', 'mt-3')}>
-                    <Campo
-                        label="¿Cómo se dañó?"
-                        ayuda="Lo que pasó (caída, líquido…). Es distinto de la falla y del diagnóstico técnico."
-                        error={err.como_se_dano}
-                    >
-                        <div className="mb-2 flex flex-wrap gap-2">
-                            {['No sabe', 'Caída', 'Golpe', 'Contacto con líquido', 'Desgaste por uso', 'Dejó de funcionar solo'].map((t) => (
-                                <Opcion key={t} activo={data.como_se_dano === t} onClick={() => poner('como_se_dano', t)}>
-                                    {t}
-                                </Opcion>
-                            ))}
-                        </div>
-                        <textarea
-                            value={data.como_se_dano}
-                            onChange={(e) => poner('como_se_dano', e.target.value)}
-                            rows={2}
-                            maxLength={2000}
-                            aria-invalid={Boolean(err.como_se_dano)}
-                            className={`${inputClase} h-auto py-2`}
-                        />
-                    </Campo>
-                </div>
-                <div data-campo="observaciones_recepcion" className={marca('observaciones_recepcion', 'mt-3')}>
-                    <Campo
-                        label="Observaciones de recepción (opcional)"
-                        ayuda="Lo que ves al recibirlo (marcas, faltantes…). No es el diagnóstico."
-                        error={err.observaciones_recepcion}
-                    >
-                        <textarea
-                            value={data.observaciones_recepcion}
-                            onChange={(e) => poner('observaciones_recepcion', e.target.value)}
-                            rows={2}
-                            className={`${inputClase} h-auto py-2`}
-                        />
-                    </Campo>
-                </div>
-            </Bloque>
-
-            <Bloque titulo="Tipo de trabajo">
-                <div data-campo="tipos_trabajo" className={marca('tipos_trabajo')}>
+                <div data-campo="tipos_trabajo" className={marca('tipos_trabajo', 'mt-3')}>
+                    <p className="mb-2 text-xs font-medium text-gray-500">Tipo de trabajo (opcional, hasta 6)</p>
                     <TiposTrabajoAgrupados
                         tipos={opciones.tipos_trabajo}
                         grupos={opciones.grupos_trabajo}
@@ -814,85 +723,283 @@ function Formulario({ opciones, ahora, inicial }: { opciones: OpcionesRecepcion;
                                 ...x,
                                 tipos_trabajo: v,
                                 tipos_detalle: Object.fromEntries(Object.entries(x.tipos_detalle).filter(([k]) => v.includes(k))),
+                                falla_declarada: fallaConTipos(x.falla_declarada, x.tipos_trabajo, v, x.tipos_detalle),
                             }))
                         }
                         detalle={data.tipos_detalle}
-                        onDetalle={(id, texto) => setData('tipos_detalle', { ...data.tipos_detalle, [id]: texto })}
+                        onDetalle={(id, texto) =>
+                            setData((x) => ({
+                                ...x,
+                                tipos_detalle: { ...x.tipos_detalle, [id]: texto },
+                                falla_declarada: esOtroId(id)
+                                    ? cambiarSegmento(x.falla_declarada, x.tipos_detalle[id] ?? '', texto)
+                                    : x.falla_declarada,
+                            }))
+                        }
                         error={err.tipos_trabajo ?? Object.entries(err).find(([k]) => k.startsWith('tipos_trabajo.'))?.[1]}
                         erroresDetalle={erroresDetalle}
                     />
                 </div>
-            </Bloque>
-
-            <Bloque titulo="Recepción" obligatorio>
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                    <div>
-                        <p className="mb-2 text-sm font-medium text-gray-700">Elementos recibidos</p>
-                        <div className="space-y-2">
-                            {opciones.elementos.map((el) => {
-                                const campo = el.valor as 'porta_sim' | 'chip_memoria' | 'funda';
-                                return (
-                                    <div key={el.valor} data-campo={campo} className={marca(campo, 'px-1 py-0.5')}>
-                                        <div className="flex items-center justify-between gap-3">
-                                            <span className="text-sm text-gray-700">¿Con {el.texto.toLowerCase()}?</span>
-                                            <div role="radiogroup" aria-label={`¿Con ${el.texto.toLowerCase()}?`} className="flex gap-1.5">
-                                                {(['si', 'no'] as const).map((v) => (
-                                                    <Opcion key={v} activo={data[campo] === v} onClick={() => poner(campo, v)} chico>
-                                                        {v === 'si' ? 'Sí' : 'No'}
-                                                    </Opcion>
-                                                ))}
-                                            </div>
-                                        </div>
-                                        {err[campo] && <p className="text-right text-xs text-red-500">{err[campo]}</p>}
-                                    </div>
-                                );
-                            })}
-                        </div>
-                    </div>
-                    <div data-campo="estado_encendido" className={marca('estado_encendido', 'px-1 py-0.5')}>
-                        <p className="mb-2 text-sm font-medium text-gray-700">¿Enciende?</p>
-                        <div role="radiogroup" aria-label="¿Enciende?" className="flex gap-1.5">
-                            {opciones.encendido_recepcion.map((o) => (
-                                <Opcion key={o.valor} activo={data.estado_encendido === o.valor} onClick={() => poner('estado_encendido', o.valor)}>
-                                    {o.texto}
+                <Desplegable
+                    abierto={masFalla}
+                    onToggle={() => setMasFalla(!masFalla)}
+                    titulo="Más sobre la falla (opcional)"
+                    resumen={[data.como_se_dano, ...data.fallas.map((f) => fallasTipo.find((x) => x.valor === f)?.texto ?? '')]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    conError={Boolean(err.como_se_dano || err.fallas)}
+                >
+                    <div data-campo="como_se_dano" className={marca('como_se_dano')}>
+                        <Campo label="¿Cómo se dañó?" ayuda="Lo que pasó (caída, líquido…), no la falla." error={err.como_se_dano}>
+                            <div className="flex flex-wrap gap-2">
+                                {COMO_SE_DANO.map((t) => (
+                                    <Opcion
+                                        key={t}
+                                        activo={!danoOtro && data.como_se_dano === t}
+                                        onClick={() => {
+                                            setDanoOtro(false);
+                                            poner('como_se_dano', data.como_se_dano === t ? '' : t);
+                                        }}
+                                    >
+                                        {t}
+                                    </Opcion>
+                                ))}
+                                <Opcion
+                                    activo={danoOtro}
+                                    onClick={() => {
+                                        setDanoOtro(true);
+                                        if (COMO_SE_DANO.includes(data.como_se_dano)) poner('como_se_dano', '');
+                                    }}
+                                >
+                                    Otro
                                 </Opcion>
-                            ))}
-                        </div>
-                        <p className="mt-2 text-xs font-medium text-amber-700">⚠ Esta acción implica responsabilidades.</p>
-                        {err.estado_encendido && <p className="mt-1 text-xs text-red-500">{err.estado_encendido}</p>}
+                            </div>
+                            {danoOtro && (
+                                <textarea
+                                    value={data.como_se_dano}
+                                    onChange={(e) => poner('como_se_dano', e.target.value)}
+                                    rows={2}
+                                    maxLength={2000}
+                                    placeholder="Contá qué le pasó al equipo"
+                                    aria-label="Cómo se dañó"
+                                    aria-invalid={Boolean(err.como_se_dano)}
+                                    className={`${inputClase} mt-2 h-auto py-2`}
+                                />
+                            )}
+                        </Campo>
                     </div>
-                </div>
+                    {fallasTipo.length > 0 && (
+                        <div data-campo="fallas" className="mt-3">
+                            <p className="mb-1.5 text-sm font-medium text-gray-700">Fallas frecuentes de {tipoElegido?.texto.toLowerCase()}</p>
+                            <div className="flex flex-wrap gap-2" role="group" aria-label="Fallas frecuentes">
+                                {fallasTipo.map((f) => (
+                                    <Opcion key={f.valor} activo={data.fallas.includes(f.valor)} onClick={() => alternarFalla(f.valor)} multiple>
+                                        {f.texto}
+                                    </Opcion>
+                                ))}
+                            </div>
+                            {err.fallas && <p className="mt-1 text-xs text-red-500">{err.fallas}</p>}
+                        </div>
+                    )}
+                </Desplegable>
             </Bloque>
 
-            <Bloque titulo="Entrega estimada" ayuda="Opcional.">
-                <div data-campo="fecha_estimada" className={marca('fecha_estimada')}>
-                    <Entrega
-                        valor={data.fecha_estimada}
-                        onChange={(v) => poner('fecha_estimada', v)}
-                        horarios={opciones.horarios}
-                        error={err.fecha_estimada}
-                    />
-                </div>
-            </Bloque>
-
-            <Bloque titulo="Acceso al dispositivo" ayuda="Cómo se desbloquea para probarlo. Si el cliente no lo da, elegí «No proporcionado».">
-                <div data-campo="desbloqueo" className={marca('desbloqueo')}>
-                    <AccesoDispositivo
-                        opciones={opciones.desbloqueo}
-                        metodo={data.desbloqueo}
-                        valor={data.credencial_valor}
-                        consentimiento={data.credencial_consentimiento}
-                        onMetodo={(m) => setData('desbloqueo', m)}
-                        onValor={(v) => setData('credencial_valor', v)}
-                        onConsentimiento={(c) => setData('credencial_consentimiento', c)}
-                        errores={{
-                            metodo: err.desbloqueo,
-                            valor: errorAccesoLocal ?? err.credencial_valor,
-                            consentimiento: err.credencial_consentimiento,
-                        }}
-                    />
-                </div>
-            </Bloque>
+            {/* P01 v2: precio, modalidad, autorización y seña en un solo recuadro. */}
+            {verImportes && (
+                <Bloque titulo="Precio" ayuda="Vacío: a cotizar con el diagnóstico. Con precio fijo, el cliente ya aceptó.">
+                    <div data-campo="precio_desde" className={marca('precio_desde')}>
+                        {data.precio_modalidad === 'rango' || data.precio_modalidad === 'maximo' ? (
+                            <p className="text-sm text-gray-700">
+                                <span className="font-semibold">{textoPrecio}</span>{' '}
+                                <button type="button" onClick={() => irA('precio_avanzado')} className="font-medium text-brand-600 underline">
+                                    Cambiar
+                                </button>
+                            </p>
+                        ) : (
+                            <Importe
+                                valor={data.precio_modalidad === 'fijo' ? data.precio_desde : ''}
+                                onChange={(v) => {
+                                    setData((d) => ({ ...d, precio_desde: v, precio_modalidad: v.trim() === '' ? 'cotizar' : 'fijo' }));
+                                    clearErrors('precio_desde');
+                                }}
+                                error={err.precio_desde}
+                                etiqueta="Precio"
+                            />
+                        )}
+                    </div>
+                    <p className="mt-2 text-sm font-semibold text-gray-800">
+                        {tipoOrden === 'autorizada' || data.precio_modalidad === 'fijo' ? 'Reparación autorizada' : 'Diagnóstico y cotización'}
+                        <span className="ml-1 font-normal text-gray-500">
+                            {tipoOrden === 'autorizada' || data.precio_modalidad === 'fijo'
+                                ? '· el técnico repara sin esperar otra aprobación.'
+                                : '· el técnico diagnostica y cotiza; no repara sin aprobación.'}
+                        </span>
+                    </p>
+                    <Desplegable
+                        abierto={masPrecio}
+                        onToggle={() => setMasPrecio(!masPrecio)}
+                        titulo={puedeCobrar ? 'Aproximado, máximo, autorización y seña (opcional)' : 'Aproximado, máximo y autorización (opcional)'}
+                        resumen={[
+                            data.precio_modalidad === 'rango' || data.precio_modalidad === 'maximo' ? textoPrecio : '',
+                            tipoOrden === 'autorizada' ? 'Autorizada' : '',
+                            (importe(data.pago_inicial_importe) ?? 0) > 0 ? `Seña $ ${data.pago_inicial_importe}` : '',
+                        ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        conError={Boolean(
+                            err.precio_hasta ||
+                            err.autorizacion_previa_importe ||
+                            err.autorizacion_previa_detalle ||
+                            err.pago_inicial_importe ||
+                            err.pago_inicial_medio,
+                        )}
+                    >
+                        <div data-campo="precio_avanzado" className={marca('precio_avanzado')}>
+                            <p className="mb-1.5 text-sm font-medium text-gray-700">Cómo se informa el precio</p>
+                            <div role="radiogroup" aria-label="Modalidad del precio" className="flex flex-wrap gap-2">
+                                {opciones.precio_modalidades.map((m) => (
+                                    <Opcion
+                                        key={m.valor}
+                                        activo={data.precio_modalidad === m.valor}
+                                        onClick={() => setData('precio_modalidad', m.valor)}
+                                    >
+                                        {m.valor === 'cotizar'
+                                            ? 'A cotizar'
+                                            : m.valor === 'fijo'
+                                              ? 'Fijo'
+                                              : m.valor === 'rango'
+                                                ? 'Aproximado'
+                                                : 'Máximo'}
+                                    </Opcion>
+                                ))}
+                            </div>
+                            {data.precio_modalidad === 'fijo' && <p className="mt-2 text-xs text-gray-500">Cargá el importe arriba, en «Precio».</p>}
+                            {(data.precio_modalidad === 'rango' || data.precio_modalidad === 'maximo') && (
+                                <div className="mt-3 flex flex-wrap items-start gap-2 text-sm text-gray-700">
+                                    {data.precio_modalidad === 'rango' && <span className="pt-2.5">Entre</span>}
+                                    {data.precio_modalidad === 'maximo' && <span className="pt-2.5">Hasta</span>}
+                                    {data.precio_modalidad !== 'maximo' && (
+                                        <div>
+                                            <Importe
+                                                valor={data.precio_desde}
+                                                onChange={(v) => poner('precio_desde', v)}
+                                                error={err.precio_desde}
+                                                etiqueta="Importe"
+                                            />
+                                        </div>
+                                    )}
+                                    {data.precio_modalidad === 'rango' && <span className="pt-2.5">y</span>}
+                                    <div>
+                                        <Importe
+                                            valor={data.precio_hasta}
+                                            onChange={(v) => poner('precio_hasta', v)}
+                                            error={err.precio_hasta}
+                                            etiqueta={data.precio_modalidad === 'rango' ? 'Hasta' : 'Importe máximo'}
+                                        />
+                                    </div>
+                                </div>
+                            )}
+                            {textoPrecio && data.precio_modalidad !== 'fijo' && (
+                                <p className="mt-2 text-sm font-semibold text-brand-700">{textoPrecio}</p>
+                            )}
+                        </div>
+                        {data.precio_modalidad !== 'fijo' && (
+                            <div data-campo="autorizacion" className={marca('autorizacion', 'mt-4 border-t border-gray-100 pt-3')}>
+                                <p className="mb-1.5 text-sm font-medium text-gray-700">Tipo de orden</p>
+                                <div role="radiogroup" aria-label="Tipo de orden" className="flex flex-wrap gap-2">
+                                    <Opcion activo={tipoOrden === 'cotizar'} onClick={() => setTipoOrden('cotizar')}>
+                                        Diagnóstico y cotización
+                                    </Opcion>
+                                    <Opcion activo={tipoOrden === 'autorizada'} onClick={() => setTipoOrden('autorizada')}>
+                                        Reparación autorizada
+                                    </Opcion>
+                                </div>
+                                {tipoOrden === 'autorizada' && (
+                                    <div className="mt-3">
+                                        <p className="mb-2 text-xs text-gray-500">
+                                            El cliente autoriza reparar hasta un importe sin esperar el presupuesto.
+                                        </p>
+                                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-[12rem_1fr]">
+                                            <Campo label="Hasta $" error={err.autorizacion_previa_importe}>
+                                                <input
+                                                    value={data.autorizacion_previa_importe}
+                                                    onChange={(e) => poner('autorizacion_previa_importe', soloImporte(e.target.value))}
+                                                    inputMode="decimal"
+                                                    placeholder="0"
+                                                    className={inputClase}
+                                                />
+                                            </Campo>
+                                            <Campo label="Qué autoriza" error={err.autorizacion_previa_detalle}>
+                                                <input
+                                                    value={data.autorizacion_previa_detalle}
+                                                    onChange={(e) => poner('autorizacion_previa_detalle', e.target.value)}
+                                                    placeholder="Ej.: cambio de módulo"
+                                                    className={inputClase}
+                                                />
+                                            </Campo>
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+                        )}
+                        {puedeCobrar && (
+                            <div className="mt-4 border-t border-gray-100 pt-3">
+                                <p className="text-sm font-medium text-gray-700">Seña o pago al recibir</p>
+                                <p className="mb-2 text-xs text-gray-500">
+                                    Dinero que deja el cliente ahora. No es el precio. Vacío o 0: no paga al recibir; el resto queda pendiente en la
+                                    orden.
+                                </p>
+                                <div className="flex flex-wrap items-start gap-2">
+                                    <div data-campo="pago_inicial_importe" className={marca('pago_inicial_importe')}>
+                                        <Importe
+                                            valor={data.pago_inicial_importe}
+                                            onChange={(v) => poner('pago_inicial_importe', v)}
+                                            error={err.pago_inicial_importe}
+                                            etiqueta="Seña"
+                                        />
+                                    </div>
+                                    {(importe(data.pago_inicial_importe) ?? 0) > 0 && (
+                                        <div data-campo="pago_inicial_medio" className={marca('pago_inicial_medio')}>
+                                            <select
+                                                value={data.pago_inicial_medio}
+                                                onChange={(e) => poner('pago_inicial_medio', e.target.value)}
+                                                aria-label="Medio de pago de la seña"
+                                                className={`${inputClase} w-48`}
+                                            >
+                                                <option value="">Medio de pago…</option>
+                                                {(opciones.medios_pago ?? []).map((m) => (
+                                                    <option key={m.valor} value={m.valor}>
+                                                        {m.texto}
+                                                    </option>
+                                                ))}
+                                            </select>
+                                            {err.pago_inicial_medio && <p className="mt-1 text-xs text-red-500">{err.pago_inicial_medio}</p>}
+                                        </div>
+                                    )}
+                                </div>
+                                {(() => {
+                                    const ref = importe(data.precio_modalidad === 'fijo' ? data.precio_desde : data.precio_hasta);
+                                    const sena = importe(data.pago_inicial_importe) ?? 0;
+                                    return ref && ref > 0 ? (
+                                        <p className="mt-2 text-sm text-gray-700">
+                                            {sena >= ref ? 'Paga el total.' : sena > 0 ? 'Saldo restante' : 'Sin seña: saldo'}
+                                            {sena < ref && (
+                                                <span className="font-semibold">
+                                                    {' '}
+                                                    {(ref - sena).toLocaleString('es-AR', { style: 'currency', currency: 'ARS' })}
+                                                </span>
+                                            )}
+                                            {data.precio_modalidad !== 'fijo' && (
+                                                <span className="text-xs text-gray-500"> (sobre el máximo informado)</span>
+                                            )}
+                                        </p>
+                                    ) : null;
+                                })()}
+                            </div>
+                        )}
+                    </Desplegable>
+                </Bloque>
+            )}
 
             <section className={`rounded-2xl border bg-white ${errorAvanzados ? 'border-red-300' : 'border-gray-200'}`}>
                 <button
@@ -902,15 +1009,97 @@ function Formulario({ opciones, ahora, inicial }: { opciones: OpcionesRecepcion;
                     className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left sm:px-5"
                 >
                     <span>
-                        <span className="block text-base font-semibold text-gray-800">Datos avanzados</span>
+                        <span className="block text-base font-semibold text-gray-800">Opciones avanzadas</span>
                         <span className="block text-xs text-gray-500">
-                            Técnico, color, IMEI, checklist, daños, accesorios, autorización previa… Todo opcional.
+                            Qué trae, si enciende, acceso, entrega, técnico, IMEI, checklist… Todo opcional.
                         </span>
                     </span>
                     <ChevronDown className={`size-5 shrink-0 text-gray-500 transition-transform ${avanzados ? 'rotate-180' : ''}`} />
                 </button>
                 {avanzados && (
                     <div className="space-y-5 border-t border-gray-100 px-4 py-4 sm:px-5">
+                        <Bloque plano titulo="Recepción">
+                            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                                <div>
+                                    <p className="mb-2 text-sm font-medium text-gray-700">Elementos recibidos</p>
+                                    <div className="space-y-2">
+                                        {opciones.elementos.map((el) => {
+                                            const campo = el.valor as 'porta_sim' | 'chip_memoria' | 'funda';
+                                            return (
+                                                <div key={el.valor} data-campo={campo} className={marca(campo, 'px-1 py-0.5')}>
+                                                    <div className="flex items-center justify-between gap-3">
+                                                        <span className="text-sm text-gray-700">¿Con {el.texto.toLowerCase()}?</span>
+                                                        <div
+                                                            role="radiogroup"
+                                                            aria-label={`¿Con ${el.texto.toLowerCase()}?`}
+                                                            className="flex gap-1.5"
+                                                        >
+                                                            {(['si', 'no'] as const).map((v) => (
+                                                                <Opcion key={v} activo={data[campo] === v} onClick={() => poner(campo, v)} chico>
+                                                                    {v === 'si' ? 'Sí' : 'No'}
+                                                                </Opcion>
+                                                            ))}
+                                                        </div>
+                                                    </div>
+                                                    {err[campo] && <p className="text-right text-xs text-red-500">{err[campo]}</p>}
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                </div>
+                                <div data-campo="estado_encendido" className={marca('estado_encendido', 'px-1 py-0.5')}>
+                                    <p className="mb-2 text-sm font-medium text-gray-700">¿Enciende?</p>
+                                    <div role="radiogroup" aria-label="¿Enciende?" className="flex gap-1.5">
+                                        {opciones.encendido_recepcion.map((o) => (
+                                            <Opcion
+                                                key={o.valor}
+                                                activo={data.estado_encendido === o.valor}
+                                                onClick={() => poner('estado_encendido', o.valor)}
+                                            >
+                                                {o.texto}
+                                            </Opcion>
+                                        ))}
+                                    </div>
+                                    <p className="mt-2 text-xs font-medium text-amber-700">⚠ Esta acción implica responsabilidades.</p>
+                                    {err.estado_encendido && <p className="mt-1 text-xs text-red-500">{err.estado_encendido}</p>}
+                                </div>
+                            </div>
+                        </Bloque>
+
+                        <Bloque plano titulo="Entrega estimada" ayuda="Opcional.">
+                            <div data-campo="fecha_estimada" className={marca('fecha_estimada')}>
+                                <Entrega
+                                    valor={data.fecha_estimada}
+                                    onChange={(v) => poner('fecha_estimada', v)}
+                                    horarios={opciones.horarios}
+                                    error={err.fecha_estimada}
+                                />
+                            </div>
+                        </Bloque>
+
+                        <Bloque
+                            plano
+                            titulo="Acceso al dispositivo"
+                            ayuda="Cómo se desbloquea para probarlo. Si el cliente no lo da, elegí «No proporcionado»."
+                        >
+                            <div data-campo="desbloqueo" className={marca('desbloqueo')}>
+                                <AccesoDispositivo
+                                    opciones={opciones.desbloqueo}
+                                    metodo={data.desbloqueo}
+                                    valor={data.credencial_valor}
+                                    consentimiento={data.credencial_consentimiento}
+                                    onMetodo={(m) => setData('desbloqueo', m)}
+                                    onValor={(v) => setData('credencial_valor', v)}
+                                    onConsentimiento={(c) => setData('credencial_consentimiento', c)}
+                                    errores={{
+                                        metodo: err.desbloqueo,
+                                        valor: errorAccesoLocal ?? err.credencial_valor,
+                                        consentimiento: err.credencial_consentimiento,
+                                    }}
+                                />
+                            </div>
+                        </Bloque>
+
                         <div data-campo="avanzados_generales" className={marca('avanzados_generales', 'grid grid-cols-1 gap-3 sm:grid-cols-3')}>
                             <Campo label="Técnico asignado" error={err.tecnico_id}>
                                 <Select
@@ -936,15 +1125,28 @@ function Formulario({ opciones, ahora, inicial }: { opciones: OpcionesRecepcion;
                             </Campo>
                         </div>
 
+                        <div data-campo="observaciones_recepcion" className={marca('observaciones_recepcion')}>
+                            <Campo
+                                label="Observaciones de recepción"
+                                ayuda="Lo que ves al recibirlo (marcas, faltantes…). No es el diagnóstico."
+                                error={err.observaciones_recepcion}
+                            >
+                                <textarea
+                                    value={data.observaciones_recepcion}
+                                    onChange={(e) => poner('observaciones_recepcion', e.target.value)}
+                                    rows={2}
+                                    className={`${inputClase} h-auto py-2`}
+                                />
+                            </Campo>
+                        </div>
+
                         <div data-campo="color" className={marca('color')}>
                             <Color colores={opciones.colores} valor={data.color} onChange={(v) => poner('color', v)} error={err.color} />
                         </div>
 
                         <div data-campo="identificacion" className={marca('identificacion')}>
                             <Subtitulo>Identificación de la unidad</Subtitulo>
-                            {porSerie && (
-                                <p className="mb-2 text-xs text-gray-500">Este tipo de equipo se identifica por número de serie.</p>
-                            )}
+                            {porSerie && <p className="mb-2 text-xs text-gray-500">Este tipo de equipo se identifica por número de serie.</p>}
                             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                                 {porSerie && (
                                     <Campo label="Número de serie" error={err.serie}>
@@ -953,22 +1155,22 @@ function Formulario({ opciones, ahora, inicial }: { opciones: OpcionesRecepcion;
                                 )}
                                 {(!porSerie || data.imei1 !== '' || data.imei2 !== '') && (
                                     <>
-                                <Campo label="IMEI 1" error={err.imei1}>
-                                    <input
-                                        value={data.imei1}
-                                        onChange={(e) => poner('imei1', e.target.value)}
-                                        inputMode="numeric"
-                                        className={inputClase}
-                                    />
-                                </Campo>
-                                <Campo label="IMEI 2" error={err.imei2}>
-                                    <input
-                                        value={data.imei2}
-                                        onChange={(e) => poner('imei2', e.target.value)}
-                                        inputMode="numeric"
-                                        className={inputClase}
-                                    />
-                                </Campo>
+                                        <Campo label="IMEI 1" error={err.imei1}>
+                                            <input
+                                                value={data.imei1}
+                                                onChange={(e) => poner('imei1', e.target.value)}
+                                                inputMode="numeric"
+                                                className={inputClase}
+                                            />
+                                        </Campo>
+                                        <Campo label="IMEI 2" error={err.imei2}>
+                                            <input
+                                                value={data.imei2}
+                                                onChange={(e) => poner('imei2', e.target.value)}
+                                                inputMode="numeric"
+                                                className={inputClase}
+                                            />
+                                        </Campo>
                                     </>
                                 )}
                                 {!porSerie && (
@@ -1173,34 +1375,6 @@ function Formulario({ opciones, ahora, inicial }: { opciones: OpcionesRecepcion;
                                 </div>
                             )}
                         </div>
-
-                        {verImportes && (
-                            <div data-campo="autorizacion" className={marca('autorizacion')}>
-                                <Subtitulo>Autorización previa</Subtitulo>
-                                <p className="mb-2 text-xs text-gray-500">
-                                    Solo si el cliente autoriza reparar hasta un importe sin esperar el presupuesto.
-                                </p>
-                                <div className="grid grid-cols-1 gap-3 sm:grid-cols-[12rem_1fr]">
-                                    <Campo label="Hasta $" error={err.autorizacion_previa_importe}>
-                                        <input
-                                            value={data.autorizacion_previa_importe}
-                                            onChange={(e) => poner('autorizacion_previa_importe', soloImporte(e.target.value))}
-                                            inputMode="decimal"
-                                            placeholder="0"
-                                            className={inputClase}
-                                        />
-                                    </Campo>
-                                    <Campo label="Qué autoriza" error={err.autorizacion_previa_detalle}>
-                                        <input
-                                            value={data.autorizacion_previa_detalle}
-                                            onChange={(e) => poner('autorizacion_previa_detalle', e.target.value)}
-                                            placeholder="Ej.: cambio de módulo"
-                                            className={inputClase}
-                                        />
-                                    </Campo>
-                                </div>
-                            </div>
-                        )}
                     </div>
                 )}
             </section>
@@ -1237,14 +1411,24 @@ function Formulario({ opciones, ahora, inicial }: { opciones: OpcionesRecepcion;
                         ['Tipo de cliente', CATEGORIAS_ORDEN.find((c) => c.valor === data.categoria_cliente)?.texto ?? '—'],
                         [
                             'Equipo',
-                            noCatalogado
-                                ? `${data.equipo_no_catalogado} (no catalogado)`
-                                : dispositivo
-                                  ? `${nombreEquipo(dispositivo.marca, dispositivo.etiqueta ?? dispositivo.modelo)}${dispositivo.variante ? '' : ' (4G/5G sin confirmar)'}${data.codigo_tecnico ? ` · ${data.codigo_tecnico}` : ''}`
-                                  : '—',
+                            modeloAConfirmar
+                                ? 'Modelo a confirmar (lo confirma el técnico)'
+                                : noCatalogado
+                                  ? `${data.equipo_no_catalogado} (no catalogado)`
+                                  : dispositivo
+                                    ? `${nombreEquipo(dispositivo.marca, dispositivo.etiqueta ?? dispositivo.modelo)}${dispositivo.variante ? '' : ' (4G/5G sin confirmar)'}${data.codigo_tecnico ? ` · ${data.codigo_tecnico}` : ''}`
+                                    : '—',
                         ],
                         ...(data.fallas.length
-                            ? ([['Fallas frecuentes', fallasTipo.filter((f) => data.fallas.includes(f.valor)).map((f) => f.texto).join(', ')]] as [string, string][])
+                            ? ([
+                                  [
+                                      'Fallas frecuentes',
+                                      fallasTipo
+                                          .filter((f) => data.fallas.includes(f.valor))
+                                          .map((f) => f.texto)
+                                          .join(', '),
+                                  ],
+                              ] as [string, string][])
                             : []),
                         ['Falla', data.falla_declarada.trim() || 'No escrita'],
                         ['¿Cómo se dañó?', data.como_se_dano.trim() || '—'],
@@ -1257,6 +1441,8 @@ function Formulario({ opciones, ahora, inicial }: { opciones: OpcionesRecepcion;
                                               const t = opciones.tipos_trabajo.find((x) => x.valor === id);
                                               const det = data.tipos_detalle[id];
                                               const texto = t?.detalle && det ? (opciones.detalles_trabajo[t.detalle]?.opciones?.[det] ?? det) : '';
+                                              // P01d: con «Otro», el trabajo detallado es lo que se muestra.
+                                              if (t?.detalle === 'otro' && texto) return texto;
                                               return `${t?.texto ?? id}${texto ? ` (${texto})` : ''}`;
                                           })
                                           .join(', '),
@@ -1265,9 +1451,12 @@ function Formulario({ opciones, ahora, inicial }: { opciones: OpcionesRecepcion;
                             : []),
                         [
                             'Recibido con',
-                            opciones.elementos.map((el) => `${el.texto}: ${data[el.valor as 'porta_sim'] === 'si' ? 'Sí' : 'No'}`).join(' · '),
+                            opciones.elementos
+                                .filter((el) => data[el.valor as 'porta_sim'] !== '')
+                                .map((el) => `${el.texto}: ${data[el.valor as 'porta_sim'] === 'si' ? 'Sí' : 'No'}`)
+                                .join(' · ') || 'Sin registrar',
                         ],
-                        ['¿Enciende?', opciones.encendido_recepcion.find((o) => o.valor === data.estado_encendido)?.texto ?? '—'],
+                        ['¿Enciende?', opciones.encendido_recepcion.find((o) => o.valor === data.estado_encendido)?.texto ?? 'No probado'],
                         [
                             'Acceso',
                             `${opciones.desbloqueo.find((o) => o.valor === data.desbloqueo)?.texto ?? '—'}${metodoConDato(data.desbloqueo) ? ' (el dato no se muestra)' : ''}`,
@@ -1282,7 +1471,10 @@ function Formulario({ opciones, ahora, inicial }: { opciones: OpcionesRecepcion;
                                   const ref = importe(data.precio_modalidad === 'fijo' ? data.precio_desde : data.precio_hasta);
                                   return {
                                       sena,
-                                      medio: sena > 0 ? ((opciones.medios_pago ?? []).find((m) => m.valor === data.pago_inicial_medio)?.texto ?? null) : null,
+                                      medio:
+                                          sena > 0
+                                              ? ((opciones.medios_pago ?? []).find((m) => m.valor === data.pago_inicial_medio)?.texto ?? null)
+                                              : null,
                                       referencia: ref && ref > 0 ? ref : null,
                                       sobreMaximo: data.precio_modalidad !== 'fijo',
                                   };
@@ -1305,19 +1497,26 @@ const TEXTO_SIN_CATEGORIA = 'El cliente no tiene tipo (minorista o mayorista): d
 /**
  * Lugares de la pantalla a los que se lleva al usuario, en el orden en que aparecen. Varios
  * campos comparten un lugar (el código técnico va con el modelo; el IMEI y la serie con la
- * identificación…). Los de «Datos avanzados» abren esa sección antes de desplazarse.
+ * identificación…). Los de «Opciones avanzadas» abren esa sección antes de desplazarse.
  */
+/** P01b: respuestas rápidas de «¿Cómo se dañó?» (cualquier otra va con «Otro»). */
+const COMO_SE_DANO = ['No sabe', 'Caída', 'Golpe', 'Contacto con líquido', 'Desgaste por uso', 'Dejó de funcionar solo'];
+
 const ANCLAS = [
     'cliente_id',
     'categoria_cliente',
     'tipo_dispositivo',
     'dispositivo_id',
-    'precio_desde',
-    'precio_hasta',
     'falla_declarada',
-    'como_se_dano',
-    'observaciones_recepcion',
     'tipos_trabajo',
+    'como_se_dano',
+    'fallas',
+    'precio_desde',
+    'precio_avanzado',
+    'autorizacion',
+    'pago_inicial_importe',
+    'pago_inicial_medio',
+    // P01c: desde acá, dentro de «Opciones avanzadas».
     'porta_sim',
     'chip_memoria',
     'funda',
@@ -1325,16 +1524,55 @@ const ANCLAS = [
     'fecha_estimada',
     'desbloqueo',
     'avanzados_generales',
+    'observaciones_recepcion',
     'color',
     'identificacion',
     'detalles_falla',
     'checklist',
     'danos',
     'accesorios',
-    'autorizacion',
 ];
 
-const ANCLAS_AVANZADAS = new Set(ANCLAS.slice(ANCLAS.indexOf('avanzados_generales')));
+const ANCLAS_AVANZADAS = new Set(ANCLAS.slice(ANCLAS.indexOf('porta_sim')));
+/** P01 v2: anclas dentro de los desplegables de «Falla» y de «Precio». */
+const ANCLAS_FALLA = new Set(['como_se_dano', 'fallas']);
+const ANCLAS_PRECIO = new Set(['precio_avanzado', 'autorizacion', 'pago_inicial_importe', 'pago_inicial_medio']);
+
+/** Agrega un texto a la falla (separado por coma) si todavía no está. */
+function agregarSegmento(falla: string, texto: string): string {
+    const t = texto.trim();
+    if (t === '' || falla.toLowerCase().includes(t.toLowerCase())) return falla;
+    return falla.trim() === '' ? t : `${falla.trimEnd()}, ${t}`;
+}
+
+/** Quita un texto agregado por un tipo de trabajo (con su coma), sin tocar el resto. */
+function quitarSegmento(falla: string, texto: string): string {
+    const t = texto.trim();
+    if (t === '') return falla;
+    const partes = falla.split(',').map((x) => x.trim());
+    const i = partes.findIndex((x) => x.toLowerCase() === t.toLowerCase());
+    if (i === -1) return falla;
+    partes.splice(i, 1);
+    return partes.filter((x) => x !== '').join(', ');
+}
+
+function cambiarSegmento(falla: string, viejo: string, nuevo: string): string {
+    return agregarSegmento(quitarSegmento(falla, viejo), nuevo);
+}
+
+/** P01 v2: «Otro» usa su aclaración como texto de la falla (su clave de detalle es 'otro'). */
+function esOtroDe(tipos: TipoTrabajoOpcion[], id: string): boolean {
+    return tipos.find((t) => t.valor === id)?.detalle === 'otro';
+}
+
+/** Texto de la falla al marcar o desmarcar tipos de trabajo. */
+function fallaConTiposDe(tipos: TipoTrabajoOpcion[], falla: string, antes: string[], despues: string[], detalle: Record<string, string>): string {
+    const texto = (id: string) => (esOtroDe(tipos, id) ? (detalle[id] ?? '') : (tipos.find((t) => t.valor === id)?.texto ?? ''));
+    let f = falla;
+    antes.filter((id) => !despues.includes(id)).forEach((id) => (f = quitarSegmento(f, texto(id))));
+    despues.filter((id) => !antes.includes(id)).forEach((id) => (f = agregarSegmento(f, texto(id))));
+    return f;
+}
 
 const ANCLA_DE: Record<string, string> = {
     codigo_tecnico: 'dispositivo_id',
@@ -1357,6 +1595,7 @@ const ANCLA_DE: Record<string, string> = {
     danos_observaciones: 'danos',
     autorizacion_previa_importe: 'autorizacion',
     autorizacion_previa_detalle: 'autorizacion',
+    precio_hasta: 'precio_avanzado',
 };
 
 const ETIQUETAS: Record<string, string> = {
@@ -1365,8 +1604,11 @@ const ETIQUETAS: Record<string, string> = {
     tipo_dispositivo: 'Tipo de equipo',
     dispositivo_id: 'Modelo',
     precio_desde: 'Precio',
-    precio_hasta: 'Precio',
-    falla_declarada: 'Falla declarada',
+    precio_avanzado: 'Precio aproximado o máximo',
+    fallas: 'Fallas frecuentes',
+    pago_inicial_importe: 'Seña',
+    pago_inicial_medio: 'Medio de pago de la seña',
+    falla_declarada: 'Descripción de la falla',
     como_se_dano: '¿Cómo se dañó?',
     observaciones_recepcion: 'Observaciones',
     tipos_trabajo: 'Tipo de trabajo',
@@ -1405,9 +1647,22 @@ function primerPendiente(claves: string[]): string | null {
 /* Piezas                                                               */
 /* ------------------------------------------------------------------ */
 
-function Bloque({ titulo, obligatorio = false, ayuda, children }: { titulo: string; obligatorio?: boolean; ayuda?: string; children: ReactNode }) {
+function Bloque({
+    titulo,
+    obligatorio = false,
+    ayuda,
+    plano = false,
+    children,
+}: {
+    titulo: string;
+    obligatorio?: boolean;
+    ayuda?: string;
+    /** P01c: dentro de «Opciones avanzadas», sin tarjeta propia. */
+    plano?: boolean;
+    children: ReactNode;
+}) {
     return (
-        <section className="rounded-2xl border border-gray-200 bg-white px-4 py-3 sm:px-5 sm:py-4">
+        <section className={plano ? '' : 'rounded-2xl border border-gray-200 bg-white px-4 py-3 sm:px-5 sm:py-4'}>
             <h3 className="mb-2 text-sm font-semibold text-gray-800">
                 {titulo}
                 {obligatorio && <span className="ml-1 text-red-500">*</span>}
@@ -1418,11 +1673,58 @@ function Bloque({ titulo, obligatorio = false, ayuda, children }: { titulo: stri
     );
 }
 
+/** P01 v2: opciones secundarias plegadas dentro del mismo recuadro (con resumen de lo elegido). */
+function Desplegable({
+    abierto,
+    onToggle,
+    titulo,
+    resumen,
+    conError = false,
+    children,
+}: {
+    abierto: boolean;
+    onToggle: () => void;
+    titulo: string;
+    resumen?: string;
+    conError?: boolean;
+    children: ReactNode;
+}) {
+    return (
+        <div className={`mt-3 rounded-xl border ${conError ? 'border-red-300' : 'border-gray-200'} bg-gray-50/60`}>
+            <button
+                type="button"
+                onClick={onToggle}
+                aria-expanded={abierto}
+                className="flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left"
+            >
+                <span className="min-w-0">
+                    <span className="block text-sm font-medium text-gray-700">{titulo}</span>
+                    {!abierto && resumen && <span className="block truncate text-xs text-gray-500">{resumen}</span>}
+                </span>
+                <ChevronDown className={`size-4 shrink-0 text-gray-500 transition-transform ${abierto ? 'rotate-180' : ''}`} aria-hidden />
+            </button>
+            {abierto && <div className="border-t border-gray-200 px-3 py-3">{children}</div>}
+        </div>
+    );
+}
+
 function Subtitulo({ children }: { children: ReactNode }) {
     return <h4 className="mb-2 text-xs font-semibold tracking-wide text-gray-500 uppercase">{children}</h4>;
 }
 
-function Opcion({ activo, onClick, children, chico = false, multiple = false }: { activo: boolean; onClick: () => void; children: ReactNode; chico?: boolean; multiple?: boolean }) {
+function Opcion({
+    activo,
+    onClick,
+    children,
+    chico = false,
+    multiple = false,
+}: {
+    activo: boolean;
+    onClick: () => void;
+    children: ReactNode;
+    chico?: boolean;
+    multiple?: boolean;
+}) {
     return (
         <button
             type="button"
@@ -1493,6 +1795,9 @@ const pesos = (n: number) => `$ ${n.toLocaleString('es-AR', { minimumFractionDig
 function precioTexto(modalidad: string, desde: string, hasta: string): string {
     const d = importe(desde);
     const h = importe(hasta);
+    if (modalidad === 'cotizar') {
+        return 'A cotizar: sin precio hasta el diagnóstico';
+    }
     if (modalidad === 'fijo' && d) {
         return pesos(d);
     }
@@ -1658,7 +1963,13 @@ function Entrega({
             {modo === 'fecha' && (
                 <input
                     type="datetime-local"
-                    value={valor.includes('T') ? valor : valor ? `${valor}T${franja(new Date(`${valor}T12:00`), horarios)?.cierre || horarios.cierre || '18:00'}` : ''}
+                    value={
+                        valor.includes('T')
+                            ? valor
+                            : valor
+                              ? `${valor}T${franja(new Date(`${valor}T12:00`), horarios)?.cierre || horarios.cierre || '18:00'}`
+                              : ''
+                    }
                     min={fechaHoraIso(ahora)}
                     onChange={(e) => onChange(e.target.value)}
                     aria-label="Fecha y hora de entrega"

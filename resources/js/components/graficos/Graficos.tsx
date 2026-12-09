@@ -128,7 +128,7 @@ export function BarrasSerie({ puntos, formato, vacio, nombre }: { puntos: Punto[
             <div className="ml-[4.5rem] flex gap-0.5 pt-1 text-[10px] text-gray-400" aria-hidden>
                 {puntos.map((p, i) => (
                     <span key={p.clave} className="min-w-0 flex-1 text-center whitespace-nowrap">
-                        {i % cada === 0 ? p.etiqueta : ''}
+                        {i % cada === 0 && <span className={(i / cada) % 2 === 1 ? 'max-sm:hidden' : ''}>{p.etiqueta}</span>}
                     </span>
                 ))}
             </div>
@@ -196,16 +196,65 @@ export function etiquetaFecha(clave: string): string {
     return p.length === 2 ? `${p[1]}/${p[0]}` : `${p[2]}/${p[1]}`;
 }
 
-/** Tabla simple: primera columna de texto, el resto numéricas alineadas a la derecha. */
+/**
+ * Tabla simple: primera columna de texto, el resto numéricas alineadas a la derecha.
+ * En celulares (< sm) cada fila es una tarjeta compacta: el nombre y las dos primeras cifras a la
+ * vista, el resto al desplegar. Desde sm se ve la tabla completa (con desplazamiento propio si no entra).
+ */
 export function Tabla({ columnas, filas, vacio }: { columnas: string[]; filas: (string | number)[][]; vacio: string }) {
     if (filas.length === 0) return <p className="text-sm text-gray-500">{vacio}</p>;
     return (
-        <div className="-mx-4 overflow-x-auto px-4">
+        <>
+            <ul className="divide-y divide-gray-100 sm:hidden">
+                {filas.map((f, i) => (
+                    <FilaMovil key={i} columnas={columnas} fila={f} />
+                ))}
+            </ul>
+            <TablaEscritorio columnas={columnas} filas={filas} />
+        </>
+    );
+}
+
+/** Fila de Tabla en celulares: principales a la vista, secundarias al tocar «Más». */
+function FilaMovil({ columnas, fila }: { columnas: string[]; fila: (string | number)[] }) {
+    const [abierta, setAbierta] = useState(false);
+    const principales = fila.slice(1, 3);
+    const secundarias = fila.slice(3);
+    return (
+        <li className="py-2 text-sm">
+            <div className="flex items-start justify-between gap-3">
+                <span className="min-w-0 font-medium wrap-break-word text-gray-800">{fila[0]}</span>
+                {secundarias.length > 0 && (
+                    <button
+                        type="button"
+                        onClick={() => setAbierta(!abierta)}
+                        aria-expanded={abierta}
+                        className="shrink-0 text-xs font-medium text-brand-600 hover:underline"
+                    >
+                        {abierta ? 'Menos' : 'Más'}
+                    </button>
+                )}
+            </div>
+            <dl className="mt-1 grid grid-cols-2 gap-x-3 gap-y-1">
+                {[...principales, ...(abierta ? secundarias : [])].map((v, j) => (
+                    <div key={j} className="min-w-0">
+                        <dt className="truncate text-xs text-gray-500">{columnas[j + 1]}</dt>
+                        <dd className="font-medium wrap-break-word text-gray-800 tabular-nums">{v}</dd>
+                    </div>
+                ))}
+            </dl>
+        </li>
+    );
+}
+
+function TablaEscritorio({ columnas, filas }: { columnas: string[]; filas: (string | number)[][] }) {
+    return (
+        <div className="-mx-4 hidden overflow-x-auto px-4 sm:block">
             <table className="w-full min-w-[34rem] text-sm">
                 <thead>
                     <tr className="text-left text-xs text-gray-500">
                         {columnas.map((c, i) => (
-                            <th key={c} className={`py-1.5 font-medium ${i > 0 ? 'text-right' : ''}`}>
+                            <th key={c} className={`py-1.5 font-medium ${i > 0 ? 'pl-3 text-right whitespace-nowrap' : ''}`}>
                                 {c}
                             </th>
                         ))}
@@ -215,7 +264,10 @@ export function Tabla({ columnas, filas, vacio }: { columnas: string[]; filas: (
                     {filas.map((f, i) => (
                         <tr key={i}>
                             {f.map((v, j) => (
-                                <td key={j} className={`py-1.5 ${j > 0 ? 'text-right tabular-nums' : 'font-medium text-gray-800'}`}>
+                                <td
+                                    key={j}
+                                    className={`py-1.5 ${j > 0 ? 'pl-3 text-right whitespace-nowrap tabular-nums' : 'font-medium text-gray-800'}`}
+                                >
                                     {v}
                                 </td>
                             ))}
@@ -316,7 +368,7 @@ export function BarrasConSigno({
             <div className="ml-[4.5rem] flex gap-0.5 pt-1 text-[10px] text-gray-400" aria-hidden>
                 {puntos.map((p, i) => (
                     <span key={p.clave} className="min-w-0 flex-1 text-center whitespace-nowrap">
-                        {i % cada === 0 ? p.etiqueta : ''}
+                        {i % cada === 0 && <span className={(i / cada) % 2 === 1 ? 'max-sm:hidden' : ''}>{p.etiqueta}</span>}
                     </span>
                 ))}
             </div>

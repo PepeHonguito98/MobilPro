@@ -12,6 +12,7 @@ use App\Support\Simulacion\Corridas\PuntosControl;
 use App\Support\Simulacion\Escenarios\EconomiaSimulada;
 use App\Support\Simulacion\Escenarios\Escenarios;
 use App\Support\Simulacion\Intervenciones\Intervenciones;
+use App\Support\Simulacion\Negocio\ContabilidadSimulada;
 use App\Support\Simulacion\Personal\ComportamientoEmpleados;
 use App\Support\Simulacion\Personal\Nomina;
 use App\Support\Simulacion\Personal\Personal;
@@ -95,7 +96,8 @@ final class PasoSimulacion
             SimulacionReloj::query()->whereKey($reloj->id)->where(fn ($q) => $q->whereNull('ultimo_paso')->orWhere('ultimo_paso', '<', $hasta->format('Y-m-d H:i:s.v')))
                 ->update(['ultimo_paso' => $hasta->format('Y-m-d H:i:s.v')]);
 
-            return ['estado' => 'ok', 'ciclos' => $ciclos, 'vencimientos' => $vencimientos, 'cambios' => count($cambios), 'punto' => self::puntoAutomatico($cierre, $corrida, $reloj),
+            return ['estado' => 'ok', 'ciclos' => $ciclos, 'vencimientos' => $vencimientos, 'cambios' => count($cambios),
+                'contabilidad' => self::contabilidad($desde, $hasta, $cierre, $corrida, $reloj), 'punto' => self::puntoAutomatico($cierre, $corrida, $reloj),
                 'nomina' => $nomina];
         }
         if ($corrida->ritmo === 'ciclo') {
@@ -121,8 +123,32 @@ final class PasoSimulacion
         SimulacionReloj::query()->whereKey($reloj->id)->where(fn ($q) => $q->whereNull('ultimo_paso')->orWhere('ultimo_paso', '<', $hasta->format('Y-m-d H:i:s.v')))
             ->update(['ultimo_paso' => $hasta->format('Y-m-d H:i:s.v')]);
 
-        return ['estado' => 'ok', 'ciclos' => $ciclos, 'vencimientos' => $vencimientos, 'cambios' => count($cambios), 'punto' => self::puntoAutomatico($cierre, $corrida, $reloj),
+        return ['estado' => 'ok', 'ciclos' => $ciclos, 'vencimientos' => $vencimientos, 'cambios' => count($cambios),
+            'contabilidad' => self::contabilidad($desde, $hasta, $cierre, $corrida, $reloj), 'punto' => self::puntoAutomatico($cierre, $corrida, $reloj),
             'nomina' => $nomina];
+    }
+
+    /**
+     * S1: al cerrar la jornada (o al pasar la medianoche virtual) la contabilidad de la demo se
+     * pone al día con la sincronización real de MobilPro, antes del punto de control automático.
+     */
+    private static function contabilidad(CarbonImmutable $desde, CarbonImmutable $hasta, ?CarbonImmutable $cierre, SimulacionCorrida $corrida, SimulacionReloj $reloj): ?int
+    {
+        if (! ContabilidadSimulada::corresponde($desde, $hasta, $cierre, $reloj->zona)) {
+            return null;
+        }
+        try {
+            return ContabilidadSimulada::sincronizar($corrida->id, $cierre ?? $hasta, 'cierre de jornada')['creados'];
+        } catch (AislamientoViolado $e) {
+            throw $e;
+        } catch (Throwable $e) {
+            // Un problema contable no detiene la operación del local: queda a la vista y se reintenta al próximo cierre.
+            report($e);
+            DB::connection(ModoDemo::CONEXION)->transaction(fn () => RegistroEventos::sistema('No se pudo poner al día la contabilidad',
+                mb_substr($e->getMessage(), 0, 200), 'error', 'contabilidad.error', $hasta, null, $corrida->id));
+
+            return null;
+        }
     }
 
     /** 4. Punto de control automático al cierre de la jornada. */

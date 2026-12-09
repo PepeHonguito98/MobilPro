@@ -5,8 +5,10 @@ namespace App\Http\Requests;
 use App\Models\Dispositivo;
 use App\Models\DispositivoCodigo;
 use App\Models\Marca;
+use App\Support\Ordenes\TiposEquipo;
 use Illuminate\Contracts\Validation\Validator;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 /**
  * Alta / edición de un dispositivo del catálogo.
@@ -37,6 +39,9 @@ class DispositivoRequest extends FormRequest
             'marca_nueva' => $this->filled('marca_nueva') ? Marca::normalizar($this->input('marca_nueva')) : null,
             'codigos' => $codigos,
         ]);
+        if ($this->has('tipo_equipo')) {
+            $this->merge(['tipo_equipo' => $this->filled('tipo_equipo') ? (string) $this->input('tipo_equipo') : null]);
+        }
     }
 
     public function authorize(): bool
@@ -53,6 +58,8 @@ class DispositivoRequest extends FormRequest
             'codigos' => ['array'],
             'codigos.*' => ['string', 'max:50', 'distinct'],
             'observaciones' => ['nullable', 'string'],
+            // P01 v3: tipo de equipo del catálogo de tipos (también uno desactivado); vacío = se infiere del nombre.
+            'tipo_equipo' => ['nullable', 'string', Rule::in(array_column(TiposEquipo::lista(false), 'clave'))],
         ];
     }
 

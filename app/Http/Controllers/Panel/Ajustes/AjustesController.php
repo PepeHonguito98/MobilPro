@@ -47,7 +47,7 @@ class AjustesController extends Controller
             'puede_sistema' => $sistema,
             'puede_negocio' => $negocio,
             'puede_usuarios' => $usuario->can('usuarios.administrar'),
-            'apariencia' => Apariencia::paraFrontend() + ['descripciones_logos' => Apariencia::LOGOS],
+            'apariencia' => Apariencia::paraAjustes(),
             'tipos_trabajo' => TipoTrabajo::query()->withCount('ordenes')->orderBy('orden')->orderBy('nombre')->get()
                 ->map(fn (TipoTrabajo $t) => ['id' => $t->id, 'nombre' => $t->nombre, 'activo' => $t->activo, 'orden' => $t->orden, 'ordenes' => $t->ordenes_count,
                     'grupo' => $t->grupo ?? 'generales'])->values(),
@@ -80,8 +80,9 @@ class AjustesController extends Controller
             'principal' => ['required', 'regex:/^#[0-9a-fA-F]{6}$/'],
             'secundario' => ['required', 'regex:/^#[0-9a-fA-F]{6}$/'],
             'acento' => ['required', 'regex:/^#[0-9a-fA-F]{6}$/'],
+            'perfil' => IdentidadController::reglaPerfil(),
         ], ['regex' => 'Elegí un color válido (#RRGGBB).']);
-        Apariencia::guardarColores($datos, $request->user());
+        Apariencia::guardarColores($datos, $request->user(), $datos['perfil'] ?? null);
 
         return back()->with('success', 'Colores guardados.');
     }
@@ -131,7 +132,8 @@ class AjustesController extends Controller
 
     public function restaurarColores(Request $request): RedirectResponse
     {
-        Apariencia::restaurarColores($request->user());
+        $datos = $request->validate(['perfil' => IdentidadController::reglaPerfil()]);
+        Apariencia::restaurarColores($request->user(), $datos['perfil'] ?? null);
 
         return back()->with('success', 'Se restauraron los colores originales.');
     }
@@ -139,7 +141,8 @@ class AjustesController extends Controller
     public function logo(Request $request, string $tipo): RedirectResponse
     {
         abort_unless(array_key_exists($tipo, Apariencia::LOGOS), 404);
-        $request->validate([
+        $datos = $request->validate([
+            'perfil' => IdentidadController::reglaPerfil(),
             'logo' => ['required', 'file', 'mimes:png,jpg,jpeg,webp', 'mimetypes:image/png,image/jpeg,image/webp', 'max:1024',
                 'dimensions:min_width=16,min_height=16,max_width=2000,max_height=2000'],
         ], [
@@ -148,7 +151,7 @@ class AjustesController extends Controller
             'logo.max' => 'El logo no puede superar 1 MB.',
             'logo.dimensions' => 'El logo tiene que medir entre 16 y 2000 píxeles por lado.',
         ]);
-        Apariencia::guardarLogo($tipo, $request->file('logo'), $request->user());
+        Apariencia::guardarLogo($tipo, $request->file('logo'), $request->user(), $datos['perfil'] ?? null);
 
         return back()->with('success', 'Logo actualizado.');
     }
@@ -156,7 +159,8 @@ class AjustesController extends Controller
     public function quitarLogo(Request $request, string $tipo): RedirectResponse
     {
         abort_unless(array_key_exists($tipo, Apariencia::LOGOS), 404);
-        Apariencia::quitarLogo($tipo, $request->user());
+        $datos = $request->validate(['perfil' => IdentidadController::reglaPerfil()]);
+        Apariencia::quitarLogo($tipo, $request->user(), $datos['perfil'] ?? null);
 
         return back()->with('success', 'Se volvió al logo predeterminado.');
     }

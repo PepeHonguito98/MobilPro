@@ -30,7 +30,70 @@ class ArticuloInventario extends Model
     /** Únicas calidades de módulo admitidas. */
     public const CALIDADES = ['ORIGINAL', 'OLED', 'INCELL'];
 
+    /**
+     * Complemento P01: categorías del inventario, todas en esta misma tabla (sin catálogos aparte).
+     * «modulo» es la de siempre (pantallas): todos los artículos anteriores quedan en ella.
+     */
+    public const CATEGORIAS = [
+        'modulo' => 'Módulos',
+        'glass' => 'Hojas de glass',
+        'bateria' => 'Baterías',
+        'subplaca' => 'Subplacas',
+        'tapa' => 'Tapas',
+        // Clasificaciones comerciales (sin datos previos: se usan desde el formulario).
+        'insumo' => 'Insumos',
+        'accesorio' => 'Accesorios',
+        'otro' => 'Otros',
+    ];
+
+    /** Nombre en singular, para la etiqueta del buscador y de la ficha. */
+    public const CATEGORIA_SINGULAR = [
+        'modulo' => 'Módulo',
+        'glass' => 'Glass',
+        'bateria' => 'Batería',
+        'subplaca' => 'Subplaca',
+        'tapa' => 'Tapa',
+        'insumo' => 'Insumo',
+        'accesorio' => 'Accesorio',
+        'otro' => 'Otro',
+    ];
+
+    /**
+     * Clasificación comercial del inventario: cada una agrupa categorías de esta tabla.
+     * «Equipos» no está acá: son los equipos a la venta (tabla equipos_venta, otra página).
+     * Repuestos conserva sus cinco categorías como subclasificación.
+     */
+    public const CLASIFICACIONES = [
+        'repuestos' => ['texto' => 'Repuestos', 'categorias' => ['modulo', 'glass', 'bateria', 'subplaca', 'tapa']],
+        'insumos' => ['texto' => 'Insumos', 'categorias' => ['insumo']],
+        'accesorios' => ['texto' => 'Accesorios', 'categorias' => ['accesorio']],
+        'otros' => ['texto' => 'Otros', 'categorias' => ['otro']],
+    ];
+
+    /**
+     * Categorías de artículos «libres»: nombre escrito a mano (se guarda en `modelo`),
+     * marca y compatibilidades opcionales. Los repuestos siguen exigiendo marca y modelo.
+     */
+    public const CATEGORIAS_LIBRES = ['insumo', 'accesorio', 'otro'];
+
+    public static function clasificacionDe(?string $categoria): string
+    {
+        foreach (self::CLASIFICACIONES as $clave => $c) {
+            if (in_array($categoria ?? 'modulo', $c['categorias'], true)) {
+                return $clave;
+            }
+        }
+
+        return 'repuestos';
+    }
+
+    public static function esLibre(?string $categoria): bool
+    {
+        return in_array($categoria, self::CATEGORIAS_LIBRES, true);
+    }
+
     protected $fillable = [
+        'categoria',
         'marca_id',
         'marca',
         'modelo',

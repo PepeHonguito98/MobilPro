@@ -37,11 +37,32 @@ class CorridasController extends Controller
     private const POR_PAGINA = 15;
 
     /** La página completa (las secciones se cargan y actualizan por separado). */
-    public function centro(): Response
+    /** R11: pestañas del Centro, en orden. La elegida viaja en ?pestana= y sobrevive a la recarga. */
+    public const PESTANAS = ['general', 'empleados', 'clientes', 'escenarios', 'tiempo', 'espectador', 'estadisticas', 'historial', 'puntos'];
+
+    public function centro(Request $request): Response
     {
+        $activa = ModoDemo::activo();
+        $motivo = null;
+        if (! $activa) {
+            $motivo = 'inactiva';
+        } else {
+            try {
+                if (! Schema::connection(ModoDemo::CONEXION)->hasTable('simulacion_corridas')) {
+                    $motivo = 'sin_migracion';
+                }
+            } catch (\Throwable) {
+                // La base de demostración no existe o no responde.
+                $motivo = 'sin_demo';
+            }
+        }
+        $pestana = $request->query('pestana');
+
         return Inertia::render('Simulacion/Centro', [
-            'disponible' => ModoDemo::activo() && Schema::connection(ModoDemo::CONEXION)->hasTable('simulacion_corridas'),
-            'activa' => ModoDemo::activo(),
+            'disponible' => $motivo === null,
+            'activa' => $activa,
+            'motivo' => $motivo,
+            'pestana' => is_string($pestana) && in_array($pestana, self::PESTANAS, true) ? $pestana : 'general',
         ]);
     }
 

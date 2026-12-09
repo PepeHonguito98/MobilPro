@@ -140,7 +140,8 @@ function b4Negocio(int $pasos = 40): array
 {
     $c = b4Corrida();
     ModoDemo::usar(fn () => Personal::configurar(['activo' => true]));
-    $recep = b4Empleado(['nombre' => 'Camila', 'apellido' => 'Ríos', 'rol' => 'recepcion', 'capacidades' => ['recepcion', 'entrega', 'atencion', 'venta'],
+    // S7: en MobilPro el rol Técnico no crea cotizaciones: la prepara recepción.
+    $recep = b4Empleado(['nombre' => 'Camila', 'apellido' => 'Ríos', 'rol' => 'recepcion', 'capacidades' => ['recepcion', 'entrega', 'atencion', 'venta', 'cotizacion'],
         'comisiones' => ['ventas_pct' => 5]]);
     $vend = b4Empleado(['nombre' => 'Vera', 'apellido' => 'Sosa', 'rol' => 'vendedor', 'capacidades' => ['venta', 'atencion'], 'habilidades' => ['ventas' => 5, 'atencion' => 5]]);
     $tec = b4Empleado(['nombre' => 'Martín', 'apellido' => 'Herrera', 'experiencia_meses' => 90, 'habilidades' => ['tecnica' => 5, 'calidad' => 5],

@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Panel\Ordenes;
 use App\Http\Controllers\Controller;
 use App\Models\OrdenReparacion;
 use App\Support\Demo\ModoDemo;
+use App\Support\Ordenes\SectoresTaller;
 use App\Support\Ordenes\TableroTaller;
 use App\Support\Ordenes\Tecnicos;
 use Illuminate\Http\RedirectResponse;
@@ -26,15 +27,43 @@ use Inertia\Response;
 #[Middleware('verified')]
 class TableroController extends Controller
 {
-    public const VISTAS = ['tablero', 'disponibles', 'mias', 'otros', 'intervencion'];
+    /** P01: «taller» (tablero único en cuatro sectores) es la vista principal; las demás siguen por URL. */
+    public const VISTAS = ['taller', 'tablero', 'disponibles', 'mias', 'otros', 'intervencion'];
 
     public function index(Request $request): Response
     {
         $usuario = $request->user();
         $esTecnico = Tecnicos::esTecnico($usuario);
-        $vista = in_array($request->query('vista'), self::VISTAS, true) ? $request->query('vista') : ($esTecnico ? 'mias' : 'tablero');
+        $vista = in_array($request->query('vista'), self::VISTAS, true) ? $request->query('vista') : 'taller';
         $tecnico = (int) $request->query('tecnico', 0);
         $prioridad = array_key_exists((string) $request->query('prioridad'), OrdenReparacion::PRIORIDADES) ? (string) $request->query('prioridad') : '';
+        $filtro = in_array($request->query('filtro'), SectoresTaller::FILTROS, true) ? (string) $request->query('filtro') : 'todas';
+
+        if ($vista === 'taller') {
+            $armado = SectoresTaller::armar($usuario, $filtro, $tecnico > 0 ? $tecnico : null);
+
+            return Inertia::render('Tablero/Index', [
+                'vista' => 'taller',
+                'filtros' => ['tecnico' => $tecnico === 0 ? '' : (string) $tecnico, 'prioridad' => $prioridad, 'filtro' => $filtro],
+                'sectores' => $armado['sectores'],
+                'sectores_textos' => SectoresTaller::SECTORES,
+                'columnas' => [],
+                'tarjetas' => [],
+                'recortado' => $armado['recortado'],
+                'mias' => null,
+                'es_tecnico' => $esTecnico,
+                'puede_tomar' => $usuario->can('ordenes.tomar') && Tecnicos::puedeTomar($usuario),
+                'disponibles' => TableroTaller::disponibles(OrdenReparacion::query())->count(),
+                'de_otros' => TableroTaller::deOtros(TableroTaller::consulta(), $usuario)->reorder()->count(),
+                'a_cargo' => TableroTaller::aCargo(TableroTaller::consulta(), $usuario)->reorder()->count(),
+                'intervencion' => TableroTaller::requierenIntervencion(TableroTaller::consulta(), $usuario)->reorder()->count(),
+                'supervisa' => TableroTaller::supervisa($usuario),
+                'tecnicos' => Tecnicos::opciones(),
+                'prioridades' => OrdenReparacion::PRIORIDADES,
+                'demo' => ModoDemo::activo(),
+                'puede_pactar' => $usuario->can('ordenes.pactar'),
+            ]);
+        }
 
         $base = TableroTaller::consulta()
             ->when($tecnico > 0, fn ($q) => $q->where('tecnico_id', $tecnico))
@@ -72,6 +101,7 @@ class TableroController extends Controller
             'recortado' => $recortado,
             'mias' => $mias,
             'es_tecnico' => $esTecnico,
+            'puede_tomar' => $usuario->can('ordenes.tomar') && Tecnicos::puedeTomar($usuario),
             'disponibles' => TableroTaller::disponibles(OrdenReparacion::query())->count(),
             'de_otros' => TableroTaller::deOtros(TableroTaller::consulta(), $usuario)->reorder()->count(),
             'a_cargo' => TableroTaller::aCargo(TableroTaller::consulta(), $usuario)->reorder()->count(),
@@ -87,15 +117,15 @@ class TableroController extends Controller
     {
         Tecnicos::tomar($orden, $request->user());
 
-        return back()->with('success', "Tomaste la orden {$orden->numero}.");
+        // P01c: al tomarla se abre la orden para trabajarla (queda en «En trabajo» del tablero).
+        return redirect()->route('panel.ordenes.show', $orden)->with('success', "Tomaste la orden {$orden->numero}: el reloj ya corre.");
     }
 
     public function liberar(Request $request, OrdenReparacion $orden): RedirectResponse
     {
-        $datos = $request->validate(['motivo' => ['required', 'string', 'min:5', 'max:255']], [
-            'motivo.required' => 'Explicá por qué liberás la orden.', 'motivo.min' => 'Explicá por qué liberás la orden.',
-        ]);
-        Tecnicos::liberar($orden, $request->user(), $datos['motivo']);
+        // P01d: el motivo es opcional (si se escribe, queda en el historial).
+        $datos = $request->validate(['motivo' => ['nullable', 'string', 'max:255']]);
+        Tecnicos::liberar($orden, $request->user(), $datos['motivo'] ?? null);
 
         return back()->with('success', "Liberaste la orden {$orden->numero}: queda disponible para otro técnico.");
     }

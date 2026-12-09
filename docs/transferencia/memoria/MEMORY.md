@@ -1,0 +1,19 @@
+- [Publicación GitHub pendiente](publicacion-github-pendiente.md) — paused 2026-12-03 for lack of git identity; steps to resume
+- [Decisiones etapa 13](etapa13-decisiones.md) — demo en base separada mobilpro_demo, credenciales con permiso+reconfirmación, simulación por usuario
+- [Decisiones etapa 14](etapa14-decisiones.md) — roles en tabla nueva, página Análisis, bloque Administración en menú, fotos libres para demo
+- [Decisiones etapa 15](etapa15-decisiones.md) — estados reusados, número reservado, mayorista, recepción múltiple conserva trabajo y precio
+- [Decisiones etapa 16A](etapa16a-decisiones.md) — aplicada en real 2026-12-05, roles Pablo/Lourdes; pendientes 4 y 5 resueltos en 16B
+- [Decisiones etapa 16B](etapa16b-decisiones.md) — A y B aplicadas en real (OR-F/OR-M/VT, sin año); categoría por orden REEMPLAZADA por la ficha; 96 OR-DEMO se conservan
+- [Decisiones etapas 17-20](etapas17-20-decisiones.md) — aplicadas en real/demo 2026-12-05; contabilidad de gestión (servicio al entregar), modo simple sin permisos, sin subconsultas cruzadas en simulación
+- [Autorización etapas 21-25 y S1-S10](etapas21-25-simulador-autorizacion.md) — 2026-12-05 autónomo sin aprobaciones intermedias; horarios/URL iniciales; reinicio demo autorizado
+- [Decisiones etapa 21](etapa21-decisiones.md) — cerrada salvo build; horario inicial vigente sin guardar, conciliación $241k explicada, cargos manuales configurables, reinicio demo corregido
+- [Decisiones R0 motor](r0-motor-decisiones.md) — motor en servidor; migrada solo la demo; copias *_r0; verificación visual pendiente
+- [Decisiones bloque 1](bloque1-decisiones.md) — R0+R1+R2 hechos 2026-12-06, migrado demo+copias; esperar revisión antes de R3–R5; build con RAYON_NUM_THREADS=1
+- [Correcciones funcionales](correcciones-funcionales-decisiones.md) — bloque de órdenes cerrado 2026-12-06: migrado en real+demo; categoría en ficha, fijo/celular, aislamiento de recargos
+- [Decisiones bloque 2](bloque2-decisiones.md) — R3–R5 hechos 2026-12-06; migrado demo+demo_r0, no la real; actores por rol, plantel conservado al reiniciar
+- [Decisiones bloque 3](bloque3-decisiones.md) — R6–R8 hechos 2026-12-06; migración solo demo+demo_r0; UI en Negocio.tsx; economía simulada aislada
+- [Decisiones bloque 4](bloque4-decisiones.md) — R9–R10 hechos 2026-12-06 sin migraciones; informes/espectador solo lectura (leer()), comparación ampliada, foto al cerrar
+- [Entorno de herramientas Claude](entorno-herramientas-claude.md) — RTK, Context Mode, Caveman manual, Graphify, Serena y skills instalados 2026-12-06; límites y ubicaciones
+- [Modo oscuro y sesiones](modo-oscuro-sesiones-decisiones.md) — 2026-12-06 sin migraciones; vista previa limita Gate/tieneCapacidad, no Permisos::tiene; borrar public/hot
+- [Etapa 22 responsabilidades](etapa-responsabilidades-plan.md) — A–D implementada y migrada en demo+REAL 2026-12-07 (simulador solo demo); trampas Ajustes/ReinicioDemo/RetirarDemo; tests horarios 00–01 ART
+- [Plan estabilización/GitHub](plan-estabilizacion-github.md) — 6 etapas, una por vez con autorización; etapa 1 (marcas) hecha 2026-12-07

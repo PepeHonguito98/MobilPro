@@ -357,7 +357,11 @@ final class Contabilidad
             ->get(['e.id', 'e.orden_id', 'e.fecha', 'e.importe_final', 'o.numero']) as $e) {
             $imp = Dinero::normalizar((string) ($e->importe_final ?? '0'));
             $crear("entrega:{$e->id}", $deUtc($e->fecha), "Servicio de reparación {$e->numero}", [[self::cuenta('clientes'), $imp, '0'], [self::cuenta('servicios'), '0', $imp]]);
-            $costo = isset($hechos["cmv_orden:{$e->id}"]) ? '0' : self::costoLineas(DB::table('orden_repuestos')->where('orden_id', $e->orden_id)->where('estado', 'usado')->get(['cantidad', 'costo_unitario']));
+            // P01 v3: solo los repuestos del inventario salen de mercaderías. Los externos (sin
+            // artículo) son costo de la reparación (Costos::margenOrden) pero no de este asiento;
+            // los libres viejos no tienen costo, así que las órdenes históricas no cambian.
+            $costo = isset($hechos["cmv_orden:{$e->id}"]) ? '0' : self::costoLineas(DB::table('orden_repuestos')->where('orden_id', $e->orden_id)->where('estado', 'usado')
+                ->whereNotNull('articulo_inventario_id')->get(['cantidad', 'costo_unitario']));
             $crear("cmv_orden:{$e->id}", $deUtc($e->fecha), "Repuestos usados en {$e->numero}", [[self::cuenta('cmv_reparaciones'), $costo, '0'], [self::cuenta('mercaderias'), '0', $costo]]);
         }
 

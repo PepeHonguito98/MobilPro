@@ -19,8 +19,9 @@ export type ColumnaDisponible = { clave: string; titulo: string };
 type Props = {
     /** null: el usuario no puede crear (etapa 16A), no se muestra la opción. */
     urlNuevo: string | null;
-    vista: VistaDispositivos;
-    onCambiarVista: (vista: VistaDispositivos) => void;
+    /** Opcional: equipos a la venta usa el botón «Ver» común (VistaRegistros). */
+    vista?: VistaDispositivos;
+    onCambiarVista?: (vista: VistaDispositivos) => void;
     disponibles: ColumnaDisponible[];
     obligatoria: string;
     visibles: string[];
@@ -110,27 +111,29 @@ export default function MenuDispositivos({
                     )}
 
                     {/* Vista */}
-                    <div className="mt-2 border-t border-gray-100 pt-2">
-                        <p className="px-2.5 pb-1.5 text-xs font-semibold tracking-wide text-gray-500 uppercase">Vista</p>
-                        <div role="radiogroup" aria-label="Vista del catálogo" className="grid grid-cols-2 gap-1 px-2.5 pb-1">
-                            {VISTAS.map((v) => (
-                                <button
-                                    key={v.valor}
-                                    type="button"
-                                    role="radio"
-                                    aria-checked={vista === v.valor}
-                                    onClick={() => onCambiarVista(v.valor)}
-                                    className={`rounded-lg border px-2 py-1.5 text-sm ${
-                                        vista === v.valor
-                                            ? 'border-brand-300 bg-brand-50 font-medium text-brand-700'
-                                            : 'border-gray-200 text-gray-600 hover:bg-gray-50'
-                                    }`}
-                                >
-                                    {v.texto}
-                                </button>
-                            ))}
+                    {vista && onCambiarVista && (
+                        <div className="mt-2 border-t border-gray-100 pt-2">
+                            <p className="px-2.5 pb-1.5 text-xs font-semibold tracking-wide text-gray-500 uppercase">Vista</p>
+                            <div role="radiogroup" aria-label="Vista del catálogo" className="grid grid-cols-2 gap-1 px-2.5 pb-1">
+                                {VISTAS.map((v) => (
+                                    <button
+                                        key={v.valor}
+                                        type="button"
+                                        role="radio"
+                                        aria-checked={vista === v.valor}
+                                        onClick={() => onCambiarVista(v.valor)}
+                                        className={`rounded-lg border px-2 py-1.5 text-sm ${
+                                            vista === v.valor
+                                                ? 'border-brand-300 bg-brand-50 font-medium text-brand-700'
+                                                : 'border-gray-200 text-gray-600 hover:bg-gray-50'
+                                        }`}
+                                    >
+                                        {v.texto}
+                                    </button>
+                                ))}
+                            </div>
                         </div>
-                    </div>
+                    )}
 
                     {/* Configuración de tabla */}
                     <div className="mt-2 border-t border-gray-100 pt-2">

@@ -5,7 +5,9 @@ namespace App\Support\Ordenes;
 use App\Models\OrdenAsignacion;
 use App\Models\OrdenReparacion;
 use App\Models\User;
-use App\Support\Catalogo\IdentidadEquipo;
+use App\Support\Clientes\CuentaCorriente;
+use App\Support\Clientes\Dinero;
+use App\Support\Permisos\DatosEconomicos;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -62,7 +64,7 @@ final class TableroTaller
 
         return OrdenReparacion::query()
             ->select('ordenes_reparacion.*')->selectSub($ultima, 'cotizacion_estado')
-            ->with(['dispositivo.marca:id,nombre', 'tecnico:id,name', 'responsable:id,name', 'tiposTrabajo:id,nombre'])
+            ->with(['dispositivo.marca:id,nombre', 'tecnico:id,name', 'responsable:id,name', 'tiposTrabajo:id,nombre,tipos_trabajo.detalle'])
             ->whereIn('estado', self::estados())
             // Etapa 18: primero la posición manual, después la prioridad y la fecha pactada.
             ->orderByRaw('CASE WHEN posicion IS NULL THEN 1 ELSE 0 END')->orderBy('posicion')
@@ -151,9 +153,10 @@ final class TableroTaller
         return [
             'id' => $o->id,
             'numero' => $o->numero,
-            'equipo' => $o->dispositivo ? trim($o->dispositivo->marca->nombre.' '.IdentidadEquipo::etiqueta($o->dispositivo->modelo, $o->variante)) : $o->nombreEquipo(),
+            'equipo' => $o->nombreEquipoActual(),
             'falla' => Str::limit((string) $o->falla_declarada, 90),
-            'tipos_trabajo' => $o->tiposTrabajo->pluck('nombre')->values()->all(),
+            // P01d: «Otro» se muestra con el trabajo detallado («Cambio de FPC»).
+            'tipos_trabajo' => $o->tiposTrabajo->map(fn ($t) => $t->nombreConDetalle($t->pivot?->detalle))->values()->all(),
             'fecha_ingreso' => $o->fecha_ingreso->format('d/m/Y H:i'),
             'dias' => $o->diasEnTaller(),
             'tecnico' => $o->tecnico ? ['id' => $o->tecnico->id, 'nombre' => $o->tecnico->name] : null,
@@ -177,7 +180,30 @@ final class TableroTaller
             'disponible' => $o->tecnico_id === null && in_array($o->estado, Tecnicos::ESTADOS_TOMABLES, true),
             // Correcciones funcionales: tiempo desde la toma y tiempo trabajado (reloj automático).
             'reloj' => collect(RelojOrden::resumen($o, false))->only(['toma', 'toma_iso', 'corriendo', 'en_espera', 'transcurrido', 'trabajado', 'desde_iso', 'en_vivo', 'automatico'])->all(),
-        ];
+        ] + ($o->estado === 'entregado' ? self::entregada($o, $usuario) : []);
+    }
+
+    /**
+     * P01 v3: datos de una tarjeta entregada (el tablero no muestra entregadas; sí «Mis órdenes» → finalizadas).
+     * La situación de pago solo va a quien ve importes.
+     *
+     * @return array{sin_reparacion: bool, pago: ?string}
+     */
+    private static function entregada(OrdenReparacion $o, ?User $usuario): array
+    {
+        $pago = null;
+        if ($usuario === null || DatosEconomicos::verImportes($usuario)) {
+            $t = CuentaCorriente::totalesDeOrigen($o);
+            $pago = match (true) {
+                // Sin nada cargado (p. ej. devuelta sin cobrar) no hay situación de pago que mostrar.
+                ! Dinero::esPositivo(Dinero::normalizar((string) ($t['cargado'] ?? '0'))) => null,
+                ! Dinero::esPositivo(Dinero::normalizar((string) ($t['pendiente'] ?? '0'))) => 'pagada',
+                Dinero::esPositivo(Dinero::normalizar((string) ($t['pagado'] ?? '0'))) => 'parcial',
+                default => 'deuda',
+            };
+        }
+
+        return ['sin_reparacion' => $o->entregadaSinReparacion(), 'pago' => $pago];
     }
 
     /**
@@ -195,7 +221,7 @@ final class TableroTaller
         $tarjetas = $activas->map(fn (OrdenReparacion $o) => self::tarjeta($o, $tecnico) + ['origen' => $origen[$o->id] ?? 'asignar']);
 
         $finalizadas = OrdenReparacion::query()
-            ->with(['dispositivo.marca:id,nombre', 'tecnico:id,name', 'tiposTrabajo:id,nombre'])
+            ->with(['dispositivo.marca:id,nombre', 'tecnico:id,name', 'tiposTrabajo:id,nombre,tipos_trabajo.detalle'])
             ->where(fn ($q) => $q->where('tecnico_id', $tecnico->id)->orWhere('reparacion_tecnico_id', $tecnico->id))
             ->whereIn('estado', ['listo_para_retirar', 'entregado', 'sin_reparacion', 'cancelado'])
             ->where('updated_at', '>=', now()->subDays(30))

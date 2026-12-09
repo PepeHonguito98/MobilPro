@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\ArticuloInventario;
 use App\Models\EquipoVenta;
 use App\Support\Clientes\Dinero;
+use App\Support\Esquema\P01Complemento;
 use App\Support\Inventario\Stock;
 use App\Support\Permisos\DatosEconomicos;
 use Illuminate\Database\Eloquent\Builder;
@@ -29,6 +30,12 @@ class ProductoBusquedaController extends Controller
     {
         $texto = trim((string) $request->query('q', ''));
         $tipo = (string) $request->query('tipo', '');
+        // Complemento P01: categoría del inventario (módulo, glass, batería, subplaca, tapa); solo artículos.
+        $categoria = P01Complemento::migrada() && array_key_exists((string) $request->query('categoria'), ArticuloInventario::CATEGORIAS)
+            ? (string) $request->query('categoria') : null;
+        if ($categoria !== null) {
+            $tipo = 'articulo';
+        }
         if (mb_strlen($texto) < 2) {
             return response()->json([]);
         }
@@ -38,6 +45,7 @@ class ProductoBusquedaController extends Controller
 
         $articulos = $tipo === 'equipo' ? collect() : ArticuloInventario::query()
             ->where('activo', true)
+            ->when($categoria !== null, fn ($q) => $q->where('categoria', $categoria))
             ->where(fn (Builder $q) => $q
                 ->whereRaw('LOWER(modelo) LIKE ?', [$like])
                 ->orWhereRaw('LOWER(codigo) LIKE ?', [$like])
@@ -66,6 +74,10 @@ class ProductoBusquedaController extends Controller
             'tipo' => $tipo,
             'id' => $p->id,
             'nombre' => Stock::nombre($p),
+            // Complemento P01: etiqueta corta (Módulo, Glass, Batería, Subplaca, Tapa o Equipo).
+            'categoria' => $p instanceof ArticuloInventario
+                ? (ArticuloInventario::CATEGORIA_SINGULAR[$p->getAttribute('categoria') ?? 'modulo'] ?? 'Módulo')
+                : 'Equipo',
             'detalle' => $p instanceof ArticuloInventario
                 ? collect([$p->calidad, $p->color, $p->con_marco ? 'con marco' : null, $p->codigo ? "Cód. {$p->codigo}" : null])->filter()->implode(' · ')
                 : collect([$p->condicion ? ucfirst($p->condicion) : null, $p->estado_fisico])->filter()->implode(' · '),

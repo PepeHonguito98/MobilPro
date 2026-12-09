@@ -28,7 +28,15 @@ type Props = {
     puede_cambio?: boolean;
 };
 
-export default function Show({ venta, medios, devolucion_guiada = false, modalidades = {}, destinos = {}, saldo_cliente = null, puede_cambio = false }: Props) {
+export default function Show({
+    venta,
+    medios,
+    devolucion_guiada = false,
+    modalidades = {},
+    destinos = {},
+    saldo_cliente = null,
+    puede_cambio = false,
+}: Props) {
     const [resolviendo, setResolviendo] = useState<{ id: number; descripcion: string | null } | null>(null);
     const [modal, setModal] = useState<'pago' | 'devolucion' | 'anular' | null>(null);
     const anulada = venta.estado === 'anulada';
@@ -74,25 +82,31 @@ export default function Show({ venta, medios, devolucion_guiada = false, modalid
                                 {venta.estado_texto}
                             </span>
                         </div>
-                        {!anulada && (
-                            <div className="flex flex-wrap gap-2">
-                                {pendiente > 0 && puede('ventas.cobrar') && (
-                                    <button type="button" onClick={() => setModal('pago')} className={botonPrimario}>
-                                        Cobrar saldo
-                                    </button>
-                                )}
-                                {devolvible && puede('ventas.devolver') && (
-                                    <button type="button" onClick={() => setModal('devolucion')} className={botonSecundario}>
-                                        Devolución
-                                    </button>
-                                )}
-                                {puede('ventas.anular') && (
-                                    <button type="button" onClick={() => setModal('anular')} className={botonSecundario}>
-                                        Anular
-                                    </button>
-                                )}
-                            </div>
-                        )}
+                        <div className="flex flex-wrap gap-2">
+                            {/* Complemento P01: comprobante para imprimir o guardar como PDF (también de una venta anulada). */}
+                            <a href={route('panel.ventas.comprobante', venta.id)} target="_blank" rel="noreferrer" className={botonSecundario}>
+                                Comprobante
+                            </a>
+                            {!anulada && (
+                                <>
+                                    {pendiente > 0 && puede('ventas.cobrar') && (
+                                        <button type="button" onClick={() => setModal('pago')} className={botonPrimario}>
+                                            Cobrar saldo
+                                        </button>
+                                    )}
+                                    {devolvible && puede('ventas.devolver') && (
+                                        <button type="button" onClick={() => setModal('devolucion')} className={botonSecundario}>
+                                            Devolución
+                                        </button>
+                                    )}
+                                    {puede('ventas.anular') && (
+                                        <button type="button" onClick={() => setModal('anular')} className={botonSecundario}>
+                                            Anular
+                                        </button>
+                                    )}
+                                </>
+                            )}
+                        </div>
                     </div>
                     {venta.anulada && (
                         <p role="status" className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">
@@ -118,7 +132,7 @@ export default function Show({ venta, medios, devolucion_guiada = false, modalid
                                     <td className="py-1.5">
                                         {d.descripcion}
                                         <span className="block text-xs text-gray-500">
-                                            {d.tipo === 'equipo' ? 'Equipo' : 'Módulo'}
+                                            {d.tipo === 'equipo' ? 'Equipo' : d.tipo === 'otro' ? 'Otro (fuera del inventario)' : 'Del inventario'}
                                             {d.cantidad_devuelta > 0 && ` · ${d.cantidad_devuelta} devuelto${d.cantidad_devuelta > 1 ? 's' : ''}`}
                                         </span>
                                     </td>
@@ -162,7 +176,10 @@ export default function Show({ venta, medios, devolucion_guiada = false, modalid
                                     </div>
                                 )}
                                 {aFavorVenta > 0 && (
-                                    <div className="flex justify-between font-medium text-brand-700" title="Lo generado por esta venta; el saldo disponible está en la ficha del cliente.">
+                                    <div
+                                        className="flex justify-between font-medium text-brand-700"
+                                        title="Lo generado por esta venta; el saldo disponible está en la ficha del cliente."
+                                    >
                                         <dt>Acreditado en la cuenta</dt>
                                         <dd>{moneda(venta.totales.a_favor)}</dd>
                                     </div>
@@ -214,14 +231,23 @@ export default function Show({ venta, medios, devolucion_guiada = false, modalid
                                     </p>
                                     {(d.modalidad || d.estado_texto) && (
                                         <p className="mt-0.5 flex flex-wrap gap-1.5 text-xs">
-                                            {d.modalidad && <span className="rounded-full bg-white px-2 py-0.5 font-medium text-gray-700 ring-1 ring-gray-200">{d.modalidad}</span>}
+                                            {d.modalidad && (
+                                                <span className="rounded-full bg-white px-2 py-0.5 font-medium text-gray-700 ring-1 ring-gray-200">
+                                                    {d.modalidad}
+                                                </span>
+                                            )}
                                             {d.estado_texto && (
-                                                <span className={`rounded-full px-2 py-0.5 font-medium ${d.estado === 'pendiente_revision' ? 'bg-amber-50 text-amber-800' : 'bg-white text-gray-600 ring-1 ring-gray-200'}`}>
+                                                <span
+                                                    className={`rounded-full px-2 py-0.5 font-medium ${d.estado === 'pendiente_revision' ? 'bg-amber-50 text-amber-800' : 'bg-white text-gray-600 ring-1 ring-gray-200'}`}
+                                                >
                                                     {d.estado_texto}
                                                 </span>
                                             )}
                                             {d.venta_cambio && (
-                                                <Link href={route('panel.ventas.show', d.venta_cambio.id)} className="font-medium text-brand-700 hover:underline">
+                                                <Link
+                                                    href={route('panel.ventas.show', d.venta_cambio.id)}
+                                                    className="font-medium text-brand-700 hover:underline"
+                                                >
                                                     Venta del cambio {d.venta_cambio.numero}
                                                 </Link>
                                             )}
@@ -236,7 +262,11 @@ export default function Show({ venta, medios, devolucion_guiada = false, modalid
                                                     {i.resolucion && <span className="text-gray-500"> ({i.resolucion})</span>}
                                                 </span>
                                                 {i.pendiente && i.id && puede('ventas.devolver') && (
-                                                    <button type="button" onClick={() => setResolviendo({ id: i.id!, descripcion: i.descripcion })} className="font-medium text-brand-600 underline">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setResolviendo({ id: i.id!, descripcion: i.descripcion })}
+                                                        className="font-medium text-brand-600 underline"
+                                                    >
                                                         Resolver
                                                     </button>
                                                 )}
@@ -320,7 +350,12 @@ function ModalPago({ venta, medios, onClose }: { venta: VentaDetalle; medios: Re
             <form onSubmit={enviar} className="space-y-4">
                 <div className="grid grid-cols-2 gap-3">
                     <Campo label="Importe $" error={errors.importe}>
-                        <input value={data.importe} onChange={(e) => setData('importe', soloImporte(e.target.value))} inputMode="decimal" className={inputClase} />
+                        <input
+                            value={data.importe}
+                            onChange={(e) => setData('importe', soloImporte(e.target.value))}
+                            inputMode="decimal"
+                            className={inputClase}
+                        />
                     </Campo>
                     <Campo label="Medio" error={errors.medio}>
                         <select value={data.medio} onChange={(e) => setData('medio', soloImporte(e.target.value))} className={inputClase}>

@@ -13,6 +13,8 @@ import { route } from 'ziggy-js';
 import { Campo, Modal, botonPrimario, botonSecundario, inputClase } from '@/components/clientes/ui';
 import BuscadorCliente from '@/components/operaciones/BuscadorCliente';
 import BuscadorProducto from '@/components/operaciones/BuscadorProducto';
+import ExcedentePago, { excedenteValido, textoExcedente } from '@/components/operaciones/ExcedentePago';
+import type { DestinoExcedente } from '@/components/operaciones/ExcedentePago';
 import Seccion from '@/components/ui/Seccion';
 import AdminLayout from '@/layouts/AdminLayout';
 import { moneda } from '@/types/clientes';
@@ -20,16 +22,34 @@ import { centavos, desdeCentavos, importeDesdeEntrada } from '@/types/operacione
 import type { ClienteElegido, ProductoOpcion } from '@/types/operaciones';
 import { soloImporte } from '@/lib/importe';
 
-type Props = { medios: Record<string, string>; cliente: ClienteElegido | null; saldo_habilitado?: boolean };
+type Props = {
+    medios: Record<string, string>;
+    cliente: ClienteElegido | null;
+    saldo_habilitado?: boolean;
+    /** Complemento P01: categorías del inventario; null = base sin la migración (sin selector ni «Otro»). */
+    categorias?: Record<string, string> | null;
+};
 
-type Item = { producto: ProductoOpcion; cantidad: number; precio: string };
+/** Complemento P01: además de artículos y equipos, la línea «Otro» (escrita a mano, sin inventario). */
+type LineaProducto = Omit<ProductoOpcion, 'tipo'> & { tipo: ProductoOpcion['tipo'] | 'otro' };
 
-export default function Create({ medios, cliente: clienteInicial, saldo_habilitado = false }: Props) {
+type Item = { producto: LineaProducto; cantidad: number; precio: string };
+
+const OTRO = 'otro';
+const EQUIPOS = 'equipos';
+
+export default function Create({ medios, cliente: clienteInicial, saldo_habilitado = false, categorias = null }: Props) {
     const [cliente, setCliente] = useState<ClienteElegido | null>(clienteInicial);
     const [items, setItems] = useState<Item[]>([]);
     const [descuento, setDescuento] = useState('');
     const [pagos, setPagos] = useState<{ medio: string; importe: string }[]>([{ medio: 'efectivo', importe: '' }]);
     const [confirmando, setConfirmando] = useState(false);
+    // Pago mayor que el total: vuelto o a cuenta del cliente (nunca se decide solo).
+    const [destinoExcedente, setDestinoExcedente] = useState<DestinoExcedente | null>(null);
+    // Complemento P01: qué se agrega ('' = buscar en todo, una categoría del inventario, equipos u «Otro»).
+    const [categoria, setCategoria] = useState('');
+    const [otro, setOtro] = useState({ descripcion: '', cantidad: 1, precio: '' });
+    const [errorOtro, setErrorOtro] = useState<string | null>(null);
 
     const { data, setData, post, processing, errors, transform } = useForm({
         descuento_motivo: '',
@@ -47,12 +67,16 @@ export default function Create({ medios, cliente: clienteInicial, saldo_habilita
     // Etapa 22: saldo a favor del cliente como medio de pago (el servidor vuelve a verificar el disponible).
     const aFavor = saldo_habilitado && cliente?.cuenta ? centavos(cliente.cuenta.a_favor) : 0;
     const usadoSaldo = pagos.filter((p) => p.medio === 'saldo').reduce((s, p) => s + centavos(importeDesdeEntrada(p.importe) ?? '0'), 0);
+    const sobra = falta < 0 && usadoSaldo === 0 ? -falta : 0;
+    const efectivo = pagos.filter((p) => p.medio === 'efectivo').reduce((s, p) => s + centavos(importeDesdeEntrada(p.importe) ?? '0'), 0);
+    const excedenteOk = sobra === 0 || excedenteValido(destinoExcedente, sobra, efectivo, !!cliente);
     const opcionesMedio: [string, string][] = [
         ...Object.entries(medios),
         ...(aFavor > 0 ? ([['saldo', `Saldo a favor (disponible ${moneda(desdeCentavos(aFavor))})`]] as [string, string][]) : []),
     ];
     const elegirCliente = (c: ClienteElegido | null) => {
         setCliente(c);
+        if (!c) setDestinoExcedente((d) => (d === 'a_cuenta' ? null : d));
         const disponible = saldo_habilitado && c?.cuenta ? centavos(c.cuenta.a_favor) : 0;
         if (disponible <= 0) setPagos((actual) => actual.map((p) => (p.medio === 'saldo' ? { ...p, medio: 'efectivo' } : p)));
     };
@@ -67,17 +91,46 @@ export default function Create({ medios, cliente: clienteInicial, saldo_habilita
         });
     };
 
+    const agregarOtro = () => {
+        const descripcion = otro.descripcion.trim().replace(/\s+/g, ' ');
+        if (descripcion === '') return setErrorOtro('Escribí qué se vende.');
+        if (!importeDesdeEntrada(otro.precio) || centavos(importeDesdeEntrada(otro.precio)!) <= 0) return setErrorOtro('Indicá el precio.');
+        setErrorOtro(null);
+        setItems((actual) => [
+            ...actual,
+            {
+                producto: {
+                    clave: `otro:${Date.now()}`,
+                    tipo: 'otro',
+                    id: 0,
+                    nombre: descripcion,
+                    categoria: 'Otro',
+                    detalle: '',
+                    precio: null,
+                    ver_precio: true,
+                    stock: null,
+                    disponible: true,
+                    aviso: null,
+                },
+                cantidad: Math.max(1, Math.min(999, otro.cantidad)),
+                precio: otro.precio,
+            },
+        ]);
+        setOtro({ descripcion: '', cantidad: 1, precio: '' });
+    };
+    const maximo = (i: Item) => (i.producto.tipo === OTRO ? 999 : (i.producto.stock ?? 1));
+
     transform(() => ({
         ...data,
         cliente_id: cliente?.id ?? null,
-        lineas: items.map((i) => ({
-            tipo: i.producto.tipo,
-            id: i.producto.id,
-            cantidad: i.cantidad,
-            precio: i.producto.precio === null ? i.precio : null,
-        })),
+        lineas: items.map((i) =>
+            i.producto.tipo === OTRO
+                ? { tipo: OTRO, descripcion: i.producto.nombre, cantidad: i.cantidad, precio: importeDesdeEntrada(i.precio) ?? i.precio }
+                : { tipo: i.producto.tipo, id: i.producto.id, cantidad: i.cantidad, precio: i.producto.precio === null ? i.precio : null },
+        ),
         descuento: descuento || '0',
         pagos: pagos.filter((p) => p.importe.trim() !== ''),
+        excedente: sobra > 0 ? destinoExcedente : null,
     }));
 
     const confirmar = () =>
@@ -105,7 +158,71 @@ export default function Create({ medios, cliente: clienteInicial, saldo_habilita
                                 Volver
                             </Link>
                         </div>
-                        <BuscadorProducto onElegir={agregar} />
+                        {categorias && (
+                            <label className="mb-3 block max-w-xs text-sm font-medium text-gray-700">
+                                Categoría
+                                <select value={categoria} onChange={(e) => setCategoria(e.target.value)} className={`${inputClase} mt-1`}>
+                                    <option value="">Todas (módulos, repuestos y equipos)</option>
+                                    {Object.entries(categorias).map(([clave, nombre]) => (
+                                        <option key={clave} value={clave}>
+                                            {nombre}
+                                        </option>
+                                    ))}
+                                    <option value={EQUIPOS}>Equipos a la venta</option>
+                                    <option value={OTRO}>Otro (escribir descripción)</option>
+                                </select>
+                            </label>
+                        )}
+                        {categoria === OTRO ? (
+                            <div className="space-y-2 rounded-lg border border-gray-200 bg-gray-50 p-3">
+                                <p className="text-xs text-gray-600">
+                                    Para lo que no está en el inventario: queda escrito en la venta y no descuenta stock.
+                                </p>
+                                <div className="grid grid-cols-2 gap-2 sm:grid-cols-[1fr_6rem_9rem_auto] sm:items-end">
+                                    <label className="col-span-2 block text-xs font-medium text-gray-700 sm:col-span-1">
+                                        Descripción
+                                        <input
+                                            value={otro.descripcion}
+                                            onChange={(e) => setOtro({ ...otro, descripcion: e.target.value })}
+                                            maxLength={255}
+                                            placeholder="Ej.: funda de silicona"
+                                            className={`${inputClase} mt-1`}
+                                        />
+                                    </label>
+                                    <label className="block text-xs font-medium text-gray-700">
+                                        Cantidad
+                                        <input
+                                            type="number"
+                                            min={1}
+                                            max={999}
+                                            value={otro.cantidad}
+                                            onChange={(e) => setOtro({ ...otro, cantidad: Math.max(1, Math.min(999, Number(e.target.value) || 1)) })}
+                                            className={`${inputClase} mt-1`}
+                                        />
+                                    </label>
+                                    <label className="block text-xs font-medium text-gray-700">
+                                        Precio $
+                                        <input
+                                            value={otro.precio}
+                                            onChange={(e) => setOtro({ ...otro, precio: soloImporte(e.target.value) })}
+                                            inputMode="decimal"
+                                            placeholder="0"
+                                            className={`${inputClase} mt-1`}
+                                        />
+                                    </label>
+                                    <button type="button" onClick={agregarOtro} className={`${botonPrimario} col-span-2 sm:col-span-1`}>
+                                        Agregar
+                                    </button>
+                                </div>
+                                {errorOtro && <p className="text-xs text-red-600">{errorOtro}</p>}
+                            </div>
+                        ) : (
+                            <BuscadorProducto
+                                onElegir={agregar}
+                                tipo={categoria === EQUIPOS ? 'equipo' : categoria ? 'articulo' : undefined}
+                                categoria={categoria && categoria !== EQUIPOS ? categoria : undefined}
+                            />
+                        )}
                     </section>
 
                     <section className="rounded-2xl border border-gray-200 bg-white">
@@ -122,7 +239,9 @@ export default function Create({ medios, cliente: clienteInicial, saldo_habilita
                                         <div className="min-w-0 text-sm">
                                             <p className="font-medium text-gray-800">{i.producto.nombre}</p>
                                             <p className="text-xs text-gray-500">
-                                                {i.producto.tipo === 'equipo' ? 'Equipo' : 'Módulo'} · stock {i.producto.stock}
+                                                {i.producto.tipo === OTRO
+                                                    ? 'Otro · fuera del inventario (no descuenta stock)'
+                                                    : `${i.producto.categoria ?? (i.producto.tipo === 'equipo' ? 'Equipo' : 'Módulo')} · stock ${i.producto.stock}`}
                                                 {i.producto.detalle && ` · ${i.producto.detalle}`}
                                             </p>
                                         </div>
@@ -131,7 +250,7 @@ export default function Create({ medios, cliente: clienteInicial, saldo_habilita
                                             <input
                                                 type="number"
                                                 min={1}
-                                                max={i.producto.stock ?? 1}
+                                                max={maximo(i)}
                                                 value={i.cantidad}
                                                 onChange={(e) =>
                                                     setItems(
@@ -139,10 +258,7 @@ export default function Create({ medios, cliente: clienteInicial, saldo_habilita
                                                             j === n
                                                                 ? {
                                                                       ...x,
-                                                                      cantidad: Math.max(
-                                                                          1,
-                                                                          Math.min(Number(e.target.value) || 1, i.producto.stock ?? 1),
-                                                                      ),
+                                                                      cantidad: Math.max(1, Math.min(Number(e.target.value) || 1, maximo(i))),
                                                                   }
                                                                 : x,
                                                         ),
@@ -161,11 +277,13 @@ export default function Create({ medios, cliente: clienteInicial, saldo_habilita
                                                 </>
                                             ) : (
                                                 <label className="text-xs text-gray-500">
-                                                    Precio a definir $
+                                                    {i.producto.tipo === OTRO ? 'Precio $' : 'Precio a definir $'}
                                                     <input
                                                         value={i.precio}
                                                         onChange={(e) =>
-                                                            setItems(items.map((x, j) => (j === n ? { ...x, precio: soloImporte(e.target.value) } : x)))
+                                                            setItems(
+                                                                items.map((x, j) => (j === n ? { ...x, precio: soloImporte(e.target.value) } : x)),
+                                                            )
                                                         }
                                                         inputMode="decimal"
                                                         className={inputClase}
@@ -261,7 +379,9 @@ export default function Create({ medios, cliente: clienteInicial, saldo_habilita
                                     </select>
                                     <input
                                         value={p.importe}
-                                        onChange={(e) => setPagos(pagos.map((x, j) => (j === n ? { ...x, importe: soloImporte(e.target.value) } : x)))}
+                                        onChange={(e) =>
+                                            setPagos(pagos.map((x, j) => (j === n ? { ...x, importe: soloImporte(e.target.value) } : x)))
+                                        }
                                         inputMode="decimal"
                                         placeholder="$"
                                         aria-label="Importe"
@@ -293,13 +413,27 @@ export default function Create({ medios, cliente: clienteInicial, saldo_habilita
                                 )}
                             </div>
                             {usadoSaldo > aFavor && <p className="text-xs text-red-500">El saldo a favor usado supera el disponible.</p>}
+                            {sobra > 0 && (
+                                <ExcedentePago
+                                    excedente={sobra}
+                                    efectivo={efectivo}
+                                    conCliente={!!cliente}
+                                    valor={destinoExcedente}
+                                    onChange={setDestinoExcedente}
+                                    error={err.excedente}
+                                />
+                            )}
                             {err.pagos && <p className="text-xs text-red-500">{err.pagos}</p>}
-                            <p className={`text-sm ${falta === 0 ? 'text-green-700' : falta > 0 ? 'text-amber-700' : 'text-red-600'}`}>
+                            <p
+                                className={`text-sm ${falta === 0 || (sobra > 0 && excedenteOk) ? 'text-green-700' : falta > 0 ? 'text-amber-700' : 'text-red-600'}`}
+                            >
                                 {falta === 0
                                     ? '✓ Pago completo'
                                     : falta > 0
                                       ? `Falta cobrar ${moneda(desdeCentavos(falta))}${cliente ? ' (queda en la cuenta corriente)' : ''}`
-                                      : `Sobran ${moneda(desdeCentavos(-falta))}`}
+                                      : sobra > 0 && excedenteOk
+                                        ? `✓ Pago completo · ${textoExcedente(destinoExcedente, sobra)}`
+                                        : `Sobran ${moneda(desdeCentavos(-falta))}`}
                             </p>
                         </fieldset>
 
@@ -315,7 +449,13 @@ export default function Create({ medios, cliente: clienteInicial, saldo_habilita
                         <button
                             type="button"
                             onClick={() => setConfirmando(true)}
-                            disabled={items.length === 0 || sinPrecio || falta < 0 || (!cliente && falta !== 0) || usadoSaldo > aFavor}
+                            disabled={
+                                items.length === 0 ||
+                                sinPrecio ||
+                                (falta < 0 && (sobra === 0 || !excedenteOk)) ||
+                                (!cliente && falta > 0) ||
+                                usadoSaldo > aFavor
+                            }
                             className={`${botonPrimario} w-full`}
                         >
                             Revisar y confirmar
@@ -358,6 +498,9 @@ export default function Create({ medios, cliente: clienteInicial, saldo_habilita
                             .join(' + ') || 'sin pago ahora'}
                         {falta > 0 && ` · queda debiendo ${moneda(desdeCentavos(falta))}`}
                     </p>
+                    {sobra > 0 && (
+                        <p className="rounded-lg bg-gray-50 px-3 py-2 font-medium text-gray-800">{textoExcedente(destinoExcedente, sobra)}</p>
+                    )}
                     <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
                         Al confirmar se descuenta el stock. Una venta confirmada no se borra: se anula o se devuelve.
                     </p>

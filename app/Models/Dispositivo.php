@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\Catalogo\IdentidadEquipo;
 use App\Support\Catalogo\Normalizador;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -30,7 +31,8 @@ class Dispositivo extends Model
     protected $table = 'dispositivos';
 
     // "activo" no es asignable: lo calcula sincronizarActivos() (ver booted()).
-    protected $fillable = ['marca_id', 'modelo', 'clave', 'observaciones'];
+    // P01 v3: tipo_equipo (tablet, laptop, televisor…); NULL = se infiere del nombre (IdentidadEquipo::tipo).
+    protected $fillable = ['marca_id', 'modelo', 'clave', 'observaciones', 'tipo_equipo'];
 
     protected function casts(): array
     {
@@ -129,6 +131,12 @@ class Dispositivo extends Model
         }
 
         return trim($marca.' '.$modelo);
+    }
+
+    /** P01 v3: tipo efectivo: el cargado en el catálogo o, si no tiene, el que dice su nombre. */
+    public function tipoEfectivo(): string
+    {
+        return $this->tipo_equipo ?? IdentidadEquipo::tipo($this->modelo);
     }
 
     public function nombreCompleto(): string

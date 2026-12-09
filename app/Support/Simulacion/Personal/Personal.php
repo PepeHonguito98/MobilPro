@@ -65,6 +65,9 @@ final class Personal
             'config.espera_intervencion_min' => ['sometimes', 'integer', 'min:5', 'max:480'],
             'config.tipo_cambio_base' => ['sometimes', 'numeric', 'min:1', 'max:1000000'],
             'config.costo_estimado_pct' => ['sometimes', 'integer', 'min:1', 'max:100'],
+            'config.costo_dolarizado' => ['sometimes', 'boolean'],
+            'config.plazo_pago_proveedor_dias' => ['sometimes', 'integer', 'min:0', 'max:120'],
+            'config.gasto_fijo_diario' => ['sometimes', 'numeric', 'min:0', 'max:100000000'],
         ];
     }
 

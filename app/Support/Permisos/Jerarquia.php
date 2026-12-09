@@ -7,6 +7,7 @@ use App\Models\Auditoria;
 use App\Models\User;
 use App\Support\Demo\ModoDemo;
 use App\Support\Demo\PreparadorDemo;
+use App\Support\Simulacion\Personal\UsuariosVirtuales;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -154,6 +155,10 @@ final class Jerarquia
 
     private static function calcular(User $usuario): int
     {
+        if ($usuario->id >= UsuariosVirtuales::ID_BASE) {
+            // S6: empleado virtual: el nivel de su rol de MobilPro (guardado en la demo).
+            return ModoDemo::activo() && ($usuario->activo ?? true) ? self::nivelDeRol(Permisos::rol($usuario)) : 0;
+        }
         if ($usuario->id > PreparadorDemo::ID_ACTORES) {
             return ModoDemo::activo() ? self::nivelDeRol(PreparadorDemo::ACTORES[$usuario->id][1] ?? null) : 0;
         }

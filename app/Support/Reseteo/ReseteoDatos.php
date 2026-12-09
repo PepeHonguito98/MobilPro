@@ -327,7 +327,10 @@ final class ReseteoDatos
             }
         }
         if ($ordenes) {
-            $tablas = array_merge($tablas, self::TABLAS_ORDENES, array_keys(self::ENCADENADAS_ORDENES), ['ordenes_reparacion']);
+            // P01 v3: mensajes al cliente (sin cascada: protegen lo informado), solo si la base los tiene.
+            $tablas = array_merge($tablas, self::hay($db, 'orden_mensajes_cliente') ? ['orden_mensajes_cliente'] : [],
+                self::hay($db, 'orden_reingresos') ? ['orden_reingresos'] : [], // reingresos por garantía (antes que las entregas)
+                self::TABLAS_ORDENES, array_keys(self::ENCADENADAS_ORDENES), ['ordenes_reparacion']);
             $movimientos = array_merge($movimientos,
                 $db->table('cliente_movimientos')->where('origen_type', 'orden')->pluck('id')->all(),
                 $db->table('orden_pagos')->whereNotNull('cliente_movimiento_id')->pluck('cliente_movimiento_id')->all(),

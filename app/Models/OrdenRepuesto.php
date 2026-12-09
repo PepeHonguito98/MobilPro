@@ -30,6 +30,12 @@ class OrdenRepuesto extends Model
         return $this->belongsTo(ArticuloInventario::class, 'articulo_inventario_id');
     }
 
+    /** Complemento P01: proveedor del repuesto (opcional; del registro general de proveedores). */
+    public function proveedor(): BelongsTo
+    {
+        return $this->belongsTo(Proveedor::class, 'proveedor_id');
+    }
+
     public function usuario(): BelongsTo
     {
         return $this->belongsTo(User::class, 'user_id');

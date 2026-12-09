@@ -4,6 +4,7 @@ namespace App\Support\Demo;
 
 use App\Models\SimulacionEstado;
 use App\Support\Finanzas\Contabilidad;
+use App\Support\Simulacion\Personal\UsuariosVirtuales;
 use Illuminate\Database\Connection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -157,6 +158,9 @@ final class ReinicioDemo
         return [
             'empleados' => $demo->table('simulacion_empleados')->orderBy('id')->get()->map(fn ($r) => (array) $r)->all(),
             'personal' => $demo->table('simulacion_personal')->get()->map(fn ($r) => (array) $r)->all(),
+            // S6: el rol de MobilPro elegido para cada empleado virtual (sus usuarios se rehacen al restaurar).
+            'roles' => $demo->getSchemaBuilder()->hasTable('usuario_roles')
+                ? $demo->table('usuario_roles')->where('user_id', '>=', UsuariosVirtuales::ID_BASE)->pluck('rol', 'user_id')->all() : [],
             // Bloque 3: los clientes virtuales creados a mano se conservan (sin historial ni vínculo con la demo).
             'clientes' => $demo->getSchemaBuilder()->hasTable('simulacion_clientes_virtuales')
                 ? $demo->table('simulacion_clientes_virtuales')->where('origen', 'manual')->orderBy('id')->get()->map(fn ($r) => (array) $r)->all() : [],
@@ -175,6 +179,8 @@ final class ReinicioDemo
             if ($demo->getDriverName() === 'pgsql' && $guardado['empleados'] !== []) {
                 $demo->statement("SELECT setval(pg_get_serial_sequence('simulacion_empleados', 'id'), (SELECT MAX(id) FROM simulacion_empleados))");
             }
+            // S6: cada empleado conservado vuelve a tener su usuario y su rol en la demo nueva.
+            ModoDemo::usar(fn () => UsuariosVirtuales::asegurarTodos($guardado['roles'] ?? []));
         }
         if ($demo->table('simulacion_personal')->doesntExist()) {
             foreach ($guardado['personal'] as $fila) {

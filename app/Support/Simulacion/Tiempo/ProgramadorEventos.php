@@ -42,6 +42,8 @@ final class ProgramadorEventos
         'garantia_vence' => 'Fin de garantía',
         'cliente_reclamo' => 'Un cliente vuelve a reclamar',
         'proveedor_entrega' => 'Llegada de un pedido al proveedor',
+        // S2: el pago de una compra a proveedor vence a los días configurados.
+        'proveedor_pago' => 'Pago de una compra a proveedor',
     ];
 
     /** Programa un vencimiento (si ya estaba programado con la misma clave, no hace nada). */
@@ -100,6 +102,7 @@ final class ProgramadorEventos
                 'garantia_vence' => self::garantiaVence($p),
                 'cliente_reclamo' => ClientesVirtuales::reclamoProgramado($p),
                 'proveedor_entrega' => EconomiaSimulada::entregaProveedor($p),
+                'proveedor_pago' => EconomiaSimulada::pagoProveedor($p),
                 default => ['descartado', 'Tipo de vencimiento desconocido'],
             }));
             $p->fill(['estado' => $estado, 'resultado' => mb_substr($resultado, 0, 255), 'procesado_at' => RelojNegocio::real()])->save();

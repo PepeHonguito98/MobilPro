@@ -11,6 +11,8 @@ import type { ProductoOpcion } from '@/types/operaciones';
 type Props = {
     onElegir: (p: ProductoOpcion) => void;
     tipo?: 'articulo' | 'equipo';
+    /** Complemento P01: solo artículos de esa categoría del inventario (modulo, glass, bateria, subplaca, tapa). */
+    categoria?: string;
     placeholder?: string;
     /** Etapa 19D: en una compra a proveedor se eligen también ítems sin stock. */
     permitirSinStock?: boolean;
@@ -19,6 +21,7 @@ type Props = {
 export default function BuscadorProducto({
     onElegir,
     tipo,
+    categoria,
     placeholder = 'Buscar módulo o equipo por modelo o código…',
     permitirSinStock = false,
 }: Props) {
@@ -42,6 +45,9 @@ export default function BuscadorProducto({
                 if (tipo) {
                     params.tipo = tipo;
                 }
+                if (categoria) {
+                    params.categoria = categoria;
+                }
                 const r = await fetch(route('panel.buscar.productos', params), { headers: { Accept: 'application/json' }, signal: control.signal });
                 setResultados(r.ok ? await r.json() : []);
                 setBuscado(true);
@@ -55,7 +61,7 @@ export default function BuscadorProducto({
             clearTimeout(t);
             control.abort();
         };
-    }, [texto, tipo]);
+    }, [texto, tipo, categoria]);
 
     return (
         <div>
@@ -83,7 +89,7 @@ export default function BuscadorProducto({
                             >
                                 <span className="min-w-0">
                                     <span className="mr-1.5 rounded bg-gray-100 px-1.5 py-0.5 text-[11px] font-medium text-gray-600 uppercase">
-                                        {p.tipo === 'equipo' ? 'Equipo' : 'Módulo'}
+                                        {p.categoria ?? (p.tipo === 'equipo' ? 'Equipo' : 'Módulo')}
                                     </span>
                                     <span className="font-medium text-gray-800">{p.nombre}</span>
                                     {p.detalle && <span className="block text-xs text-gray-500">{p.detalle}</span>}

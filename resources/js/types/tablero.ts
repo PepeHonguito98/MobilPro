@@ -29,7 +29,20 @@ export type TarjetaOrden = {
     responsable?: { id: number; nombre: string | null } | null;
     situacion?: string;
     motivos?: string[];
+    /** P01: tablero único. */
+    sector?: 'disponibles' | 'espera' | 'listos' | 'entregados';
+    etiqueta?: string;
+    urgencia?: 'vencida' | 'proxima' | 'en_termino' | 'sin_fecha';
+    autorizada?: boolean;
+    material?: string | null;
+    entregada_a_las?: string;
+    entregada_por?: string | null;
+    /** P01 v3 (opcionales; se muestran si el servidor los manda): entregada sin reparar y situación de pago. */
+    sin_reparacion?: boolean;
+    pago?: 'pagada' | 'parcial' | 'deuda' | null;
 };
+
+export type SectoresTaller = Record<'disponibles' | 'en_trabajo' | 'espera' | 'listos' | 'entregados', TarjetaOrden[]>;
 
 /** Correcciones funcionales: reloj automático de la orden (segundos). */
 export type RelojOrden = {

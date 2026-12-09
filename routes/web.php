@@ -9,9 +9,11 @@ use App\Http\Controllers\BudgetController;
 use App\Http\Controllers\ExpenseController;
 use App\Http\Controllers\LogoutController;
 use App\Http\Controllers\Panel\Ajustes\AjustesController;
+use App\Http\Controllers\Panel\Ajustes\IdentidadController;
 use App\Http\Controllers\Panel\Ajustes\MarcaController;
 use App\Http\Controllers\Panel\Ajustes\ModoVistaController;
 use App\Http\Controllers\Panel\Ajustes\PreferenciasController;
+use App\Http\Controllers\Panel\Chat\ChatController;
 use App\Http\Controllers\Panel\Clientes\ClienteBusquedaController;
 use App\Http\Controllers\Panel\Clientes\ClienteContactoController;
 use App\Http\Controllers\Panel\Clientes\ClienteController;
@@ -36,6 +38,7 @@ use App\Http\Controllers\Panel\Operaciones\OperacionesController;
 use App\Http\Controllers\Panel\Operaciones\PresenciaController;
 use App\Http\Controllers\Panel\Operaciones\RendimientoController;
 use App\Http\Controllers\Panel\Ordenes\CronometroController;
+use App\Http\Controllers\Panel\Ordenes\MensajeClienteController;
 use App\Http\Controllers\Panel\Ordenes\OrdenAccionController;
 use App\Http\Controllers\Panel\Ordenes\OrdenControlController;
 use App\Http\Controllers\Panel\Ordenes\OrdenController;
@@ -43,7 +46,9 @@ use App\Http\Controllers\Panel\Ordenes\OrdenCredencialController;
 use App\Http\Controllers\Panel\Ordenes\PactadasController;
 use App\Http\Controllers\Panel\Ordenes\SolicitudesController;
 use App\Http\Controllers\Panel\Ordenes\TableroController;
+use App\Http\Controllers\Panel\Ordenes\TrabajoTecnicoController;
 use App\Http\Controllers\Panel\Proveedores\ProveedorController;
+use App\Http\Controllers\Panel\Proveedores\ProveedorRapidoController;
 use App\Http\Controllers\Panel\Reseteo\ReseteoDatosController;
 use App\Http\Controllers\Panel\Simulacion\CorridasController;
 use App\Http\Controllers\Panel\Simulacion\InformesController;
@@ -162,6 +167,9 @@ Route::get('/panel/proveedores', [ProveedorController::class, 'index'])->can('pr
 Route::post('/panel/proveedores', [ProveedorController::class, 'store'])->can('proveedores.editar')->name('panel.proveedores.store');
 Route::put('/panel/proveedores/{proveedor}', [ProveedorController::class, 'update'])->can('proveedores.editar')->name('panel.proveedores.update');
 Route::patch('/panel/proveedores/{proveedor}/activo', [ProveedorController::class, 'toggle'])->can('proveedores.editar')->name('panel.proveedores.toggle');
+// Complemento P01: buscar y dar de alta proveedores desde los repuestos de una orden (JSON), para quien registra repuestos.
+Route::get('/panel/proveedores/opciones', [ProveedorRapidoController::class, 'buscar'])->can('ordenes.trabajar')->name('panel.proveedores.opciones');
+Route::post('/panel/proveedores/rapido', [ProveedorRapidoController::class, 'crear'])->can('ordenes.trabajar')->name('panel.proveedores.rapido');
 
 // Clientes y cuentas corrientes. Las rutas anidadas usan scopeBindings(): un contacto o un
 // movimiento de otro cliente da 404 aunque se manipule la URL. Los dados de baja (baja lógica)
@@ -232,6 +240,12 @@ Route::patch('/panel/ordenes/{orden}/dispositivo', [OrdenAccionController::class
 Route::patch('/panel/ordenes/{orden}/dato-protegido', [OrdenAccionController::class, 'datoProtegido'])->can('ordenes.ver')->name('panel.ordenes.dato-protegido');
 Route::put('/panel/ordenes/{orden}/fallas', [OrdenAccionController::class, 'fallas'])->whereNumber('orden')->can('ordenes.ver')->name('panel.ordenes.fallas');
 Route::post('/panel/ordenes/{orden}/notas', [OrdenAccionController::class, 'nota'])->can('ordenes.ver')->name('panel.ordenes.notas');
+// P01 v2: chat interno (global y por orden). El de la orden usa sus observaciones internas.
+Route::get('/panel/chat', [ChatController::class, 'index'])->can('ordenes.ver')->name('panel.chat');
+Route::get('/panel/chat/mensajes', [ChatController::class, 'mensajes'])->can('ordenes.ver')->name('panel.chat.mensajes');
+Route::post('/panel/chat/mensajes', [ChatController::class, 'enviar'])->can('ordenes.ver')->middleware('throttle:60,1')->name('panel.chat.enviar');
+Route::get('/panel/ordenes/{orden}/chat', [ChatController::class, 'orden'])->can('ordenes.ver')->name('panel.ordenes.chat');
+Route::post('/panel/ordenes/{orden}/chat', [ChatController::class, 'enviarEnOrden'])->can('ordenes.ver')->middleware('throttle:60,1')->name('panel.ordenes.chat.enviar');
 Route::post('/panel/ordenes/{orden}/diagnostico', [OrdenAccionController::class, 'diagnostico'])->can('ordenes.trabajar')->name('panel.ordenes.diagnostico');
 Route::put('/panel/ordenes/{orden}/reparacion', [OrdenAccionController::class, 'reparacion'])->can('ordenes.trabajar')->name('panel.ordenes.reparacion');
 Route::post('/panel/ordenes/{orden}/cotizaciones', [OrdenAccionController::class, 'cotizacion'])->can('cotizaciones.crear')->name('panel.ordenes.cotizaciones.store');
@@ -247,15 +261,32 @@ Route::get('/panel/ordenes/{orden}/adjuntos/{adjunto}', [OrdenAccionController::
 Route::post('/panel/ordenes/{orden}/pagos', [OrdenAccionController::class, 'pago'])->can('ordenes.cobrar')->name('panel.ordenes.pagos');
 Route::post('/panel/ordenes/{orden}/devolucion-dinero', [OrdenAccionController::class, 'devolucionDinero'])->can('ordenes.devolver_dinero')->name('panel.ordenes.devolucion');
 Route::post('/panel/ordenes/{orden}/entrega', [OrdenAccionController::class, 'entrega'])->can('ordenes.entregar')->name('panel.ordenes.entrega');
-Route::post('/panel/ordenes/{orden}/credencial', [OrdenCredencialController::class, 'registrar'])->can('credenciales.registrar')->name('panel.ordenes.credencial.store');
+// Reingreso por garantía: reabre la misma orden entregada (lo hace quien recibe equipos).
+Route::post('/panel/ordenes/{orden}/reingreso', [OrdenAccionController::class, 'reingreso'])->can('ordenes.crear')->name('panel.ordenes.reingreso');
+// P01: el permiso se controla en el controlador (el técnico puede registrar un patrón).
+Route::post('/panel/ordenes/{orden}/credencial', [OrdenCredencialController::class, 'registrar'])->can('ordenes.ver')->name('panel.ordenes.credencial.store');
 Route::post('/panel/ordenes/{orden}/credencial/ver', [OrdenCredencialController::class, 'ver'])->middleware('throttle:10,1')->name('panel.ordenes.credencial.ver');
 Route::delete('/panel/ordenes/{orden}/credencial', [OrdenCredencialController::class, 'eliminar'])->can('credenciales.registrar')->name('panel.ordenes.credencial.destroy');
+// P01: trabajo del técnico (cerrar, falta repuesto, retomar, checklist opcional) y estadísticas del taller.
+Route::post('/panel/ordenes/{orden}/cerrar', [TrabajoTecnicoController::class, 'cerrar'])->can('ordenes.trabajar')->name('panel.ordenes.cerrar');
+// P01c: diagnóstico y precio en un paso (el permiso de cada parte lo controla el servicio) y aprobación del cliente.
+Route::post('/panel/ordenes/{orden}/diagnostico-precio', [TrabajoTecnicoController::class, 'diagnosticoPrecio'])->can('ordenes.ver')->name('panel.ordenes.diagnostico-precio');
+// P01 v3: mensaje al cliente (preparado → enviado). Mismo permiso de ruta que diagnóstico y precio; el resto lo controla el servicio.
+Route::post('/panel/ordenes/{orden}/mensajes-cliente', [MensajeClienteController::class, 'guardar'])->can('ordenes.ver')->name('panel.ordenes.mensajes-cliente.guardar');
+Route::post('/panel/ordenes/{orden}/mensajes-cliente/{mensaje}/enviado', [MensajeClienteController::class, 'enviado'])->whereNumber('mensaje')->can('ordenes.ver')->name('panel.ordenes.mensajes-cliente.enviado');
+Route::post('/panel/ordenes/{orden}/aprobar', [TrabajoTecnicoController::class, 'aprobar'])->can('cotizaciones.aprobar')->name('panel.ordenes.aprobar');
+Route::post('/panel/ordenes/{orden}/falta-repuesto', [TrabajoTecnicoController::class, 'faltaRepuesto'])->can('ordenes.trabajar')->name('panel.ordenes.falta-repuesto');
+Route::post('/panel/ordenes/{orden}/retomar', [TrabajoTecnicoController::class, 'retomar'])->can('ordenes.trabajar')->name('panel.ordenes.retomar');
+Route::post('/panel/ordenes/{orden}/checklist-tecnico', [TrabajoTecnicoController::class, 'comprobacion'])->can('ordenes.trabajar')->name('panel.ordenes.checklist-tecnico.store');
+Route::patch('/panel/ordenes/{orden}/checklist-tecnico/{item}', [TrabajoTecnicoController::class, 'marcar'])->whereNumber('item')->can('ordenes.trabajar')->name('panel.ordenes.checklist-tecnico.marcar');
+Route::get('/panel/taller/estadisticas', [TrabajoTecnicoController::class, 'estadisticas'])->can('ordenes.ver')->name('panel.taller.estadisticas');
 
 // Ventas: no se borran; se anulan (con motivo) o se devuelven en parte.
 Route::get('/panel/ventas', [VentaController::class, 'index'])->can('ventas.ver')->name('panel.ventas.index');
 Route::get('/panel/ventas/nueva', [VentaController::class, 'create'])->can('ventas.crear')->name('panel.ventas.create');
 Route::post('/panel/ventas', [VentaController::class, 'store'])->can('ventas.crear')->name('panel.ventas.store');
 Route::get('/panel/ventas/{venta}', [VentaController::class, 'show'])->can('ventas.ver')->name('panel.ventas.show');
+Route::get('/panel/ventas/{venta}/comprobante', [VentaController::class, 'comprobante'])->can('ventas.ver')->name('panel.ventas.comprobante');
 Route::post('/panel/ventas/{venta}/pagos', [VentaController::class, 'pago'])->can('ventas.cobrar')->name('panel.ventas.pagos');
 Route::post('/panel/ventas/{venta}/anular', [VentaController::class, 'anular'])->can('ventas.anular')->name('panel.ventas.anular');
 Route::post('/panel/ventas/{venta}/devoluciones', [VentaController::class, 'devolucion'])->can('ventas.devolver')->name('panel.ventas.devoluciones');
@@ -269,6 +300,15 @@ Route::put('/panel/ajustes/telefonos', [AjustesController::class, 'telefonos'])-
 Route::delete('/panel/ajustes/colores', [AjustesController::class, 'restaurarColores'])->can('ajustes.sistema')->name('panel.ajustes.colores.restaurar');
 Route::post('/panel/ajustes/logos/{tipo}', [AjustesController::class, 'logo'])->can('ajustes.sistema')->name('panel.ajustes.logo');
 Route::delete('/panel/ajustes/logos/{tipo}', [AjustesController::class, 'quitarLogo'])->can('ajustes.sistema')->name('panel.ajustes.logo.quitar');
+// P02: logos oficiales, tamaño de los logos y configuraciones de marca guardadas.
+Route::put('/panel/ajustes/logos/{tipo}/oficial', [IdentidadController::class, 'logoOficial'])->can('ajustes.sistema')->name('panel.ajustes.logo.oficial');
+Route::put('/panel/ajustes/logos/{tipo}/tamano', [IdentidadController::class, 'tamano'])->can('ajustes.sistema')->name('panel.ajustes.logo.tamano');
+Route::post('/panel/ajustes/marcas', [IdentidadController::class, 'store'])->can('ajustes.sistema')->name('panel.ajustes.marcas.store');
+Route::put('/panel/ajustes/marcas/{perfil}', [IdentidadController::class, 'renombrar'])->can('ajustes.sistema')->name('panel.ajustes.marcas.renombrar');
+Route::put('/panel/ajustes/marcas/{perfil}/nombre-comercial', [IdentidadController::class, 'nombreComercial'])->can('ajustes.sistema')->name('panel.ajustes.marcas.nombre-comercial');
+Route::put('/panel/ajustes/marcas/{perfil}/activar', [IdentidadController::class, 'activar'])->can('ajustes.sistema')->name('panel.ajustes.marcas.activar');
+Route::delete('/panel/ajustes/marcas/{perfil}', [IdentidadController::class, 'destroy'])->can('ajustes.sistema')->name('panel.ajustes.marcas.destroy');
+Route::put('/panel/ajustes/marcas/versiones/{version}', [IdentidadController::class, 'restaurarVersion'])->can('ajustes.sistema')->name('panel.ajustes.marcas.version');
 Route::post('/panel/ajustes/tipos-trabajo', [AjustesController::class, 'tipoStore'])->can('ajustes.negocio')->name('panel.ajustes.tipos.store');
 Route::put('/panel/ajustes/tipos-trabajo/{tipo}', [AjustesController::class, 'tipoUpdate'])->whereNumber('tipo')->can('ajustes.negocio')->name('panel.ajustes.tipos.update');
 // Etapa 22: tipos de equipo y catálogo de fallas.

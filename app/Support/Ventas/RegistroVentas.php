@@ -14,6 +14,7 @@ use App\Models\VentaPago;
 use App\Support\Actividad\EventosNegocio;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
+use App\Support\Clientes\Excedente;
 use App\Support\Esquema\Etapa22;
 use App\Support\Finanzas\Caja;
 use App\Support\Finanzas\Costos;
@@ -41,11 +42,15 @@ final class RegistroVentas
 
     public const MEDIO_CAMBIO = 'cambio';
 
+    /** Complemento P01: línea «Otro» (descripción escrita, sin producto del inventario ni stock). */
+    public const LINEA_OTRO = 'otro';
+
     public const MEDIOS_INTERNOS = [self::MEDIO_SALDO => 'Saldo a favor', self::MEDIO_CAMBIO => 'Crédito por cambio'];
 
     /**
      * @param  array{cliente_id?: ?int, lineas: array<array{tipo: string, id: int, cantidad: int, precio?: ?string}>, descuento?: ?string,
-     *     descuento_motivo?: ?string, descuento_autorizado_por?: ?string, pagos?: array<array{medio: string, importe: string}>, observaciones?: ?string}  $datos
+     *     descuento_motivo?: ?string, descuento_autorizado_por?: ?string, pagos?: array<array{medio: string, importe: string}>, observaciones?: ?string,
+     *     excedente?: ?string}  $datos  excedente: qué hacer si los pagos superan el total (Excedente::DESTINOS)
      */
     public static function confirmar(array $datos, User $usuario, ?string $creditoCambio = null): Venta
     {
@@ -53,14 +58,32 @@ final class RegistroVentas
             $cliente = ! empty($datos['cliente_id']) ? Cliente::findOrFail($datos['cliente_id']) : null;
 
             // Una línea por producto (si se agregó dos veces, se suman las cantidades), en orden fijo.
+            // Las líneas «Otro» no se agrupan: cada una es lo que se escribió (complemento P01).
             $lineas = collect($datos['lineas'])
-                ->groupBy(fn ($l) => $l['tipo'].':'.$l['id'])
-                ->map(fn ($grupo) => ['tipo' => $grupo[0]['tipo'], 'id' => (int) $grupo[0]['id'], 'cantidad' => $grupo->sum('cantidad'), 'precio' => $grupo[0]['precio'] ?? null])
+                ->groupBy(fn ($l, $n) => $l['tipo'] === self::LINEA_OTRO ? sprintf('%s:%05d', self::LINEA_OTRO, $n) : $l['tipo'].':'.$l['id'])
+                ->map(fn ($grupo) => ['tipo' => $grupo[0]['tipo'], 'id' => (int) ($grupo[0]['id'] ?? 0), 'cantidad' => $grupo->sum('cantidad'), 'precio' => $grupo[0]['precio'] ?? null,
+                    'descripcion' => $grupo[0]['descripcion'] ?? null])
                 ->sortKeys()->values();
 
             $detalles = [];
             $subtotal = '0.00';
             foreach ($lineas as $i => $l) {
+                if ($l['tipo'] === self::LINEA_OTRO) {
+                    $descripcion = trim(preg_replace('/\s+/u', ' ', (string) $l['descripcion']));
+                    $precio = $l['precio'] ?? null;
+                    if ($descripcion === '') {
+                        throw ValidationException::withMessages(["lineas.{$i}" => 'Escribí qué se vende en la línea «Otro».']);
+                    }
+                    if ($precio === null || ! Dinero::esPositivo($precio)) {
+                        throw ValidationException::withMessages(["lineas.{$i}" => "Indicá el precio de «{$descripcion}»."]);
+                    }
+                    $precio = Dinero::normalizar($precio);
+                    $importe = Dinero::multiplicar((string) $l['cantidad'], $precio);
+                    $subtotal = Dinero::sumar($subtotal, $importe);
+                    $detalles[] = [null, ['descripcion' => mb_substr($descripcion, 0, 255)] + $l, $precio, $importe, $i];
+
+                    continue;
+                }
                 $producto = $l['tipo'] === 'equipo' ? EquipoVenta::findOrFail($l['id']) : ArticuloInventario::findOrFail($l['id']);
                 if ($producto instanceof ArticuloInventario && ! $producto->activo) {
                     throw ValidationException::withMessages(["lineas.{$i}" => 'El artículo «'.Stock::nombre($producto).'» está inactivo.']);
@@ -109,6 +132,14 @@ final class RegistroVentas
             if (Dinero::esPositivo($usaSaldo) && Dinero::comparar($pagado, $total) > 0) {
                 throw ValidationException::withMessages(['pagos' => 'Con saldo a favor los pagos no pueden superar el total de la venta.']);
             }
+            // Pago mayor que el total: vuelto o a cuenta del cliente, según lo que se eligió.
+            $reparto = ['pagos' => $pagos->all(), 'excedente' => '0.00', 'vuelto' => '0.00', 'a_cuenta' => []];
+            if (Dinero::comparar($pagado, $total) > 0) {
+                $reparto = Excedente::repartir($pagos->all(), $total, $datos['excedente'] ?? null, $cliente !== null);
+                $pagos = collect($reparto['pagos']);
+                $pagado = $pagos->reduce(fn ($s, $p) => Dinero::sumar($s, $p['importe']), '0.00');
+            }
+            $nota = Excedente::nota($reparto);
             if ($cliente === null && Dinero::comparar($pagado, $total) !== 0) {
                 throw ValidationException::withMessages(['pagos' => 'Una venta sin cliente se cobra completa: los pagos tienen que sumar '.Dinero::formatear($total).'.']);
             }
@@ -124,10 +155,27 @@ final class RegistroVentas
                 'descuento_autorizado_por' => Dinero::esPositivo($descuento) ? ($datos['descuento_autorizado_por'] ?? null) : null,
                 'total' => $total,
                 'estado' => Dinero::comparar($pagado, $total) >= 0 ? 'pagada' : 'pendiente',
-                'observaciones' => $datos['observaciones'] ?? null,
+                'observaciones' => $nota === null ? ($datos['observaciones'] ?? null)
+                    : trim(trim((string) ($datos['observaciones'] ?? '')).'
+'.$nota),
             ]);
 
             foreach ($detalles as [$producto, $l, $precio, $importe, $i]) {
+                if ($producto === null) {
+                    // Línea «Otro»: solo queda escrita en el detalle (sin producto, costo ni movimiento de stock).
+                    $venta->detalles()->create([
+                        'producto_tipo' => self::LINEA_OTRO,
+                        'producto_id' => null,
+                        'descripcion' => $l['descripcion'],
+                        'condicion' => null,
+                        'cantidad' => $l['cantidad'],
+                        'precio_unitario' => $precio,
+                        'subtotal' => $importe,
+                        'costo_unitario' => null,
+                    ]);
+
+                    continue;
+                }
                 $venta->detalles()->create([
                     'producto_tipo' => $l['tipo'],
                     'producto_id' => $producto->id,
@@ -147,9 +195,12 @@ final class RegistroVentas
                 $venta->update(['cargo_movimiento_id' => $cargo->id]);
             }
             EventosNegocio::ventaRegistrada($venta, $usuario);
-            $operacion = $pagos->count() > 1 ? Caja::nuevaOperacion() : null;
+            $operacion = $pagos->count() + count($reparto['a_cuenta']) > 1 ? Caja::nuevaOperacion() : null;
             foreach ($pagos as $p) {
-                self::guardarPago($venta, $cliente, $p['medio'], $p['importe'], $usuario, $operacion);
+                self::guardarPago($venta, $cliente, $p['medio'], $p['importe'], $usuario, $operacion, $p['nota'] ?? null);
+            }
+            if ($cliente && $reparto['a_cuenta'] !== []) {
+                Excedente::acreditar($cliente, $reparto['a_cuenta'], "Venta {$venta->numero}", $usuario, $venta, $operacion);
             }
 
             return $venta;
@@ -307,7 +358,7 @@ final class RegistroVentas
         });
     }
 
-    private static function guardarPago(Venta $venta, ?Cliente $cliente, string $medio, string $importe, User $usuario, ?string $operacion = null): void
+    private static function guardarPago(Venta $venta, ?Cliente $cliente, string $medio, string $importe, User $usuario, ?string $operacion = null, ?string $nota = null): void
     {
         if (isset(self::MEDIOS_INTERNOS[$medio])) {
             self::aplicarCredito($venta, $cliente, $medio, $importe, $usuario);
@@ -316,13 +367,14 @@ final class RegistroVentas
         }
         Caja::exigirMedio($medio);
         $movimiento = $cliente
-            ? CuentaCorriente::registrarIngreso($cliente, $importe, "Pago venta {$venta->numero}", 'Medio: '.MedioPago::nombre($medio), $usuario, $venta)
+            ? CuentaCorriente::registrarIngreso($cliente, $importe, "Pago venta {$venta->numero}", 'Medio: '.MedioPago::nombre($medio).($nota ? ". {$nota}" : ''), $usuario, $venta)
             : null;
         $pago = $venta->pagos()->create(['medio' => $medio, 'importe' => $importe, 'movimiento_id' => $movimiento?->id, 'user_id' => $usuario->id]);
         // Etapa 17A: el dinero entra a la caja con su medio.
         Caja::registrar([
             'tipo' => 'cobro_venta', 'importe' => $importe, 'medio' => $medio, 'concepto' => "Pago venta {$venta->numero}",
             'origen' => $venta, 'referencia' => $pago, 'cliente_movimiento_id' => $movimiento?->id, 'operacion' => $operacion,
+            'observaciones' => $nota,
         ], $usuario);
         EventosNegocio::pagoRegistrado($venta, $importe, $medio, $usuario);
     }

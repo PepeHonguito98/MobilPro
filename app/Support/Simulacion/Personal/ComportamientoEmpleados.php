@@ -26,7 +26,6 @@ use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
 use App\Support\Demo\GeneradorDemo;
 use App\Support\Demo\ModoDemo;
-use App\Support\Demo\PreparadorDemo;
 use App\Support\Esquema\Correcciones;
 use App\Support\Inventario\Stock;
 use App\Support\Ordenes\ControlCalidad;
@@ -129,6 +128,9 @@ final class ComportamientoEmpleados
         if (Escenarios::factores($hasta, $corrida->id)['sistema_caido']) {
             return [];
         }
+
+        // S6: empleados de antes de S6 (o restaurados) pasan a operar con su propio usuario.
+        UsuariosVirtuales::asegurarPendientes();
 
         $max = (int) $p->parametro('max_decisiones_por_paso');
         $maxFallos = (int) config('simulacion.max_fallos_consecutivos', 5);
@@ -290,8 +292,10 @@ final class ComportamientoEmpleados
             $cargaDia = self::cargaDelDia($e, $t);
             $bloqueadas = SimulacionEmpleadoTarea::query()->where('empleado_id', $e->id)->where('estado', 'fallida')
                 ->where('fin', '>', $t->subHour()->format('Y-m-d H:i:s.v'))->pluck('clave')->all();
+            // S7: solo las tareas que su rol de MobilPro permite (las mismas capacidades que exigen las rutas).
+            $permitidas = self::tareasPermitidas($e);
             foreach ($candidatas as $c) {
-                if (in_array($c['clave'], $bloqueadas, true) || ! self::puede($e, $c, $activosQc)) {
+                if (in_array($c['clave'], $bloqueadas, true) || ! in_array($c['tipo'], $permitidas, true) || ! self::puede($e, $c, $activosQc)) {
                     continue;
                 }
                 if (in_array($c['tipo'], self::DE_ORDEN, true) && $c['responsable'] === null) {
@@ -470,7 +474,8 @@ final class ComportamientoEmpleados
                 return false;
             }
         }
-        if (in_array($c['tipo'], self::DE_ORDEN, true) && $c['responsable'] !== null && $c['responsable'] !== $e->id
+        // S7: la cotización que prepara recepción o venta (en MobilPro el técnico no cotiza) no es tomar la orden.
+        if (in_array($c['tipo'], self::DE_ORDEN, true) && self::llevaLaOrden($e, $c['tipo']) && $c['responsable'] !== null && $c['responsable'] !== $e->id
             && SimulacionEmpleado::query()->whereKey($c['responsable'])->where('estado_laboral', 'activo')->exists()) {
             return false; // la orden es de un compañero que sigue trabajando
         }
@@ -480,6 +485,12 @@ final class ComportamientoEmpleados
         }
 
         return ! ($c['tipo'] === 'supervision' && $c['objetivo'] === $e->id);
+    }
+
+    /** ¿La tarea lo hace responsable de la orden? Diagnóstico y reparación siempre; la cotización, solo si es técnico. */
+    private static function llevaLaOrden(SimulacionEmpleado $e, string $tipo): bool
+    {
+        return $tipo !== 'cotizacion' || $e->rol === 'tecnico';
     }
 
     private static function puntaje(SimulacionEmpleado $e, array $c): int
@@ -542,15 +553,20 @@ final class ComportamientoEmpleados
         return max(1, min(40, (int) round($p)));
     }
 
-    /** ¿Necesita intervención? Una tarea de taller dos niveles por encima de su autonomía, siempre; uno, a veces. */
+    /**
+     * ¿Necesita intervención? Una tarea de taller dos niveles por encima de su autonomía, siempre;
+     * uno, a veces (30 %). S9: con menos de 6 meses de experiencia la brecha cuenta un nivel más y,
+     * aun en una tarea a su altura, a veces (10 %) pide que lo revisen.
+     */
     public static function necesitaIntervencion(SimulacionEmpleado $e, array $c, GeneradorDemo $azar): bool
     {
         if (! in_array($c['tipo'], self::DE_ORDEN, true)) {
             return false;
         }
-        $brecha = $c['dificultad'] - $e->autonomia;
+        $novato = $e->experiencia_meses < 6;
+        $brecha = $c['dificultad'] - $e->autonomia + ($novato ? 1 : 0);
 
-        return $brecha >= 2 || ($brecha === 1 && $azar->probabilidad(30));
+        return $brecha >= 2 || ($brecha === 1 && $azar->probabilidad(30)) || ($novato && $brecha === 0 && $azar->probabilidad(10));
     }
 
     private static function factorExperiencia(int $meses, array $f): float
@@ -592,6 +608,8 @@ final class ComportamientoEmpleados
         $intervencion = self::necesitaIntervencion($e, $c, $azar);
         $tarea = null;
         try {
+            // S7: el sistema autoriza con su rol (un cambio de rol entre la elección y el inicio se rechaza).
+            UsuariosVirtuales::exigir($this->actor($e), $c['tipo']);
             $tarea = DB::transaction(function () use ($e, $c, $t, $min, $error, $intervencion) {
                 $tarea = SimulacionEmpleadoTarea::query()->create([
                     'corrida_id' => $this->corrida->id, 'empleado_id' => $e->id, 'tipo' => $c['tipo'], 'clave' => $c['clave'], 'clave_activa' => $c['clave'],
@@ -640,7 +658,7 @@ final class ComportamientoEmpleados
 
             case 'diagnostico':
                 $orden = OrdenReparacion::query()->findOrFail($c['sujeto_id']);
-                $actor = $this->operador($e, $orden);
+                $actor = $this->operador($e, $orden, true);
                 if ($orden->tecnico_id === null) {
                     Tecnicos::tomar($orden, $actor); // atómica: si otro la tomó, se rechaza con quién la tiene
                 } elseif (in_array($orden->estado, ['recibido', 'pendiente_diagnostico'], true)) {
@@ -651,12 +669,14 @@ final class ComportamientoEmpleados
                 break;
 
             case 'cotizacion':
-                $this->hacerResponsable($e, OrdenReparacion::query()->findOrFail($c['sujeto_id']), $t);
+                if (self::llevaLaOrden($e, 'cotizacion')) {
+                    $this->hacerResponsable($e, OrdenReparacion::query()->findOrFail($c['sujeto_id']), $t);
+                }
                 break;
 
             case 'reparacion':
                 $orden = OrdenReparacion::query()->with('dispositivo.marca', 'tiposTrabajo')->findOrFail($c['sujeto_id']);
-                $actor = $this->operador($e, $orden);
+                $actor = $this->operador($e, $orden, true);
                 $this->hacerResponsable($e, $orden, $t);
                 if (self::necesitaModulo($orden) && $orden->repuestos()->doesntExist()) {
                     $modulo = self::sinRepuesto($orden, $t) ? null : GeneradorDemo::moduloPara($orden->dispositivo_id);
@@ -708,6 +728,8 @@ final class ComportamientoEmpleados
         try {
             $this->eventos->enTarea($e->id, $tarea->id);
             try {
+                // S7: al registrar la operación, el sistema vuelve a controlar el permiso (pudo cambiar su rol).
+                UsuariosVirtuales::exigir($this->actor($e), $tarea->tipo);
                 $r = DB::transaction(fn () => $this->alCompletar($e, $tarea, $t));
             } finally {
                 $this->eventos->enTarea(null, null);
@@ -749,7 +771,7 @@ final class ComportamientoEmpleados
             case 'diagnostico':
                 $orden = OrdenReparacion::query()->with('tiposTrabajo', 'dispositivo.marca')->findOrFail($tarea->sujeto_id);
                 $plantilla = self::plantilla($orden);
-                TallerOrden::diagnosticar($orden, ['diagnostico' => GeneradorDemo::TRABAJOS[$plantilla]['diagnostico'], 'procedimiento' => 'Según diagnóstico.'], $this->operador($e, $orden));
+                TallerOrden::diagnosticar($orden, ['diagnostico' => GeneradorDemo::TRABAJOS[$plantilla]['diagnostico'], 'procedimiento' => 'Según diagnóstico.'], $this->operador($e, $orden, true));
                 $this->evento($e, 'orden.diagnosticada', 'Registró el diagnóstico', $this->equipo($orden), GeneradorDemo::TRABAJOS[$plantilla]['diagnostico'].$errorTexto, $orden);
                 $this->eventoError($e, $tarea, 'Tuvo que repetir el diagnóstico', $orden);
 
@@ -757,7 +779,7 @@ final class ComportamientoEmpleados
 
             case 'cotizacion':
                 $orden = OrdenReparacion::query()->with('tiposTrabajo', 'dispositivo.marca')->findOrFail($tarea->sujeto_id);
-                $actor = $this->operador($e, $orden);
+                $actor = $this->operador($e, $orden, self::llevaLaOrden($e, 'cotizacion'));
                 FlujoAutomatico::verificarEquipo($orden, $actor);
                 $c = $this->cotizar($orden, self::plantilla($orden), $actor);
                 // Cotizaciones::marcar ya pasa la orden a «esperando aprobación» cuando el flujo lo permite.
@@ -803,7 +825,7 @@ final class ComportamientoEmpleados
                 $orden = OrdenReparacion::query()->with('tiposTrabajo', 'dispositivo.marca')->findOrFail($tarea->sujeto_id);
                 $plantilla = self::plantilla($orden);
                 TallerOrden::guardarReparacion($orden, ['reparacion_trabajo' => 'Trabajo realizado: '.mb_strtolower($plantilla).'.', 'reparacion_fin' => now()]);
-                FlujoOrden::cambiar($orden->fresh(), 'en_control_calidad', 'Reparación terminada', $this->operador($e, $orden));
+                FlujoOrden::cambiar($orden->fresh(), 'en_control_calidad', 'Reparación terminada', $this->operador($e, $orden, true));
                 $this->evento($e, 'orden.reparada', 'Terminó la reparación', $this->equipo($orden), 'Pasa a control de calidad', $orden);
 
                 // Un error en la reparación deja un defecto: lo puede detectar (o no) el control de calidad.
@@ -1330,8 +1352,10 @@ final class ComportamientoEmpleados
                 'resultado' => Str::limit('Rechazada: '.$motivo, 250), 'datos' => ['referencia' => $referencia],
             ]);
         }
-        $this->eventos->registrar($e->etiqueta(), $e->rol, 'correccion', 'El sistema rechazó una operación ('.(CatalogoPersonal::TAREAS[$tipo]['texto'] ?? $tipo).')',
-            $referencia, null, $motivo, null, 'rechazo', $motivo, null, 'operacion.rechazada');
+        $sinPermiso = isset($ex->errors()['permiso']);
+        $this->eventos->registrar($e->etiqueta(), $e->rol, 'correccion', ($sinPermiso ? 'El sistema no lo autorizó' : 'El sistema rechazó una operación')
+            .' ('.(CatalogoPersonal::TAREAS[$tipo]['texto'] ?? $tipo).')', $referencia, null, $motivo, null, 'rechazo', $motivo, null,
+            $sinPermiso ? 'operacion.sin_permiso' : 'operacion.rechazada');
 
         return ['operacion' => 'empleado.'.$tipo, 'resultado' => 'rechazado', 'motivo' => $motivo];
     }
@@ -1374,19 +1398,34 @@ final class ComportamientoEmpleados
         }
     }
 
-    /** Usuario con el que el empleado opera: el actor de su rol (o el técnico de la orden, si es un actor técnico). */
-    private function operador(SimulacionEmpleado $e, OrdenReparacion $orden): User
+    /**
+     * Usuario con el que el empleado opera la orden: el suyo (S6). Si la orden está a cargo de
+     * otro técnico que ya no la lleva (desactivado, o un actor compartido de antes de S6), se le
+     * reasigna con el servicio real de asignación (queda en el historial de la orden).
+     */
+    private function operador(SimulacionEmpleado $e, OrdenReparacion $orden, bool $continua = false): User
     {
-        if ($e->rol === 'tecnico' && $orden->tecnico_id !== null && (PreparadorDemo::ACTORES[$orden->tecnico_id][1] ?? null) === 'tecnico') {
-            return User::query()->findOrFail($orden->tecnico_id);
+        $u = $this->actor($e);
+        // Solo quien continúa el trabajo (diagnóstico, reparación) toma la orden; el control cruzado o la respuesta del cliente no.
+        if ($continua && $orden->tecnico_id !== null && $orden->tecnico_id !== $u->id && Tecnicos::esTecnico($u)) {
+            Tecnicos::asignar($orden, $u->id, EconomiaSimulada::administracion(), 'Simulación: '.$e->nombreCompleto().' continúa la orden (el técnico anterior no está disponible)');
+            $orden->refresh();
         }
 
-        return $this->actor($e);
+        return $u;
     }
 
     private function actor(SimulacionEmpleado $e): User
     {
-        return User::query()->find($e->actor_id) ?? throw new RuntimeException('Falta el actor del simulador: ejecutá php artisan demo:preparar.');
+        return User::query()->find($e->actor_id) ?? throw new RuntimeException('Falta el usuario del empleado virtual: ejecutá php artisan demo:preparar.');
+    }
+
+    /** @return list<string> tareas que el rol de MobilPro del empleado permite */
+    private static function tareasPermitidas(SimulacionEmpleado $e): array
+    {
+        $u = User::query()->find($e->actor_id);
+
+        return $u === null ? [] : array_values(array_filter(array_keys(CatalogoPersonal::TAREAS), fn ($tarea) => UsuariosVirtuales::faltantes($u, $tarea) === []));
     }
 
     private function equipo(OrdenReparacion $orden): string

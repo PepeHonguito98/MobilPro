@@ -11,6 +11,8 @@ use App\Support\Demo\ModoDemo;
 use App\Support\Demo\PreparadorDemo;
 use App\Support\Permisos\Jerarquia;
 use App\Support\Permisos\Permisos;
+use App\Support\Permisos\VistaPreviaRol;
+use App\Support\Simulacion\Personal\UsuariosVirtuales;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -52,34 +54,60 @@ final class Tecnicos
         if ($usuario === null || ! ($usuario->activo ?? true)) {
             return false;
         }
-        if ($usuario->id > PreparadorDemo::ID_ACTORES) {
+        if ($usuario->id > PreparadorDemo::ID_ACTORES && ! UsuariosVirtuales::esVirtual($usuario)) {
             return ModoDemo::activo() && (PreparadorDemo::ACTORES[$usuario->id][1] ?? null) === 'tecnico';
+        }
+        if (UsuariosVirtuales::esVirtual($usuario) && ! ModoDemo::activo()) {
+            return false; // S6: los empleados virtuales solo existen en la demo
         }
 
         // Rol Técnico, o un rol que incluya «ordenes.tomar». El acceso total de los
-        // administradores no los convierte en técnicos (etapa 17A).
-        $rol = Permisos::rol($usuario);
+        // administradores no los convierte en técnicos (etapa 17A): para ellos ver puedeTomar().
+        // P01b: con la vista previa de roles cuenta el rol que se está viendo.
+        $rol = self::rolEfectivo($usuario);
         if ($rol === 'tecnico') {
             return true;
         }
 
-        return ($rol === null || (Permisos::ROLES[$rol][2] ?? null) !== '*') && Permisos::tiene($usuario, 'ordenes.tomar');
+        return ($rol === null || (Permisos::ROLES[$rol][2] ?? null) !== '*') && $usuario->tieneCapacidad('ordenes.tomar');
     }
 
-    /** Alias con el nombre de la corrección funcional. */
+    /**
+     * P01b: ¿puede tomar órdenes y quedar como responsable técnico? Los técnicos y, además, los
+     * administradores con acceso total (en un taller chico el dueño también repara: en la base
+     * real no había ningún técnico y nadie podía tomar órdenes). Con la vista previa de roles
+     * vale el rol que se está viendo (como Vendedor no toma; como Técnico sí).
+     */
     public static function puedeTomar(?User $usuario): bool
     {
-        return self::esTecnico($usuario);
+        if (self::esTecnico($usuario)) {
+            return true;
+        }
+        if ($usuario === null || ! ($usuario->activo ?? true) || $usuario->id > PreparadorDemo::ID_ACTORES || UsuariosVirtuales::esVirtual($usuario)) {
+            return false;
+        }
+        $rol = self::rolEfectivo($usuario);
+
+        return $rol !== null && (Permisos::ROLES[$rol][2] ?? null) === '*' && $usuario->tieneCapacidad('ordenes.tomar');
+    }
+
+    /** Rol con el que opera: el de la vista previa (solo el programador la activa) o el guardado. */
+    private static function rolEfectivo(User $usuario): ?string
+    {
+        return VistaPreviaRol::de($usuario) ?? Permisos::rol($usuario);
     }
 
     /** @return Collection<int, User> usuarios activos que pueden recibir órdenes (base en uso). */
     public static function asignables(): Collection
     {
         $usuarios = User::query()->where('activo', true)->where('id', '<=', PreparadorDemo::ID_ACTORES)->orderBy('name')->get(['id', 'name', 'activo'])
-            ->filter(fn (User $u) => self::esTecnico($u));
+            ->filter(fn (User $u) => self::puedeTomar($u));
         if (ModoDemo::activo()) {
             $actores = collect(PreparadorDemo::ACTORES)->filter(fn ($a) => $a[1] === 'tecnico')->keys()->all();
             $usuarios = $usuarios->merge(User::query()->whereIn('id', $actores)->where('activo', true)->orderBy('name')->get(['id', 'name', 'activo']));
+            // S6: los empleados virtuales con rol de técnico (cada uno con su usuario).
+            $usuarios = $usuarios->merge(User::query()->where('id', '>=', UsuariosVirtuales::ID_BASE)->where('activo', true)->orderBy('name')->get(['id', 'name', 'activo'])
+                ->filter(fn (User $u) => self::esTecnico($u)));
         }
 
         return $usuarios->sortBy('name')->values();
@@ -101,7 +129,7 @@ final class Tecnicos
             return null;
         }
         $u = User::query()->find($id);
-        if (! self::esTecnico($u)) {
+        if (! self::puedeTomar($u)) {
             throw ValidationException::withMessages([$campo => 'Solo se puede asignar a un técnico con la cuenta activa.']);
         }
 
@@ -138,7 +166,7 @@ final class Tecnicos
      */
     public static function tomar(OrdenReparacion $orden, User $tecnico): void
     {
-        if (! self::esTecnico($tecnico)) {
+        if (! self::puedeTomar($tecnico)) {
             throw ValidationException::withMessages(['orden' => 'No tenés permiso para tomar trabajos (o tu cuenta no está activa).']);
         }
         DB::transaction(function () use ($orden, $tecnico) {
@@ -161,8 +189,29 @@ final class Tecnicos
             // Recién recibida: al tomarla empieza el diagnóstico (transición válida del mapa).
             if (in_array($orden->estado, ['recibido', 'pendiente_diagnostico'], true)) {
                 FlujoOrden::cambiar($orden, 'en_diagnostico', 'Al tomar la orden', $tecnico);
+                $orden->refresh();
+                // P01: una reparación directa (autorizada al recibirla) pasa directo a reparación.
+                // P01d: también la que tiene precio fijo (con precio, el cliente ya aceptó).
+                if (FlujoOrden::tieneAutorizacion($orden)) {
+                    self::empezarReparacion($orden, $tecnico);
+                }
+            } elseif ($orden->estado === 'pendiente_reparacion'
+                || ($orden->estado === 'esperando_aprobacion' && $orden->cotizaciones()->where('estado', 'aprobada')->exists())) {
+                // P01: reparación aceptada por el cliente → al tomarla queda en proceso.
+                self::empezarReparacion($orden, $tecnico);
             }
+            // «Esperando repuesto» conserva su estado: quien la toma queda responsable de conseguirlo.
         });
+    }
+
+    /** P01: intenta pasar a «En reparación»; si falta algún requisito (FlujoOrden), queda como está. */
+    private static function empezarReparacion(OrdenReparacion $orden, User $tecnico): void
+    {
+        try {
+            DB::transaction(fn () => FlujoOrden::cambiar($orden, 'en_reparacion', 'Al tomar la orden (reparación autorizada)', $tecnico));
+        } catch (ValidationException) {
+            // Sin la autorización vigente o con una cotización esperando respuesta: sigue en su estado.
+        }
     }
 
     /** «La tomó Ana a las 10:32»: el responsable actual de la orden. */
@@ -178,22 +227,27 @@ final class Tecnicos
             .'. Para cambiar el responsable, usá la reasignación.';
     }
 
-    /** El técnico libera una orden que tiene (con motivo). */
-    public static function liberar(OrdenReparacion $orden, User $tecnico, string $motivo): void
+    /**
+     * El técnico libera una orden que tiene. P01d: el motivo es opcional; el historial guarda
+     * igual usuario, fecha y hora. Quien puede asignar (y el Admin programador) libera cualquiera.
+     */
+    public static function liberar(OrdenReparacion $orden, User $tecnico, ?string $motivo = null): void
     {
         DB::transaction(function () use ($orden, $tecnico, $motivo) {
             $orden = OrdenReparacion::query()->lockForUpdate()->findOrFail($orden->id);
-            if ($orden->tecnico_id !== $tecnico->id) {
+            if ($orden->tecnico_id === null) {
+                throw ValidationException::withMessages(['orden' => 'La orden no tiene técnico: no hay nada que liberar.']);
+            }
+            if ($orden->tecnico_id !== $tecnico->id && ! $tecnico->esSuperadmin() && ! $tecnico->can('ordenes.asignar')) {
                 throw ValidationException::withMessages(['orden' => 'Solo podés liberar una orden que tengas vos.']);
             }
+            $anterior = $orden->tecnico_id;
             if (in_array($orden->estado, self::ESTADOS_FINALES, true)) {
                 throw ValidationException::withMessages(['orden' => 'La orden ya está terminada: no se libera.']);
             }
-            if (mb_strlen(trim($motivo)) < 5) {
-                throw ValidationException::withMessages(['motivo' => 'Explicá por qué liberás la orden.']);
-            }
+            $motivo = trim((string) $motivo);
             $orden->forceFill(['tecnico_id' => null])->save();
-            self::historial($orden, 'liberar', null, $tecnico->id, $tecnico, trim($motivo));
+            self::historial($orden, 'liberar', null, $anterior, $tecnico, $motivo !== '' ? $motivo : null);
             RelojOrden::alReasignar($orden, null); // se cierra su tramo; toma_at se conserva
         });
     }
@@ -202,13 +256,13 @@ final class Tecnicos
      * Asignación implícita: quien diagnostica o repara una orden sin técnico queda asignado,
      * solo si es técnico (antes se asignaba a cualquiera).
      */
-    public static function asignarSiCorresponde(OrdenReparacion $orden, User $usuario): void
+    public static function asignarSiCorresponde(OrdenReparacion $orden, User $usuario, string $motivo = 'Al registrar el diagnóstico'): void
     {
         if ($orden->tecnico_id === null && self::esTecnico($usuario)) {
             $cambio = OrdenReparacion::query()->whereKey($orden->id)->whereNull('tecnico_id')->update(['tecnico_id' => $usuario->id, 'updated_at' => now()]);
             if ($cambio === 1) {
                 $orden->tecnico_id = $usuario->id;
-                self::historial($orden, 'tomar', $usuario->id, null, $usuario, 'Al registrar el diagnóstico');
+                self::historial($orden, 'tomar', $usuario->id, null, $usuario, $motivo);
                 RelojOrden::alTomar($orden, $usuario->id);
             }
         }
@@ -222,7 +276,7 @@ final class Tecnicos
     public static function asignacionesInvalidas(): array
     {
         return OrdenReparacion::query()->whereNotNull('tecnico_id')->with('tecnico:id,name,activo')->orderBy('id')->get(['id', 'numero', 'estado', 'tecnico_id'])
-            ->reject(fn (OrdenReparacion $o) => self::esTecnico($o->tecnico))
+            ->reject(fn (OrdenReparacion $o) => self::puedeTomar($o->tecnico))
             ->map(fn (OrdenReparacion $o) => [
                 'id' => $o->id, 'numero' => $o->numero, 'estado' => $o->estado, 'tecnico_id' => $o->tecnico_id, 'tecnico' => $o->tecnico?->name,
                 'motivo' => $o->tecnico === null ? 'el usuario no existe' : (! ($o->tecnico->activo ?? true) ? 'cuenta desactivada' : 'no tiene el rol Técnico'),

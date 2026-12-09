@@ -52,7 +52,8 @@ export function Select({
 
 /** Error general de una acción (el primero que mande Laravel). */
 export function ErroresForm({ errores }: { errores: Record<string, string | undefined> }) {
-    const lista = Object.values(errores).filter(Boolean) as string[];
+    // P01c: la lista de requisitos la muestra components/Requisitos.tsx, no cada formulario.
+    const lista = Object.values(errores).filter((e): e is string => Boolean(e) && !String(e).startsWith('{"accion"'));
     if (lista.length === 0) {
         return null;
     }

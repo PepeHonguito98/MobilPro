@@ -11,6 +11,7 @@ use App\Models\ClienteMovimiento;
 use App\Models\Dispositivo;
 use App\Models\InventarioMovimiento;
 use App\Models\Marca;
+use App\Models\OrdenControlCalidad;
 use App\Models\OrdenCotizacion;
 use App\Models\OrdenEstadoHistorial;
 use App\Models\OrdenReparacion;
@@ -175,7 +176,7 @@ test('solo se permiten las transiciones definidas y cada cambio queda en el hist
 });
 
 test('no se repara sin cotización aprobada o autorización previa', function () {
-    $o = opCrearOrden();
+    $o = opCrearOrden(['precio_modalidad' => 'cotizar']); // P01d: sin precio (con precio ya está aceptada)
     opEstado($o, 'en_diagnostico');
     opEstado($o, 'en_reparacion')->assertSessionHasErrors('estado');
 
@@ -192,11 +193,25 @@ test('no se repara sin cotización aprobada o autorización previa', function ()
     $previa = opCrearOrden(['autorizacion_previa_importe' => '20000', 'autorizacion_previa_detalle' => 'Cambio de pin']);
     opEstado($previa, 'en_diagnostico');
     opEstado($previa, 'en_reparacion')->assertSessionHasNoErrors();
+
+    // P01d: con precio fijo informado al recibir, el cliente ya aceptó: repara sin otra aprobación.
+    $fijo = opCrearOrden(['precio_modalidad' => 'fijo', 'precio_desde' => '45000']);
+    opEstado($fijo, 'en_diagnostico');
+    opEstado($fijo, 'en_reparacion')->assertSessionHasNoErrors();
+    // …salvo que haya un presupuesto rechazado (evidencia en contra).
+    $rechazo = opCrearOrden(['precio_modalidad' => 'fijo', 'precio_desde' => '45000']);
+    opEstado($rechazo, 'en_diagnostico');
+    $c = opCotizar($rechazo, '80000');
+    opDecidir($rechazo, $c, 'rechazada');
+    opEstado($rechazo->fresh(), 'en_reparacion')->assertSessionHasErrors('estado');
 });
 
-test('la excepción administrativa exige justificación y queda marcada', function () {
+test('la excepción administrativa: justificación opcional y queda marcada', function () {
     $o = opCrearOrden();
-    opEstado($o, 'listo_para_retirar', ['excepcion' => true, 'observacion' => 'corto'])->assertSessionHasErrors('observacion');
+    // P01d: la justificación es opcional (el historial ya guarda usuario, fecha y la marca de excepción).
+    opEstado($o, 'listo_para_retirar', ['excepcion' => true])->assertSessionHasNoErrors();
+    expect($o->fresh()->estado)->toBe('listo_para_retirar');
+    $o = opCrearOrden();
     opEstado($o, 'listo_para_retirar', ['excepcion' => true, 'observacion' => 'Error de carga: el equipo ya estaba reparado'])->assertSessionHasNoErrors();
     opEstado($o->fresh(), 'entregado', ['excepcion' => true, 'observacion' => 'Intento entregar por excepción'])->assertSessionHasErrors('estado');
 
@@ -321,20 +336,20 @@ test('un repuesto fuera del inventario se registra sin mover stock', function ()
 
 // --- Control de calidad, pagos y entrega -------------------------------------------------
 
-test('«listo para retirar» exige control de calidad aprobado (checklist) y sin fallas', function () {
-    // Correcciones funcionales: el checklist reemplaza a las pruebas sueltas.
+test('«listo para retirar» no exige control de calidad: es opcional y, si se hace, queda registrado (P01c)', function () {
     $o = opCrearOrden();
     opHastaReparacion($o);
-    opEstado($o, 'en_control_calidad')->assertSessionHasNoErrors();
-    opEstado($o, 'listo_para_retirar')->assertSessionHasErrors('estado');
-
-    e17Checklist($o, $this->user, ['audio' => ['resultado' => 'no_verificado', 'observacion' => 'No anda el parlante']], 'Falla el audio')->assertSessionHasNoErrors();
-    opEstado($o, 'listo_para_retirar')->assertSessionHasErrors('estado');
-
-    opEstado($o, 'en_reparacion');
-    opEstado($o, 'en_control_calidad');
-    e17Checklist($o, $this->user)->assertSessionHasNoErrors();
+    // Directo desde reparación, sin checklist.
     opEstado($o, 'listo_para_retirar')->assertSessionHasNoErrors();
+    expect($o->fresh()->estado)->toBe('listo_para_retirar');
+
+    // Vuelve a reparación; un control con observaciones queda registrado y no bloquea.
+    opEstado($o, 'en_reparacion')->assertSessionHasNoErrors();
+    e17Checklist($o, $this->user, ['audio' => ['resultado' => 'no_verificado', 'observacion' => 'No anda el parlante']], 'Falla el audio')->assertSessionHasNoErrors();
+    expect($o->fresh()->estado)->toBe('en_control_calidad');
+    opEstado($o, 'listo_para_retirar')->assertSessionHasNoErrors();
+    expect($o->fresh()->estado)->toBe('listo_para_retirar')
+        ->and(OrdenControlCalidad::query()->where('orden_id', $o->id)->value('resultado'))->toBe('rechazado');
 });
 
 test('seña, pagos y devolución quedan en la cuenta corriente con origen en la orden, sin duplicar', function () {

@@ -36,6 +36,7 @@ type Catalogo = {
     estados: Opcion[];
     objetivos: Opcion[];
     horario: Horario;
+    roles_sistema: { roles: (Opcion & { tareas: string[]; capacidades: string[] })[]; por_defecto: Record<string, string> };
 };
 
 type Editable = {
@@ -62,6 +63,7 @@ type Editable = {
     bono_presentismo: string;
     estado_laboral: string;
     notas: string | null;
+    rol_sistema: string | null;
 };
 
 type Empleado = Editable & {
@@ -71,6 +73,7 @@ type Empleado = Editable & {
     estado_texto: string;
     modalidad_texto: string;
     actor: string | null;
+    usuario: { id: number; email: string; rol: string | null; rol_texto: string; activo: boolean; sin_permiso: string[] } | null;
     tarea: { tipo: string; estado: string; referencia: string | null; fin_previsto: string | null } | null;
     hoy: { asistencia: string; clave: string; entrada: string | null; salida: string | null } | null;
     indicadores: { completadas: number; errores: number; intervenciones: number; horas: number; por_hora: number | null };
@@ -84,6 +87,7 @@ type DatosPersonal = {
     catalogo: Catalogo;
     situacion: { esperando: number; atendiendo: number; intervenciones: number; en_curso: number };
     recientes: Reciente[];
+    sin_cobertura: { tarea: string; texto: string; motivo: string }[];
 };
 
 type Liquidacion = {
@@ -176,6 +180,11 @@ const TEXTO_CONFIG: Record<string, { texto: string; tipo: "numero" | "booleano" 
     max_decisiones_por_paso: { texto: "Decisiones como máximo por paso del motor", tipo: "numero", avanzado: true },
     umbral_stock: { texto: "Stock mínimo para reponer mercadería", tipo: "numero", avanzado: true },
     dias_conteo: { texto: "Días entre conteos de stock", tipo: "numero", avanzado: true },
+    gasto_fijo_diario: { texto: "Gastos fijos por día abierto (alquiler, servicios)", tipo: "numero", unidad: "$" },
+    plazo_pago_proveedor_dias: { texto: "Días para pagar una compra al proveedor", tipo: "numero", unidad: "días", avanzado: true },
+    tipo_cambio_base: { texto: "Dólar base de la simulación", tipo: "numero", unidad: "$", avanzado: true },
+    costo_estimado_pct: { texto: "Costo estimado sin costo de proveedor (% del precio de venta)", tipo: "numero", unidad: "%", avanzado: true },
+    costo_dolarizado: { texto: "El costo estimado sigue al dólar de la simulación", tipo: "booleano", avanzado: true },
 };
 
 async function mandar<T>(url: string, metodo: "POST" | "PUT", cuerpo: unknown): Promise<{ ok: boolean; datos: T & { mensaje?: string }; error: string | null }> {
@@ -214,6 +223,7 @@ function nuevoEmpleado(c: Catalogo): Editable {
         bono_presentismo: "0",
         estado_laboral: "activo",
         notas: "",
+        rol_sistema: c.roles_sistema.por_defecto[rol.valor] ?? null,
     };
 }
 
@@ -231,6 +241,7 @@ function editableDe(e: Empleado, c: Catalogo): Editable {
         comisiones: e.comisiones ?? {},
         horario: { dias, descanso: e.horario?.descanso ?? { inicio: null, minutos: 0, pago: false } },
         notas: e.notas ?? "",
+        rol_sistema: e.usuario?.rol ?? c.roles_sistema.por_defecto[e.rol] ?? null,
     };
 }
 
@@ -280,14 +291,14 @@ export function SeccionEmpleados({ version, avisar, onCambio }: { version: numbe
 
     if (error && !d) {
         return (
-            <Panel titulo="7. Empleados virtuales">
+            <Panel titulo="Empleados virtuales">
                 <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">{error}</p>
             </Panel>
         );
     }
     if (!d) {
         return (
-            <Panel titulo="7. Empleados virtuales">
+            <Panel titulo="Empleados virtuales">
                 <p className="text-sm text-gray-500">Cargando…</p>
             </Panel>
         );
@@ -298,8 +309,8 @@ export function SeccionEmpleados({ version, avisar, onCambio }: { version: numbe
 
     return (
         <Panel
-            titulo="7. Empleados virtuales"
-            ayuda="Personal ficticio de la simulación. No son usuarios del sistema ni tienen permisos reales: trabajan en la base de demostración con la identidad de un actor de la demo de su rol, según su horario y su comportamiento."
+            titulo="Empleados virtuales"
+            ayuda="Personal ficticio de la simulación. Cada empleado tiene su propio usuario en la base de demostración (no puede iniciar sesión) con un rol de MobilPro: el sistema le permite solo lo que ese rol permite. Trabajan según su horario y su comportamiento; la base real no se toca."
             acciones={
                 <div className="flex flex-wrap gap-2">
                     <Boton icono={<Plus className="size-4" />} texto="Nuevo empleado" deshabilitado={ocupado} onClick={() => setEditando({ id: null, valores: nuevoEmpleado(d.catalogo) })} />
@@ -335,6 +346,19 @@ export function SeccionEmpleados({ version, avisar, onCambio }: { version: numbe
                 )}
             </div>
 
+            {p.activo && d.sin_cobertura.length > 0 && (
+                <div role="status" className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+                    <p className="font-medium">Nadie puede atender estas tareas: quedarían esperando.</p>
+                    <ul className="mt-1 list-disc pl-5">
+                        {d.sin_cobertura.map((s) => (
+                            <li key={s.tarea}>
+                                {s.texto}: {s.motivo}.
+                            </li>
+                        ))}
+                    </ul>
+                </div>
+            )}
+
             <dl className="mb-4 grid grid-cols-2 gap-2 text-sm sm:grid-cols-5">
                 <Dato titulo="Empleados activos" valor={`${activos} de ${d.empleados.length}`} />
                 <Dato titulo="Tareas en curso" valor={d.situacion.en_curso} />
@@ -367,8 +391,12 @@ export function SeccionEmpleados({ version, avisar, onCambio }: { version: numbe
                                         <p className="font-medium text-gray-800">{e.nombre_completo}</p>
                                         <p className="text-xs text-gray-500">
                                             {e.rol_texto}
+                                            {e.usuario && ` · rol en MobilPro: ${e.usuario.rol_texto}`}
                                             {e.especialidades.length > 0 && ` · ${e.especialidades.map((s) => d.catalogo.especialidades.find((x) => x.valor === s)?.texto ?? s).join(", ")}`}
                                         </p>
+                                        {e.usuario && e.usuario.sin_permiso.length > 0 && (
+                                            <p className="text-xs text-amber-700">Su rol no le permite: {e.usuario.sin_permiso.join(", ").toLowerCase()}</p>
+                                        )}
                                     </td>
                                     <td className="py-2 pr-3">
                                         <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${COLOR_ESTADO[e.estado_laboral] ?? "bg-gray-100 text-gray-600"}`}>{e.estado_texto}</span>
@@ -496,6 +524,7 @@ function EditorEmpleado({
     const [guardando, setGuardando] = useState(false);
     const avanzado = useAvanzado();
     const rol = catalogo.roles.find((r) => r.valor === v.rol);
+    const rolSistema = catalogo.roles_sistema.roles.find((r) => r.valor === v.rol_sistema);
     const poner = <K extends keyof Editable>(k: K, valor: Editable[K]) => setV((x) => ({ ...x, [k]: valor }));
     const alternar = (k: "capacidades" | "especialidades", valor: string) =>
         setV((x) => ({ ...x, [k]: x[k].includes(valor) ? x[k].filter((c) => c !== valor) : [...x[k], valor] }));
@@ -518,7 +547,7 @@ function EditorEmpleado({
                         <h2 id="titulo-empleado" className="text-lg font-semibold text-gray-800">
                             {esNuevo ? "Nuevo empleado virtual" : `Editar a ${inicial.nombre} ${inicial.apellido}`}
                         </h2>
-                        <p className="text-xs text-gray-500">Personal ficticio de la simulación: no crea usuarios ni cambia roles o permisos del sistema.</p>
+                        <p className="text-xs text-gray-500">Personal ficticio de la simulación: su usuario y su rol existen solo en la base de demostración; la base real no se toca.</p>
                     </div>
                     <button type="button" onClick={onCerrar} aria-label="Cerrar">
                         <X className="size-5 text-gray-500" />
@@ -553,11 +582,25 @@ function EditorEmpleado({
                                 value={v.rol}
                                 onChange={(e) => {
                                     const r = catalogo.roles.find((x) => x.valor === e.target.value);
-                                    setV((x) => ({ ...x, rol: e.target.value, capacidades: r ? [...r.defecto] : x.capacidades }));
+                                    setV((x) => ({
+                                        ...x,
+                                        rol: e.target.value,
+                                        capacidades: r ? [...r.defecto] : x.capacidades,
+                                        rol_sistema: catalogo.roles_sistema.por_defecto[e.target.value] ?? x.rol_sistema,
+                                    }));
                                 }}
                                 className={inputClase}
                             >
                                 {catalogo.roles.map((r) => (
+                                    <option key={r.valor} value={r.valor}>
+                                        {r.texto}
+                                    </option>
+                                ))}
+                            </select>
+                        </Campo>
+                        <Campo etiqueta="Rol en MobilPro (su usuario de la demo)">
+                            <select value={v.rol_sistema ?? ""} onChange={(e) => poner("rol_sistema", e.target.value)} className={inputClase}>
+                                {catalogo.roles_sistema.roles.map((r) => (
                                     <option key={r.valor} value={r.valor}>
                                         {r.texto}
                                     </option>
@@ -590,6 +633,7 @@ function EditorEmpleado({
                                         <label key={c.valor} className="flex items-center gap-2 text-sm text-gray-700">
                                             <input type="checkbox" checked={v.capacidades.includes(c.valor)} onChange={() => alternar("capacidades", c.valor)} className="size-4 rounded border-gray-300" />
                                             {c.texto}
+                                            {rolSistema && !rolSistema.capacidades.includes(c.valor) && <span className="text-xs text-amber-700">(su rol en MobilPro no lo permite)</span>}
                                         </label>
                                     ))}
                             </div>
@@ -859,7 +903,7 @@ function DetalleEmpleado({ id, onCerrar }: { id: number; onCerrar: () => void })
                             <Dato titulo="Errores" valor={d.empleado.indicadores.errores} />
                             <Dato titulo="Intervenciones" valor={d.empleado.indicadores.intervenciones} />
                             <Dato titulo="Horas trabajadas" valor={d.empleado.indicadores.horas} />
-                            <Dato titulo="Opera como" valor={d.empleado.actor ?? "—"} />
+                            <Dato titulo="Rol en MobilPro" valor={d.empleado.usuario ? d.empleado.usuario.rol_texto : (d.empleado.actor ?? "—")} />
                         </dl>
                         {d.liquidacion && <TarjetaLiquidacion l={d.liquidacion} />}
                         <div>
@@ -964,7 +1008,7 @@ export function SeccionNomina({ version, avisar }: { version: number; avisar: Av
 
     return (
         <Panel
-            titulo="8. Nómina y costos laborales"
+            titulo="Nómina y costos laborales"
             ayuda="Calculada con el reloj virtual: jornadas, horas extra, ausencias, llegadas tarde, comisiones y bonificaciones de la corrida. Es un indicador de la simulación; no se registra en la contabilidad."
             acciones={<Boton texto={reglas ? "Ocultar reglas" : "Reglas de liquidación"} onClick={() => setReglas((x) => !x)} />}
         >

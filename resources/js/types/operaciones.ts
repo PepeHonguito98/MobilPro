@@ -12,6 +12,8 @@ export type ProductoOpcion = {
     tipo: 'articulo' | 'equipo';
     id: number;
     nombre: string;
+    /** Complemento P01: Módulo, Glass, Batería, Subplaca, Tapa o Equipo. */
+    categoria?: string;
     detalle: string;
     precio: string | null;
     ver_precio: boolean; // etapa 16B: false = sin permiso "inventario.precios" (el precio no se envía)
@@ -92,6 +94,10 @@ export type OrdenFila = {
     tipos_trabajo: string[];
     /** "Hoy", "Ayer", "Hace 2 días"… */
     antiguedad: string;
+    /** P01 v2: precio informado (null sin «ordenes.importes») y resumen de la entrega. */
+    precio?: string | null;
+    /** P01 v3: sin_reparacion = se entregó sin reparar (venía de «Sin reparación» o «Cancelado»). */
+    entregada?: { fecha: string; medios: string[]; sin_reparacion?: boolean } | null;
 };
 
 /** Indicador del panel de órdenes (etapa 13: exactamente cuatro grupos). */
@@ -107,7 +113,49 @@ export type CredencialOrden = {
     eliminada_el: string | null;
     motivo_eliminacion: string | null;
     puede_ver: boolean;
+    /** P01: el patrón se ve sin volver a escribir la contraseña. */
+    sin_confirmacion?: boolean;
+    puede_registrar_patron?: boolean;
     accesos: { accion: string; usuario: string; fecha: string | null }[];
+};
+
+/** P01: trabajo del técnico en la ficha. */
+export type ComprobacionTecnico = {
+    id: number;
+    texto: string;
+    hecho: boolean;
+    agregado_por: string | null;
+    agregado_el: string | null;
+    marcado_por: string | null;
+    marcado_el: string | null;
+};
+
+export type Urgencia = 'vencida' | 'proxima' | 'en_termino' | 'sin_fecha';
+
+export type TrabajoTecnicoOrden = {
+    /** Complemento P01: la base admite el proveedor de cada repuesto. */
+    proveedor_repuesto?: boolean;
+    puede_cerrar_ok: boolean;
+    puede_cerrar_no: boolean;
+    puede_falta_repuesto: boolean;
+    puede_retomar: boolean;
+    autorizada: boolean;
+    material_faltante: string | null;
+    cierre: { fecha: string; tecnico: string | null; trabajo: string | null } | null;
+    checklist_disponible: boolean;
+    checklist: ComprobacionTecnico[];
+    notas_disponibles: boolean;
+    responsable_otro: boolean;
+    etiqueta: string;
+    urgencia: Urgencia;
+    compromiso: string | null;
+    compromiso_origen: 'pactada' | 'estimada' | null;
+    modelo_a_confirmar: boolean;
+    /** P01c: precio fijo de la recepción (normalizado, «85000.00») y equipo confirmado. */
+    precio_fijo?: string | null;
+    equipo_verificado?: boolean;
+    /** P01d: lo escrito al elegir «Otro» (descripción principal del trabajo). */
+    trabajo_detallado?: string | null;
 };
 
 export type Totales = { cargado: string; pagado: string; pendiente: string; a_favor: string };
@@ -230,6 +278,8 @@ export type OrdenDetalle = OrdenFila & {
     control_calidad?: ControlCalidadOrden;
     requisitos?: { lista: string[]; cotizar: string[]; sin_reparacion_posible: boolean };
     puede_tomar?: boolean;
+    /** P01. */
+    p01?: TrabajoTecnicoOrden;
     /** Etapa 22 (null si la base no está migrada). */
     etapa22?: import('./etapa22').Etapa22Orden | null;
     responsable?: string | null;
@@ -313,7 +363,17 @@ export type OrdenDetalle = OrdenFila & {
         minutos: number | null;
         observaciones: string | null;
         tecnico_id: number | null;
+        inicio_texto?: string | null;
+        fin_texto?: string | null;
+        tecnico?: string | null;
+        /** P01 v3: mensaje al cliente usado como referencia del trabajo y si el texto cambió respecto de él. */
+        mensaje_id?: number | null;
+        modificado_respecto_mensaje?: boolean;
     };
+    /** P01 v3: mensajes estructurados al cliente (más nuevo primero). */
+    mensajes_cliente?: MensajeClienteOrden[];
+    /** Complemento P01: la base admite el proveedor de cada repuesto. */
+    proveedor_repuesto?: boolean;
     repuestos: {
         id: number;
         descripcion: string;
@@ -323,6 +383,11 @@ export type OrdenDetalle = OrdenFila & {
         usuario: string | null;
         fecha: string;
         motivo_devolucion: string | null;
+        /** Complemento P01: proveedor indicado al registrarlo (null si no se indicó). */
+        proveedor?: string | null;
+        /** P01 v3: repuesto que no salió del inventario (no descuenta stock) y su costo unitario. */
+        externo?: boolean;
+        costo_unitario?: string | null;
     }[];
     pruebas: {
         id: number;
@@ -358,9 +423,20 @@ export type OrdenDetalle = OrdenFila & {
     entrega: Entrega | null;
     transiciones: { estado: string; texto: string; bloqueo: string | null }[];
     entregable: boolean;
+    /** Reingresos por garantía de esta misma orden (más reciente primero). */
+    reingresos?: ReingresoOrden[];
+    reingreso?: {
+        /** La base tiene la tabla de reingresos. */
+        disponible: boolean;
+        /** Hay un reingreso abierto: la próxima entrega lo cierra. */
+        abierto: boolean;
+        /** Se puede reabrir ahora (orden entregada y permiso). */
+        puede: boolean;
+        garantia: { dias: number | null; vence: string | null; vigente: boolean | null } | null;
+    };
     stock_movimientos: number;
     tipos_trabajo_ids: string[];
-    tipos_trabajo_asignados: (Opcion & { detalle?: string | null })[];
+    tipos_trabajo_asignados: (Opcion & { detalle?: string | null; clave?: string | null })[];
     credencial: CredencialOrden | null;
     desbloqueo_metodo: string;
 };
@@ -380,6 +456,30 @@ export type Entrega = {
     garantia_alcance: string | null;
     observaciones: string | null;
     conformidad: boolean;
+    /** P01 v3: se entregó sin reparar. */
+    sin_reparacion?: boolean;
+};
+
+/** P01 v3: contenido del mensaje estructurado al cliente (todas strings; trabajo es obligatorio). */
+export type ContenidoMensajeCliente = {
+    equipo: string;
+    falla: string;
+    diagnostico: string;
+    trabajo: string;
+    precio: string;
+    adicional: string;
+};
+
+export type MensajeClienteOrden = {
+    id: number;
+    estado: 'preparado' | 'enviado';
+    contenido: ContenidoMensajeCliente;
+    texto: string;
+    autor: string | null;
+    /** d/m/Y H:i (ART). */
+    fecha: string;
+    enviado_at: string | null;
+    enviado_por: string | null;
 };
 
 /** Estilo de cada estado de orden: color + texto (nunca solo color). */
@@ -422,8 +522,9 @@ export type VentaDetalle = VentaFila & {
     anulada: { fecha: string | null; por: string | null; motivo: string | null } | null;
     detalles: {
         id: number;
-        tipo: 'articulo' | 'equipo';
-        producto_id: number;
+        /** Complemento P01: «otro» = línea escrita a mano, sin producto del inventario. */
+        tipo: 'articulo' | 'equipo' | 'otro';
+        producto_id: number | null;
         descripcion: string;
         condicion: string | null;
         cantidad: number;
@@ -496,4 +597,20 @@ export const importeDesdeEntrada = (texto: string): string | null => {
     }
     const [e, d = ''] = t.split('.');
     return `${parseInt(e, 10)}.${(d + '00').slice(0, 2)}`;
+};
+
+export type ReingresoOrden = {
+    id: number;
+    numero: number;
+    fecha: string;
+    motivo: string;
+    en_garantia: boolean | null;
+    garantia_vence: string | null;
+    reabrio: string | null;
+    abierto: boolean;
+    entregado: string | null;
+    entrego: string | null;
+    retirado_por: string | null;
+    estado_final: string | null;
+    trabajos_realizados: string | null;
 };

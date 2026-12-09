@@ -17,13 +17,16 @@ use App\Models\SimulacionProgramado;
 use App\Models\SimulacionPuntoControl;
 use App\Models\SimulacionReloj;
 use App\Models\User;
+use App\Models\Venta;
 use App\Support\Actividad\RegistroActividad;
+use App\Support\Clientes\Dinero;
 use App\Support\Demo\ModoDemo;
 use App\Support\Inventario\Stock;
 use App\Support\Simulacion\Clientes\CatalogoClientes;
 use App\Support\Simulacion\Clientes\ClientesVirtuales;
 use App\Support\Simulacion\Clientes\DecisionesCliente;
 use App\Support\Simulacion\Escenarios\CatalogoEscenarios;
+use App\Support\Simulacion\Escenarios\EconomiaSimulada;
 use App\Support\Simulacion\Escenarios\Escenarios;
 use App\Support\Simulacion\Motor\BloqueoEscriturasReales;
 use App\Support\Simulacion\Motor\ControlMotor;
@@ -34,6 +37,7 @@ use App\Support\Simulacion\Personal\Empleados;
 use App\Support\Simulacion\Personal\Nomina;
 use App\Support\Simulacion\Tiempo\RelojNegocio;
 use App\Support\Simulacion\Tiempo\RelojVirtual;
+use App\Support\Ventas\Devoluciones;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
@@ -80,6 +84,10 @@ final class Intervenciones
         'prioridad' => ['texto' => 'Cambiar una prioridad de atención', 'grupo' => 'Operación'],
         'condicion_economica' => ['texto' => 'Modificar una condición económica', 'grupo' => 'Economía'],
         'promocion' => ['texto' => 'Aplicar una promoción', 'grupo' => 'Economía'],
+        // Fase 1 (S5): operan con los mismos servicios que las pantallas de Inventario y Ventas.
+        'precios' => ['texto' => 'Modificar precios de venta', 'grupo' => 'Economía'],
+        'stock' => ['texto' => 'Cambiar el stock de un artículo', 'grupo' => 'Operación'],
+        'devolucion' => ['texto' => 'Registrar una devolución de venta', 'grupo' => 'Clientes'],
     ];
 
     public const FALLAS = ['caida_sistema', 'falla_internet', 'ausencia_empleados', 'sobrecarga_taller', 'demoras_reparacion', 'falta_repuestos', 'problemas_caja',
@@ -128,6 +136,10 @@ final class Intervenciones
             'prioridad' => ['tarea' => ['required', Rule::in(array_keys(CatalogoPersonal::TAREAS))], 'puntos' => ['required', 'integer', 'min:-50', 'max:50']],
             'condicion_economica' => ['condicion' => ['required', Rule::in(self::ECONOMICAS)]] + $nivel + $duracion,
             'promocion' => ['descuento_pct' => ['required', 'integer', 'min:1', 'max:40'], 'duracion_min' => ['required', 'integer', 'min:1', 'max:43200']],
+            'precios' => ['alcance' => ['required', Rule::in(['articulo', 'todos'])], 'articulo_id' => ['nullable', 'required_if:alcance,articulo', 'integer'],
+                'porcentaje' => ['required', 'numeric', 'min:-50', 'max:300', 'not_in:0']],
+            'stock' => ['articulo_id' => ['required', 'integer'], 'cantidad' => ['required', 'integer', 'min:-500', 'max:500', 'not_in:0'], 'motivo' => ['nullable', 'string', 'max:200']],
+            'devolucion' => ['venta_id' => ['nullable', 'integer'], 'motivo' => ['required', 'string', 'min:3', 'max:200'], 'destino' => ['nullable', Rule::in(['stock', 'revision'])]],
             default => [],
         };
     }
@@ -219,6 +231,9 @@ final class Intervenciones
         }
         if (! empty($p['articulo_id']) && ! ArticuloInventario::query()->whereKey($p['articulo_id'])->exists()) {
             throw ValidationException::withMessages(['parametros.articulo_id' => 'Ese artículo no existe en la demo.']);
+        }
+        if (! empty($p['venta_id']) && ! Venta::query()->whereKey($p['venta_id'])->exists()) {
+            throw ValidationException::withMessages(['parametros.venta_id' => 'Esa venta no existe en la demo.']);
         }
         if (! empty($p['orden_id']) && ! OrdenReparacion::query()->whereKey($p['orden_id'])->exists()) {
             throw ValidationException::withMessages(['parametros.orden_id' => 'Esa orden no existe en la demo.']);
@@ -453,6 +468,24 @@ final class Intervenciones
                 return ['resultado' => trim(($terminados ? 'Terminó: '.implode(', ', $terminados).'. ' : '').($ayudas ? "Se destrabaron {$ayudas} tarea(s) que esperaban ayuda." : '')),
                     'efecto' => ['escenarios' => $terminados, 'tareas' => $ayudas]];
 
+            case 'precios':
+                return self::precios($p);
+
+            case 'stock':
+                $a = ArticuloInventario::query()->find($p['articulo_id']) ?? throw ValidationException::withMessages(['articulo' => 'El artículo ya no existe.']);
+                $antes = (int) $a->stock;
+                if ($antes + (int) $p['cantidad'] < 0) {
+                    throw ValidationException::withMessages(['cantidad' => Stock::nombre($a)." tiene {$antes} u.: no se pueden quitar ".abs((int) $p['cantidad']).'.']);
+                }
+                // Mismo movimiento que un ajuste de Inventario: queda en el historial de stock con su motivo.
+                Stock::mover($a, (int) $p['cantidad'], 'ajuste_manual', null, EconomiaSimulada::administracion(),
+                    'Intervención de la simulación: '.($p['motivo'] ?? ((int) $p['cantidad'] > 0 ? 'ingreso de stock' : 'baja de stock')));
+
+                return ['resultado' => Stock::nombre($a).": stock {$antes} → ".(int) $a->fresh()->stock, 'efecto' => ['articulo_id' => $a->id, 'antes' => $antes, 'despues' => (int) $a->fresh()->stock]];
+
+            case 'devolucion':
+                return self::devolucion($p, $i);
+
             case 'prioridad':
                 $pp = SimulacionPersonal::paraActualizar();
                 $cfg = $pp->config ?? [];
@@ -572,6 +605,56 @@ final class Intervenciones
             'efecto' => ['escenarios' => $terminados]];
     }
 
+    /** S5: cambia el precio de venta como la pantalla de Inventario (actualiza el artículo); uno o todos los activos. */
+    private static function precios(array $p): array
+    {
+        $articulos = $p['alcance'] === 'articulo'
+            ? ArticuloInventario::query()->whereKey($p['articulo_id'])->get()
+            : ArticuloInventario::query()->where('activo', true)->where('precio_venta', '>', 0)->orderBy('id')->limit(2000)->get();
+        if ($articulos->isEmpty()) {
+            throw ValidationException::withMessages(['articulo' => 'No hay artículos para cambiarles el precio.']);
+        }
+        $factor = 1 + (float) $p['porcentaje'] / 100;
+        $cambios = [];
+        foreach ($articulos as $a) {
+            $antes = Dinero::normalizar((string) $a->getRawOriginal('precio_venta'));
+            $nuevo = Dinero::normalizar(number_format(max(1, round((float) $antes * $factor)), 2, '.', ''));
+            $a->update(['precio_venta' => $nuevo]);
+            $cambios[] = ['articulo_id' => $a->id, 'antes' => $antes, 'despues' => $nuevo];
+        }
+        $signo = $p['porcentaje'] > 0 ? '+' : '';
+
+        return ['resultado' => count($cambios).' artículo(s): precio de venta '.$signo.$p['porcentaje'].' %'
+            .(count($cambios) === 1 ? ' ($ '.number_format((float) $cambios[0]['antes'], 0, ',', '.').' → $ '.number_format((float) $cambios[0]['despues'], 0, ',', '.').')' : ''),
+            'efecto' => ['porcentaje' => (float) $p['porcentaje'], 'articulos' => count($cambios), 'muestra' => array_slice($cambios, 0, 20)]];
+    }
+
+    /**
+     * S5: devolución de una venta con el flujo real (Devoluciones::registrar: stock, saldo o
+     * reintegro por caja y, al sincronizar, sus asientos). Sin venta indicada se toma la última
+     * con productos para devolver. El token evita registrarla dos veces.
+     */
+    private static function devolucion(array $p, SimulacionIntervencion $i): array
+    {
+        $venta = ! empty($p['venta_id']) ? Venta::query()->find($p['venta_id'])
+            : Venta::query()->where('estado', '!=', 'anulada')->whereHas('detalles', fn ($q) => $q->whereColumn('cantidad_devuelta', '<', 'cantidad'))->orderByDesc('id')->first();
+        if ($venta === null) {
+            throw ValidationException::withMessages(['venta' => 'No hay ventas con productos para devolver.']);
+        }
+        $detalle = $venta->detalles()->whereColumn('cantidad_devuelta', '<', 'cantidad')->orderBy('id')->first()
+            ?? throw ValidationException::withMessages(['venta' => "La venta {$venta->numero} ya no tiene productos para devolver."]);
+        // Se reintegra por el medio con que se cobró (los medios internos, como saldo o cambio, van en efectivo).
+        $medio = DB::table('venta_pagos')->where('venta_id', $venta->id)->orderBy('id')->value('medio');
+        $medio = in_array($medio, ['efectivo', 'transferencia', 'tarjeta'], true) ? $medio : 'efectivo';
+        $d = Devoluciones::registrar($venta, [
+            'token' => 'sim-intervencion-'.$i->id, 'motivo' => 'Simulación: '.$p['motivo'], 'modalidad' => $venta->cliente_id ? 'saldo' : 'reintegro', 'medio' => $medio,
+            'items' => [['detalle_id' => $detalle->id, 'cantidad' => 1, 'destino' => $p['destino'] ?? 'stock']],
+        ], EconomiaSimulada::administracion());
+
+        return ['resultado' => "Devolución de 1 u. de «{$detalle->descripcion}» de la venta {$venta->numero}: $ ".number_format((float) $d->getRawOriginal('importe'), 0, ',', '.')
+            .($venta->cliente_id ? ' (saldo a favor del cliente)' : ' (reintegro por caja)'), 'efecto' => ['venta_id' => $venta->id, 'devolucion_id' => $d->id, 'importe' => (string) $d->getRawOriginal('importe')]];
+    }
+
     /** Si el local está cerrado, los clientes llegan en la próxima apertura. */
     private static function abiertoDesde(?SimulacionCorrida $corrida, CarbonImmutable $t): CarbonImmutable
     {
@@ -660,7 +743,8 @@ final class Intervenciones
             $partes[] = (CatalogoEscenarios::CONDICIONES[$p['condicion']]['texto'] ?? $p['condicion']).(isset($p['intensidad']) ? " {$p['intensidad']}/5" : '');
         }
         foreach (['presupuesto' => '$ %s', 'paciencia_min' => '%s min', 'clientes' => '%s clientes', 'dias' => '%s días', 'descuento_pct' => '%s %%', 'duracion_min' => 'por %s min',
-            'puntos' => '%s puntos', 'motivo' => '%s', 'tarea' => '%s', 'accion' => '%s'] as $k => $fmt) {
+            'puntos' => '%s puntos', 'motivo' => '%s', 'tarea' => '%s', 'accion' => '%s', 'articulo_id' => 'artículo #%s', 'venta_id' => 'venta #%s',
+            'porcentaje' => 'precio %s %%', 'cantidad' => '%s u.'] as $k => $fmt) {
             if (isset($p[$k]) && $p[$k] !== '') {
                 $partes[] = sprintf($fmt, is_numeric($p[$k]) && $k === 'presupuesto' ? number_format((float) $p[$k], 0, ',', '.') : $p[$k]);
             }

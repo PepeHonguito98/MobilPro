@@ -262,7 +262,8 @@ test('logo: se sube validado, se reemplaza borrando el anterior y se vuelve al p
 
     $this->actingAs($this->user)->post(route('panel.ajustes.logo', 'menu'), ['logo' => UploadedFile::fake()->createWithContent('nuevo.png', e13Png(48, 48))]);
     Apariencia::olvidar();
-    Storage::disk('local')->assertMissing($primero);
+    // P02: el anterior queda en el historial (se puede volver a esa versión); se borra cuando ya nadie lo usa.
+    Storage::disk('local')->assertExists($primero);
     Storage::disk('local')->assertExists(Apariencia::rutaLogo('menu'));
 
     // Inválidos: SVG, demasiado chico, tipo desconocido.
@@ -274,7 +275,8 @@ test('logo: se sube validado, se reemplaza borrando el anterior y se vuelve al p
 
     $this->actingAs($this->user)->delete(route('panel.ajustes.logo.quitar', 'menu'));
     Apariencia::olvidar();
-    expect(Apariencia::rutaLogo('menu'))->toBeNull()->and(Storage::disk('local')->allFiles('marca'))->toBe([]);
+    expect(Apariencia::rutaLogo('menu'))->toBeNull()->and(Apariencia::logoUrl('menu'))->toEndWith('/marca/mobil-xpress/horizontal-1-color.svg')
+        ->and(Storage::disk('local')->allFiles('marca'))->toHaveCount(2);
 });
 
 test('sin el permiso de administrar no se cambian ajustes; nadie se quita a sí mismo ese permiso', function () {

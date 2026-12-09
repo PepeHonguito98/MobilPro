@@ -41,6 +41,10 @@ type ArticuloForm = {
     con_marco: boolean;
     color: string | null;
     calidad: string | null;
+    /** Complemento P01. */
+    categoria?: string;
+    /** Nombre propio (insumos, accesorios y otros). */
+    nombre?: string | null;
     dispositivos: DispositivoOpcion[];
     proveedores: ProveedorDeArticulo[];
 };
@@ -55,7 +59,17 @@ type Props = {
     marcas: MarcaOpcion[];
     proveedores: ProveedorOpcion[];
     calidades: string[];
+    /** Complemento P01: categorías del inventario (null si la base todavía no tiene la migración). */
+    categorias?: Record<string, string> | null;
+    /** Categorías con nombre propio y marca/modelo opcionales (insumo, accesorio, otro). */
+    categorias_libres?: string[];
 };
+
+/** Categoría de un artículo nuevo: la del filtro del listado (?categoria=) o «modulo». */
+function categoriaInicial(categorias: Record<string, string> | null): string {
+    const pedida = typeof window === 'undefined' ? '' : (new URLSearchParams(window.location.search).get('categoria') ?? '');
+    return categorias && pedida in categorias ? pedida : 'modulo';
+}
 
 /** Sugerencias del campo color (se puede escribir otro). Negro no aparece: es el valor por defecto. */
 const COLORES = ['Blanco', 'Azul', 'Dorado', 'Plata', 'Rojo', 'Verde', 'Violeta', 'Rosa', 'Gris'];
@@ -79,7 +93,16 @@ function Seccion(props: ComponentProps<typeof SeccionPlegable>) {
     return <SeccionPlegable {...props} />;
 }
 
-export default function Form({ articulo, volver, marcas: marcasIniciales, proveedores, calidades, foto }: Props) {
+export default function Form({
+    articulo,
+    volver,
+    marcas: marcasIniciales,
+    proveedores,
+    calidades,
+    categorias = null,
+    categorias_libres = [],
+    foto,
+}: Props) {
     const editando = articulo !== null;
     // Las marcas creadas desde el formulario se suman a la lista sin recargar la página.
     const [marcas, setMarcas] = useState(marcasIniciales);
@@ -97,12 +120,17 @@ export default function Form({ articulo, volver, marcas: marcasIniciales, provee
         con_marco: articulo?.con_marco ?? false,
         color: articulo?.color ?? '', // vacío = negro
         calidad: articulo?.calidad ?? '',
+        // Complemento P01: un artículo nuevo se crea en la categoría elegida en el listado (?categoria=), si vino.
+        categoria: articulo?.categoria ?? categoriaInicial(categorias),
+        nombre: articulo?.nombre ?? articulo?.texto_original ?? '',
         dispositivos: articulo?.dispositivos ?? ([] as DispositivoOpcion[]),
         proveedores: articulo?.proveedores ?? ([] as ProveedorDeArticulo[]),
         volver, // viaja con el formulario para que Laravel sepa a dónde volver
     });
 
     const err = errors as Record<string, string | undefined>;
+    // Insumos, accesorios y otros: nombre escrito; marca y modelo opcionales.
+    const libre = categorias_libres.includes(data.categoria);
 
     // Laravel recibe solo ids: marca, modelo principal y compatibles adicionales.
     transform(({ marca, principal, ...d }) => ({
@@ -156,8 +184,21 @@ export default function Form({ articulo, volver, marcas: marcasIniciales, provee
 
                 <Seccion titulo="Datos del artículo" obligatoria>
                     <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                        {libre && (
+                            <div className="md:col-span-2">
+                                <Campo label="Nombre" error={err.nombre}>
+                                    <input
+                                        value={data.nombre}
+                                        onChange={(e) => setData('nombre', e.target.value)}
+                                        maxLength={120}
+                                        placeholder="Ej.: Alcohol isopropílico 1 L, Cable USB-C, Funda…"
+                                        className={inputClase}
+                                    />
+                                </Campo>
+                            </div>
+                        )}
                         <div>
-                            <span className="mb-1.5 block text-sm font-medium text-gray-700">Marca</span>
+                            <span className="mb-1.5 block text-sm font-medium text-gray-700">{libre ? 'Marca (opcional)' : 'Marca'}</span>
                             <SelectorMarca
                                 marcas={marcas}
                                 valor={data.marca}
@@ -174,7 +215,9 @@ export default function Form({ articulo, volver, marcas: marcasIniciales, provee
                             />
                         </div>
                         <div>
-                            <span className="mb-1.5 block text-sm font-medium text-gray-700">Modelo principal</span>
+                            <span className="mb-1.5 block text-sm font-medium text-gray-700">
+                                {libre ? 'Modelo compatible (opcional)' : 'Modelo principal'}
+                            </span>
                             <SelectorModelo
                                 marca={data.marca}
                                 valor={data.principal}
@@ -189,10 +232,21 @@ export default function Form({ articulo, volver, marcas: marcasIniciales, provee
                                 error={err.dispositivo_principal_id}
                             />
                         </div>
-                        {articulo?.texto_original && (
+                        {articulo?.texto_original && !libre && (
                             <p className="text-xs text-gray-500 md:col-span-2">
                                 Texto original (referencia, no se edita): <span className="font-medium text-gray-700">{articulo.texto_original}</span>
                             </p>
+                        )}
+                        {categorias && (
+                            <Campo label="Categoría" error={err.categoria}>
+                                <select value={data.categoria} onChange={(e) => setData('categoria', e.target.value)} className={inputClase}>
+                                    {Object.entries(categorias).map(([clave, nombre]) => (
+                                        <option key={clave} value={clave}>
+                                            {nombre}
+                                        </option>
+                                    ))}
+                                </select>
+                            </Campo>
                         )}
                         <Campo label="Calidad" error={err.calidad}>
                             <select value={data.calidad} onChange={(e) => setData('calidad', e.target.value)} className={inputClase}>

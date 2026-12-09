@@ -14,6 +14,7 @@ use App\Support\Simulacion\Personal\CatalogoPersonal;
 use App\Support\Simulacion\Personal\Empleados;
 use App\Support\Simulacion\Personal\Nomina;
 use App\Support\Simulacion\Personal\Personal;
+use App\Support\Simulacion\Personal\UsuariosVirtuales;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -181,6 +182,8 @@ class PersonalController extends Controller
                 'intervenciones' => SimulacionEmpleadoTarea::query()->where('estado', 'intervencion')->count(),
                 'en_curso' => SimulacionEmpleadoTarea::query()->where('estado', 'en_curso')->count(),
             ],
+            // S9: tareas que ningún empleado activo puede hacer (capacidad o permiso de MobilPro).
+            'sin_cobertura' => UsuariosVirtuales::sinCobertura(),
             'recientes' => $recientes->map(fn ($t) => [
                 'id' => $t->id, 'empleado' => $nombres[$t->empleado_id] ?? '—', 'tipo' => CatalogoPersonal::TAREAS[$t->tipo]['texto'] ?? $t->tipo, 'estado' => $t->estado,
                 'referencia' => $t->datos['referencia'] ?? null, 'fin' => $t->fin?->toIso8601String(), 'minutos' => $t->minutos_reales, 'error' => $t->con_error,

@@ -2,6 +2,7 @@
 
 namespace App\Support\Demo;
 
+use App\Support\Simulacion\Personal\UsuariosVirtuales;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -192,6 +193,8 @@ final class PreparadorDemo
                 ]);
             }
         }
+        // S6: los actores compartidos tienen su rol de MobilPro en la demo (sus permisos se controlan como los de cualquier usuario).
+        UsuariosVirtuales::rolesActores();
     }
 
     private static function copiarTabla(string $real, string $tabla): int

@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Support\Actividad\EventosNegocio;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
+use App\Support\Clientes\Excedente;
 use App\Support\Esquema\Correcciones;
 use App\Support\Finanzas\Caja;
 use Illuminate\Support\Facades\DB;
@@ -44,7 +45,7 @@ final class PagosOrden
      * @param  list<array{medio: string, importe: string}>  $lista
      * @return list<OrdenPago>
      */
-    public static function registrar(OrdenReparacion $orden, ?string $tipo, array $lista, User $usuario, ?string $token = null, ?string $observaciones = null): array
+    public static function registrar(OrdenReparacion $orden, ?string $tipo, array $lista, User $usuario, ?string $token = null, ?string $observaciones = null, ?string $excedente = null): array
     {
         if ($lista === []) {
             throw ValidationException::withMessages(['importe' => 'Escribí el importe del pago.']);
@@ -56,7 +57,7 @@ final class PagosOrden
             }
         }
 
-        return DB::transaction(function () use ($orden, $tipo, $lista, $usuario, $token, $observaciones) {
+        return DB::transaction(function () use ($orden, $tipo, $lista, $usuario, $token, $observaciones, $excedente) {
             $orden = OrdenReparacion::query()->lockForUpdate()->findOrFail($orden->id);
             // Base sin la migración de correcciones: sin libro de pagos ni recargos (regla anterior).
             $migrada = Correcciones::migrada();
@@ -72,6 +73,17 @@ final class PagosOrden
                 throw ValidationException::withMessages(['importe' => 'Para registrar una seña o un pago, la orden necesita un importe de referencia: precio informado, cotización o autorización.']);
             }
             $suma = array_reduce($lista, fn ($s, $p) => Dinero::sumar($s, $p['importe']), '0.00');
+            // Pago mayor que el saldo: el usuario elige vuelto o a cuenta del cliente (Excedente).
+            $reparto = ['pagos' => $lista, 'excedente' => '0.00', 'vuelto' => '0.00', 'a_cuenta' => []];
+            if (Dinero::comparar($suma, $r['saldo']) > 0 && $excedente !== null) {
+                $reparto = Excedente::repartir($lista, $r['saldo'], $excedente, $orden->cliente !== null, 'importe');
+                $lista = $reparto['pagos'];
+                if ($lista === []) {
+                    // Sin saldo pendiente no hay pago de la orden: el dinero a favor se carga en la cuenta del cliente.
+                    throw ValidationException::withMessages(['importe' => 'La orden no tiene saldo pendiente. Para dejar dinero a favor, registralo en la cuenta corriente del cliente.']);
+                }
+                $suma = array_reduce($lista, fn ($s, $p) => Dinero::sumar($s, $p['importe']), '0.00');
+            }
             if (Dinero::comparar($suma, $r['saldo']) > 0) {
                 throw ValidationException::withMessages(['importe' => 'El pago ('.Dinero::formatear($suma).') supera el saldo pendiente de la orden ('.Dinero::formatear($r['saldo']).').']);
             }
@@ -84,7 +96,7 @@ final class PagosOrden
                 throw ValidationException::withMessages(['tipo' => 'La orden ya tiene el importe aprobado: registralo como pago.']);
             }
 
-            $operacion = count($lista) > 1 ? Caja::nuevaOperacion() : null;
+            $operacion = count($lista) + count($reparto['a_cuenta']) > 1 ? Caja::nuevaOperacion() : null;
             $concepto = OrdenPago::TIPOS[$tipo]." {$orden->numero}";
             $registrados = [];
             foreach ($lista as $i => $p) {
@@ -102,10 +114,11 @@ final class PagosOrden
                     ], $usuario, $orden);
                 }
                 $movimiento = CuentaCorriente::registrarIngreso($orden->cliente, $total, $concepto,
-                    'Medio: '.$nombreMedio.(Dinero::esPositivo($recargo) ? ' (incluye recargo '.Dinero::formatear($recargo).')' : ''), $usuario, $orden);
+                    'Medio: '.$nombreMedio.(Dinero::esPositivo($recargo) ? ' (incluye recargo '.Dinero::formatear($recargo).')' : '').(isset($p['nota']) ? ". {$p['nota']}" : ''), $usuario, $orden);
                 Caja::registrar([
                     'tipo' => 'cobro_orden', 'importe' => $total, 'medio' => $p['medio'], 'concepto' => $concepto,
                     'origen' => $orden, 'referencia' => $movimiento, 'cliente_movimiento_id' => $movimiento->id, 'operacion' => $operacion,
+                    'observaciones' => $p['nota'] ?? null,
                 ], $usuario);
                 EventosNegocio::pagoRegistrado($orden, $total, $p['medio'], $usuario);
                 if (! $migrada) {
@@ -115,9 +128,13 @@ final class PagosOrden
                     'orden_id' => $orden->id, 'tipo' => $tipo, 'medio' => $p['medio'], 'importe' => $p['importe'],
                     'recargo_porcentaje' => $porcentaje, 'recargo_importe' => $recargo, 'total_cobrado' => $total, 'operacion' => $operacion,
                     'cliente_movimiento_id' => $movimiento->id, 'recargo_movimiento_id' => $cargoRecargo?->id, 'user_id' => $usuario->id,
-                    'fecha' => now(), 'observaciones' => $observaciones !== null && trim($observaciones) !== '' ? mb_substr(trim($observaciones), 0, 255) : null,
+                    'fecha' => now(), 'observaciones' => ($o = trim(trim((string) $observaciones).' '.($p['nota'] ?? ''))) !== '' ? mb_substr($o, 0, 255) : null,
                     'token' => $token !== null ? $token.($i > 0 ? ':'.$i : '') : null,
                 ]);
+            }
+
+            if ($reparto['a_cuenta'] !== []) {
+                Excedente::acreditar($orden->cliente, $reparto['a_cuenta'], "Orden {$orden->numero}", $usuario, $orden, $operacion);
             }
 
             return $registrados;

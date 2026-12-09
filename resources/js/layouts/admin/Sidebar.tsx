@@ -24,6 +24,7 @@ import { Link, usePage } from "@inertiajs/react";
 import type { ReactNode } from "react";
 import { route } from "ziggy-js";
 import { usePuede } from "@/lib/permisos";
+import LogoMarca from "@/components/marca/LogoMarca";
 import type { NavItem } from "./navigation";
 import { adminItems as todosAdmin, navGrupos as todosGrupos } from "./navigation";
 
@@ -54,14 +55,21 @@ export default function Sidebar({ collapsed, mobileOpen, onNavigate }: Props) {
     // La opción activa: la que coincide con la dirección más larga.
     const todas = [...navGrupos.flatMap((g) => g.items), ...adminItems];
     const ruta = (item: NavItem) => new URL(route(item.route)).pathname;
+    // P01: una opción puede abarcar otras secciones (Taller = tablero, órdenes y pactadas).
+    const coincide = (item: NavItem): number =>
+        Math.max(
+            0,
+            ...[item.route, ...(item.activoEn ?? [])].map((nombre) => {
+                const r = new URL(route(nombre)).pathname;
+                return currentPath === r ||
+                    (r !== "/panel" && currentPath.startsWith(r + "/"))
+                    ? r.length
+                    : 0;
+            }),
+        );
     const activa = todas
-        .filter(
-            (item) =>
-                currentPath === ruta(item) ||
-                (ruta(item) !== "/panel" &&
-                    currentPath.startsWith(ruta(item) + "/")),
-        )
-        .sort((a, b) => ruta(b).length - ruta(a).length)[0];
+        .filter((item) => coincide(item) > 0)
+        .sort((a, b) => coincide(b) - coincide(a))[0];
     const esActivo = (item: NavItem) => activa?.route === item.route;
 
     return (
@@ -87,11 +95,7 @@ export default function Sidebar({ collapsed, mobileOpen, onNavigate }: Props) {
                     {/* Expandido (y siempre en móvil) */}
                     <span className={collapsed ? "lg:hidden" : ""}>
                         {logos?.menu ? (
-                            <img
-                                src={logos.menu}
-                                alt="MobilPro"
-                                className="h-9 max-w-[200px] object-contain"
-                            />
+                            <LogoMarca logo={logos.menu} tipo="menu" alt="Inicio" />
                         ) : (
                             <LogoPredeterminado conNombre />
                         )}
@@ -100,11 +104,7 @@ export default function Sidebar({ collapsed, mobileOpen, onNavigate }: Props) {
                     {collapsed && (
                         <span className="hidden lg:block">
                             {logos?.compacto ? (
-                                <img
-                                    src={logos.compacto}
-                                    alt="MobilPro"
-                                    className="size-9 object-contain"
-                                />
+                                <LogoMarca logo={logos.compacto} tipo="compacto" alt="Inicio" />
                             ) : (
                                 <LogoPredeterminado />
                             )}

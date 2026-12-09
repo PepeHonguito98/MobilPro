@@ -8,6 +8,7 @@ use App\Support\Clientes\Dinero;
 use App\Support\Finanzas\Caja;
 use App\Support\Finanzas\Indicadores;
 use App\Support\Ordenes\Tecnicos;
+use App\Support\Simulacion\Tiempo\RelojNegocio;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
@@ -218,6 +219,6 @@ final class Rendimiento
             return (int) $t->segundos;
         }
 
-        return max(0, (int) Carbon::parse($t->inicio, 'UTC')->diffInSeconds($t->fin ? Carbon::parse($t->fin, 'UTC') : now(), true));
+        return max(0, (int) Carbon::parse($t->inicio, 'UTC')->diffInSeconds($t->fin ? Carbon::parse($t->fin, 'UTC') : RelojNegocio::operativo(), true));
     }
 }

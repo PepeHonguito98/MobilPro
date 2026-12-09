@@ -105,9 +105,14 @@ final class Negocio
         return $semana;
     }
 
+    /**
+     * Nombre comercial que se muestra (imagen de la orden, mensajes y comprobantes). Si la
+     * configuración de marca activa (Ajustes → Apariencia) define el suyo, manda ese; si no,
+     * el de Ajustes → Negocio (o el de config/taller.php).
+     */
     public static function nombreComercial(): string
     {
-        return self::leer()['nombre_comercial'];
+        return Apariencia::nombreComercialActivo() ?? self::leer()['nombre_comercial'];
     }
 
     public static function terminosUrl(): ?string

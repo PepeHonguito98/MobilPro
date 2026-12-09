@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Support\Str;
 
 /** Tipo de trabajo / falla principal (lista configurable desde Ajustes). */
 class TipoTrabajo extends Model
@@ -24,7 +25,23 @@ class TipoTrabajo extends Model
         'backup' => ['texto' => '¿Qué información?', 'opciones' => ['toda' => 'Toda la información', 'fotos' => 'Solamente fotos']],
         'paso' => ['texto' => 'Alcance de la transferencia', 'opciones' => null],
         'virus' => ['texto' => 'Observaciones', 'opciones' => null],
+        // P01d: «Otro» pide el trabajo concreto («Cambio de FPC»). Es la descripción principal.
+        'otro' => ['texto' => 'Detallar trabajo a realizar', 'opciones' => null],
     ];
+
+    /**
+     * P01d: clave de aclaración del tipo. «Otro» se reconoce por su nombre (no se cambia el
+     * registro ni su id: las estadísticas por tipo siguen igual).
+     */
+    public static function claveDetalle(string $nombre, ?string $detalle): ?string
+    {
+        return $detalle ?? (self::esOtro($nombre) ? 'otro' : null);
+    }
+
+    public static function esOtro(string $nombre): bool
+    {
+        return Str::lower(Str::ascii(trim($nombre))) === 'otro';
+    }
 
     protected function casts(): array
     {
@@ -46,6 +63,9 @@ class TipoTrabajo extends Model
     {
         if ($detalle === null || $detalle === '') {
             return $this->nombre;
+        }
+        if (self::esOtro($this->nombre)) {
+            return $detalle; // «Cambio de FPC», no «Otro (Cambio de FPC)»
         }
         $texto = self::DETALLES[$this->detalle]['opciones'][$detalle] ?? $detalle;
 

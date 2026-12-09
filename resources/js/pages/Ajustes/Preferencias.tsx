@@ -13,7 +13,7 @@ import { route } from 'ziggy-js';
 import { AvisoExito, botonPrimario, botonSecundario } from '@/components/clientes/ui';
 import Seccion from '@/components/ui/Seccion';
 import AdminLayout from '@/layouts/AdminLayout';
-import { InterruptorModo, useModo } from '@/lib/modo';
+import { DETALLE_AVANZADO, InterruptorModo, RESUMEN_MODO, useModo } from '@/lib/modo';
 import { usePuede } from '@/lib/permisos';
 
 type Props = {
@@ -41,12 +41,18 @@ export default function Preferencias({ modo_simulacion, escenarios }: Props) {
                 <Seccion titulo="Modo de la interfaz" resumen={modo === 'simple' ? 'Simple' : 'Avanzado'}>
                     <div className="space-y-3 text-sm text-gray-700">
                         <InterruptorModo />
+                        <p>{RESUMEN_MODO}</p>
                         <p>
-                            <strong>Simple</strong>: cada pantalla muestra lo esencial para el trabajo del día. <strong>Avanzado</strong>: además,
-                            filtros finos, libros contables completos, historiales y gráficos.
+                            <strong>Simple</strong>: cada pantalla muestra lo esencial para el trabajo del día. <strong>Avanzado</strong> agrega:
                         </p>
+                        <ul className="list-disc space-y-1 pl-5">
+                            {DETALLE_AVANZADO.map((d) => (
+                                <li key={d}>{d}</li>
+                            ))}
+                        </ul>
                         <p className="text-xs text-gray-500">
-                            Es solo una forma de ver: no cambia lo que tu usuario puede hacer. Los permisos los define tu rol, en los dos modos.
+                            Es solo una forma de ver: no borra ni cambia datos, y no cambia lo que tu usuario puede hacer (eso lo define tu rol, igual
+                            en los dos modos). Se guarda para tu usuario; cada persona elige el suyo.
                         </p>
                     </div>
                 </Seccion>

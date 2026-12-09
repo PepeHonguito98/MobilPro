@@ -38,11 +38,7 @@ final class Finalizacion
         if (! VerificacionEquipo::verificado($orden)) {
             $faltan[] = 'Un técnico tiene que verificar los datos del equipo (marca, modelo, versión e identificadores).';
         }
-        if ($orden->estado === 'en_reparacion') {
-            $faltan[] = 'Completá el checklist de control de calidad.';
-        } elseif ($orden->estado === 'en_control_calidad' && ($b = ControlCalidad::bloqueoLista($orden)) !== null) {
-            $faltan[] = $b;
-        }
+        // P01c: el control de calidad es opcional (no aparece como pendiente).
 
         return $faltan;
     }

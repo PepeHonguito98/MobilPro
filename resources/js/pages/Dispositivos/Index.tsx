@@ -54,7 +54,26 @@ type Dispositivo = {
     stock: number | null;
     stock_minimo: number | null;
     precio: number | null;
+    /** P01 v3: clave del tipo de equipo (null = se deduce del modelo). */
+    tipo_equipo?: string | null;
 };
+
+/** P01 v3: nombre de cada tipo (si el servidor no manda «tipos»). */
+const NOMBRE_TIPO: Record<string, string> = {
+    celular: 'Celular',
+    tablet: 'Tablet',
+    reloj: 'Reloj inteligente',
+    laptop: 'Notebook',
+    consola: 'Consola',
+    televisor: 'Televisor',
+    otro: 'Otro',
+};
+
+function ChipTipo({ tipo, tipos }: { tipo?: string | null; tipos: { clave: string; nombre: string }[] }) {
+    if (!tipo) return null;
+    const nombre = tipos.find((t) => t.clave === tipo)?.nombre ?? NOMBRE_TIPO[tipo] ?? tipo;
+    return <span className="ml-2 inline-flex rounded-full bg-sky-50 px-2 py-0.5 align-middle text-xs font-medium text-sky-800">{nombre}</span>;
+}
 
 type Filtros = {
     buscar: string;
@@ -76,6 +95,7 @@ type Props = {
         vista: VistaDispositivos;
         columnas: { disponibles: ColumnaDisponible[]; obligatoria: string; visibles: string[] };
     };
+    tipos?: { clave: string; nombre: string }[];
 };
 
 type EstadoStock = 'disponible' | 'bajo' | 'sin_stock' | 'sin_datos';
@@ -120,7 +140,7 @@ const COLUMNAS_TABLA: { clave: string; titulo: string; derecha?: boolean }[] = [
 const inputClase =
     'h-10 rounded-lg border border-gray-300 bg-white px-3 text-sm text-gray-700 shadow-theme-xs focus:border-brand-300 focus:ring-3 focus:ring-brand-500/10 focus:outline-none';
 
-export default function Index({ dispositivos, marcas, calendario, filtros, conteo, preferencias }: Props) {
+export default function Index({ dispositivos, marcas, calendario, filtros, conteo, preferencias, tipos = [] }: Props) {
     const { flash } = usePage().props;
     const puede = usePuede();
     const puedeEditar = puede('catalogo.editar');
@@ -327,9 +347,13 @@ export default function Index({ dispositivos, marcas, calendario, filtros, conte
                                             className="min-w-0 flex-1 text-sm font-medium break-words text-gray-800 underline decoration-gray-300 decoration-dotted underline-offset-4 hover:decoration-brand-500"
                                         >
                                             {d.nombre}
+                                            <ChipTipo tipo={d.tipo_equipo} tipos={tipos} />
                                         </Link>
                                     ) : (
-                                        <span className="min-w-0 flex-1 text-sm font-medium break-words text-gray-800">{d.nombre}</span>
+                                        <span className="min-w-0 flex-1 text-sm font-medium break-words text-gray-800">
+                                            {d.nombre}
+                                            <ChipTipo tipo={d.tipo_equipo} tipos={tipos} />
+                                        </span>
                                     )}
                                     <span
                                         className={`shrink-0 text-right text-sm whitespace-nowrap tabular-nums ${d.precio === null ? 'text-gray-400' : 'font-medium text-gray-800'}`}
@@ -372,6 +396,7 @@ export default function Index({ dispositivos, marcas, calendario, filtros, conte
                                                 {' — '}
                                                 {d.anio ?? 'Unknown'}
                                             </span>
+                                            <ChipTipo tipo={d.tipo_equipo} tipos={tipos} />
                                         </td>
                                         {ver('codigos') && (
                                             <td className="px-4 py-3 text-xs text-gray-500">{d.codigos.length > 0 ? d.codigos.join(', ') : '—'}</td>

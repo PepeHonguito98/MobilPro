@@ -264,7 +264,8 @@ test('11. la modalidad de precio es obligatoria en el servidor y «Precio fijo»
     $this->actingAs($this->tecnico)->post(route('panel.ordenes.store'), $datos)->assertSessionDoesntHaveErrors('precio_modalidad');
 
     $tsx = file_get_contents(resource_path('js/pages/Ordenes/Create.tsx'));
-    expect($tsx)->toContain("precio_modalidad: inicial.precio_modalidad || 'fijo'")->not->toContain("'Sin precio'");
+    // P01: el predeterminado pasó a «A cotizar» (una modalidad explícita, sin importe); elegir sigue siendo obligatorio.
+    expect($tsx)->toContain("precio_modalidad: inicial.precio_modalidad || 'cotizar'")->not->toContain("'Sin precio'");
 });
 
 test('12. «¿Cómo se dañó?» (o la falla) es obligatorio y se ve en la ficha, el comprobante y el historial de la orden', function () {
@@ -390,7 +391,8 @@ test('17. cualquier técnico autorizado puede tomar una orden; sin permiso, no',
 
 test('18. tomar la orden asigna, guarda la hora, cambia el estado, registra la actividad y arranca el reloj juntos', function () {
     Carbon::setTestNow('2026-12-08 13:00:00');
-    $o = e17Orden($this->vendedor);
+    // P01d: sin precio (a cotizar) al tomarla pasa a diagnóstico; con precio iría directo a reparación.
+    $o = e17Orden($this->vendedor, ['precio_modalidad' => 'cotizar']);
     $this->actingAs($this->tecnico)->post(route('panel.ordenes.tomar', $o))->assertSessionHasNoErrors();
     $o->refresh();
     expect($o->tecnico_id)->toBe($this->tecnico->id)
@@ -506,10 +508,8 @@ test('24. el técnico verifica o corrige los datos del equipo; la corrección gu
 
     $this->actingAs($this->tecnico)->put(route('panel.ordenes.equipo.modificar', $o), ['imei1' => '12'])->assertSessionHasErrors('imei1');
     // Etapa 22: el IMEI lo cargó el vendedor (nivel 50) y el técnico es nivel 30: su corrección
-    // pide motivo y queda como solicitud; completar la versión (vacía) se aplica directo.
-    $this->actingAs($this->tecnico)->put(route('panel.ordenes.equipo.modificar', $o), ['imei1' => '356938035643817', 'variante' => '5G'])->assertSessionHasErrors('motivo');
-    $this->actingAs($this->tecnico)->put(route('panel.ordenes.equipo.modificar', $o), ['imei1' => '356938035643817', 'variante' => '5G',
-        'motivo' => 'El IMEI de la etiqueta no coincide con *#06#'])->assertSessionHasNoErrors();
+    // queda como solicitud; completar la versión (vacía) se aplica directo. P01d: el motivo es opcional.
+    $this->actingAs($this->tecnico)->put(route('panel.ordenes.equipo.modificar', $o), ['imei1' => '356938035643817', 'variante' => '5G'])->assertSessionHasNoErrors();
     $o->refresh();
     expect(VerificacionEquipo::estado($o))->toBe('modificado')->and($o->imei1)->toBe('356938035643809')->and($o->variante)->toBe('5G')
         ->and($o->equipo_verificado_por)->toBe($this->tecnico->id);
@@ -550,7 +550,8 @@ test('26. los ítems obligatorios se responden y «No corresponde» solo donde s
     expect(OrdenControlCalidad::sole()->resultado)->toBe('aprobado')->and($o->fresh()->estado)->toBe('en_control_calidad');
 });
 
-test('27. un control con observaciones no aprueba, exige el detalle y bloquea «Orden lista»', function () {
+// P01c: el control de calidad es opcional y nunca bloquea «Orden lista»; si se hace, queda registrado con su resultado.
+test('27. un control con observaciones no aprueba y exige el detalle, pero no bloquea «Orden lista» (P01c)', function () {
     $o = e17Orden($this->vendedor);
     cfHastaReparacion($o);
     VerificacionEquipo::confirmar($o, $this->tecnico);
@@ -558,8 +559,9 @@ test('27. un control con observaciones no aprueba, exige el detalle y bloquea «
     e17Checklist($o, $this->tecnico, ['audio' => ['resultado' => 'no_verificado', 'observacion' => 'El parlante no suena']], 'Cambiar parlante')->assertSessionHasNoErrors();
     expect(OrdenControlCalidad::sole()->resultado)->toBe('rechazado');
     auth()->forgetGuards();
-    $this->actingAs($this->tecnico)->post(route('panel.ordenes.lista', $o))->assertSessionHasErrors('estado');
-    expect($o->fresh()->estado)->toBe('en_control_calidad');
+    $this->actingAs($this->tecnico)->post(route('panel.ordenes.lista', $o))->assertSessionHasNoErrors();
+    expect($o->fresh()->estado)->toBe('listo_para_retirar')
+        ->and(OrdenControlCalidad::sole()->resultado)->toBe('rechazado'); // el registro del control no se toca
 });
 
 test('28. un segundo control lo hace otra persona y no borra el primero', function () {
@@ -575,27 +577,28 @@ test('28. un segundo control lo hace otra persona y no borra el primero', functi
         ->and($controles[0]->items()->count())->toBe(count(config('taller.control_calidad')));
 });
 
-test('29. con el checklist aprobado y el equipo verificado, «Orden lista» se habilita (lo controla el servidor)', function () {
+test('29. con el equipo verificado, «Orden lista» se habilita sin checklist (P01c: el control es opcional)', function () {
     $o = e17Orden($this->vendedor);
     cfHastaReparacion($o);
     auth()->forgetGuards();
-    // Sin checklist: el servidor lo rechaza, también por el cambio de estado directo.
-    $this->actingAs($this->tecnico)->post(route('panel.ordenes.lista', $o))->assertSessionHasErrors('estado');
-    $this->actingAs($this->tecnico)->post(route('panel.ordenes.estado', $o), ['estado' => 'listo_para_retirar'])->assertSessionHasErrors('estado');
-    e17Checklist($o, $this->tecnico)->assertSessionHasNoErrors();
-    // El equipo se verificó al cotizar: ya se puede.
-    auth()->forgetGuards();
-    $this->actingAs($this->tecnico)->post(route('panel.ordenes.lista', $o))->assertSessionHasNoErrors();
-    expect($o->fresh()->estado)->toBe('listo_para_retirar');
+    // El equipo se verificó al cotizar: sin checklist ya se puede, también por el cambio de estado directo.
+    $this->actingAs($this->tecnico)->post(route('panel.ordenes.estado', $o), ['estado' => 'listo_para_retirar'])->assertSessionHasNoErrors();
+    expect($o->fresh()->estado)->toBe('listo_para_retirar')
+        ->and(OrdenControlCalidad::query()->count())->toBe(0);
 });
 
 // ---------------------------------------------------------------- 30–32. Acciones finales y cotización
 
-test('30. «Sin reparación» exige un motivo y queda en el historial', function () {
-    $o = e17Orden($this->vendedor);
+test('30. «Sin reparación» con motivo opcional: si se escribe queda en el historial', function () {
+    // P01d: el motivo no es obligatorio; el historial guarda igual usuario y fecha.
+    $sinMotivo = e17Orden($this->vendedor, ['precio_modalidad' => 'cotizar']);
+    Tecnicos::tomar($sinMotivo, $this->tecnico);
+    $this->actingAs($this->tecnico)->post(route('panel.ordenes.estado', $sinMotivo), ['estado' => 'sin_reparacion'])->assertSessionHasNoErrors();
+    expect($sinMotivo->fresh()->estado)->toBe('sin_reparacion')
+        ->and($sinMotivo->historial()->reorder('id', 'desc')->first()->user_id)->toBe($this->tecnico->id);
+
+    $o = e17Orden($this->vendedor, ['precio_modalidad' => 'cotizar']);
     Tecnicos::tomar($o, $this->tecnico);
-    $this->actingAs($this->tecnico)->post(route('panel.ordenes.sin-reparacion', $o), ['motivo' => 'corto'])->assertSessionHasErrors('motivo');
-    $this->actingAs($this->tecnico)->post(route('panel.ordenes.estado', $o), ['estado' => 'sin_reparacion'])->assertSessionHasErrors();
     expect($o->fresh()->estado)->toBe('en_diagnostico');
     $this->actingAs($this->tecnico)->post(route('panel.ordenes.sin-reparacion', $o), ['motivo' => 'Placa madre en corto, sin repuesto'])->assertSessionHasNoErrors();
     expect($o->fresh()->estado)->toBe('sin_reparacion')

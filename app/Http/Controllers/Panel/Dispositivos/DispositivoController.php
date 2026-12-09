@@ -8,7 +8,9 @@ use App\Models\Dispositivo;
 use App\Models\Marca;
 use App\Support\Catalogo\IdentidadEquipo;
 use App\Support\Dispositivos\PreferenciasDispositivos;
+use App\Support\Esquema\P01v3;
 use App\Support\Inventario\NombreArticulo;
+use App\Support\Ordenes\TiposEquipo;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -117,6 +119,8 @@ class DispositivoController extends Controller
                 'codigos' => $d->codigos->pluck('codigo'),
                 'activo' => $d->activo,
                 'articulos' => $d->articulos_count,
+                // P01 v3: tipo cargado en el catálogo (null = se infiere del nombre).
+                'tipo_equipo' => $d->tipo_equipo,
                 // Vista compacta: modelo con la marca, salvo que ya la diga ("Redmi Note 8", "iPhone 11").
                 'nombre' => NombreArticulo::empiezaCon($d->modelo, $d->marca->nombre) ? $d->modelo : "{$d->marca->nombre} {$d->modelo}",
                 // Inventario comercial de equipos para la venta: todavía no existe (ver
@@ -193,18 +197,26 @@ class DispositivoController extends Controller
         $marcaId = (int) $request->query('marca_id', 0);
         // Etapa 15 (alta de órdenes): ?tipo=celular|tablet|reloj|otro filtra por tipo de equipo
         // y ?detalle=1 agrega tipo, variante 4G/5G y el código técnico que coincidió.
-        $tipo = in_array($request->query('tipo'), IdentidadEquipo::TIPOS, true) ? $request->query('tipo') : null;
+        // P01 v3: cualquier tipo de equipo (también laptop, consola, televisor o uno desactivado). Gana el tipo
+        // cargado en el catálogo; si no tiene, el que dice el nombre (IdentidadEquipo::tipo).
+        $tipo = in_array($request->query('tipo'), self::tiposValidos(), true) ? $request->query('tipo') : null;
+        $conColumna = P01v3::migrada();
         $detalle = $request->boolean('detalle');
         $resultados = Dispositivo::query()
             ->with(array_filter(['marca:id,nombre', $detalle ? 'codigos:id,dispositivo_id,codigo' : null]))
             ->when($marcaId > 0, fn ($q) => $q->where('marca_id', $marcaId))
+            // Los tipos que el nombre no permite deducir (laptop, televisor, consola…) se buscan solo por la
+            // columna: así los celulares sin tipo cargado no ocupan el límite de 200.
+            ->when($tipo && $conColumna, fn ($q) => in_array($tipo, IdentidadEquipo::TIPOS, true)
+                ? $q->where(fn ($q) => $q->where('dispositivos.tipo_equipo', $tipo)->orWhereNull('dispositivos.tipo_equipo'))
+                : $q->where('dispositivos.tipo_equipo', $tipo))
             ->buscar($texto)
             // Primero los que coinciden por modelo comercial; los encontrados solo por código, después.
             ->ordenRelevancia($texto)
             ->orderBy('dispositivos.id')
             ->limit($tipo ? 200 : 50)
             ->get()
-            ->when($tipo, fn ($c) => $c->filter(fn ($d) => IdentidadEquipo::tipo($d->modelo) === $tipo))
+            ->when($tipo, fn ($c) => $c->filter(fn (Dispositivo $d) => $d->tipoEfectivo() === $tipo))
             // Dentro de cada grupo de relevancia, orden "natural" por marca y modelo.
             ->sortBy([
                 fn ($a, $b) => self::relevancia($a, $texto) <=> self::relevancia($b, $texto),
@@ -228,7 +240,7 @@ class DispositivoController extends Controller
 
         return response()->json($resultados->map(fn ($d) => [
             'id' => $d->id, 'marca' => $d->marca->nombre, 'modelo' => $d->modelo,
-            'tipo' => IdentidadEquipo::tipo($d->modelo),
+            'tipo' => $d->tipoEfectivo(),
             'variante' => $variantes[$d->id] ?? null,
             'etiqueta' => IdentidadEquipo::etiqueta($d->modelo, $variantes[$d->id] ?? null),
             // El código técnico buscado, si la coincidencia fue por código (ej.: «A175» → SM-A175F).
@@ -283,12 +295,25 @@ class DispositivoController extends Controller
         };
     }
 
+    /** @return list<string> claves de tipo aceptadas por el buscador (las de siempre y todas las del catálogo de tipos) */
+    private static function tiposValidos(): array
+    {
+        return array_values(array_unique(array_merge(IdentidadEquipo::TIPOS, array_column(TiposEquipo::lista(false), 'clave'))));
+    }
+
+    /** P01 v3: tipos para el select «Tipo de equipo» (también los desactivados en la recepción). */
+    private static function tiposFormulario(): array
+    {
+        return collect(TiposEquipo::lista(false))->map(fn ($t) => ['clave' => $t['clave'], 'nombre' => $t['nombre']])->values()->all();
+    }
+
     /** Formulario vacío. */
     public function create(): Response
     {
         return Inertia::render('Dispositivos/Form', [
             'dispositivo' => null,
             'marcas' => Marca::orderBy('nombre')->get(['id', 'nombre']),
+            'tipos' => self::tiposFormulario(),
         ]);
     }
 
@@ -315,8 +340,10 @@ class DispositivoController extends Controller
                 'observaciones' => $dispositivo->observaciones,
                 'activo' => $dispositivo->activo, // solo informativo (automático)
                 'articulos' => $dispositivo->articulos()->count(),
+                'tipo_equipo' => $dispositivo->tipo_equipo,
             ],
             'marcas' => Marca::orderBy('nombre')->get(['id', 'nombre']),
+            'tipos' => self::tiposFormulario(),
         ]);
     }
 
@@ -345,7 +372,8 @@ class DispositivoController extends Controller
             'observaciones' => $request->input('observaciones'),
             // "activo" no se toca: un dispositivo nuevo nace inactivo y después lo
             // decide Dispositivo::sincronizarActivos() según sus compatibilidades.
-        ])->save();
+            // P01 v3: tipo de equipo (vacío = se infiere del nombre; si no viene en el formulario, no se toca).
+        ] + (P01v3::migrada() && $request->has('tipo_equipo') ? ['tipo_equipo' => $request->input('tipo_equipo') ?: null] : []))->save();
 
         // Reemplaza los códigos por los del formulario: borra los que se quitaron
         // y crea los nuevos (los que ya estaban se dejan como están, con su trazabilidad).

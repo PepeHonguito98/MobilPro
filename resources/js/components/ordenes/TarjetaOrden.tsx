@@ -5,11 +5,12 @@
  * Tomar y liberar los controla el servidor (Tecnicos::tomar/liberar).
  */
 import { Link, router, useForm } from '@inertiajs/react';
-import { AlertTriangle, Clock, Hand, LogOut, User } from 'lucide-react';
+import { AlertTriangle, Clock, Hand, LogOut, PackageCheck, User } from 'lucide-react';
 import { useState } from 'react';
 import { route } from 'ziggy-js';
 import { Campo, Modal, botonPrimario, botonSecundario, inputClase } from '@/components/clientes/ui';
 import RelojOrden from '@/components/ordenes/RelojOrden';
+import { usePuede } from '@/lib/permisos';
 import type { TarjetaOrden as Tarjeta } from '@/types/tablero';
 
 const PRIORIDAD: Record<Tarjeta['prioridad'], { texto: string; borde: string; etiqueta: string }> = {
@@ -28,6 +29,32 @@ export const FONDO_COLUMNA: Record<Tarjeta['columna'], string> = {
     listas: 'bg-lime-50',
 };
 
+/** P01 v3: situación de pago de una entregada (texto, sin importes). */
+const PAGO: Record<NonNullable<Tarjeta['pago']>, { texto: string; clase: string }> = {
+    pagada: { texto: 'Pagada', clase: 'bg-emerald-600 text-white' },
+    parcial: { texto: 'Pago parcial', clase: 'bg-amber-400 text-amber-950' },
+    deuda: { texto: 'Con deuda', clase: 'bg-red-600 text-white' },
+};
+
+/** P01: urgencia según la fecha prometida al cliente (texto, no solo color). */
+const URGENCIA: Record<NonNullable<Tarjeta['urgencia']>, { texto: string; clase: string } | null> = {
+    vencida: { texto: 'Vencida', clase: 'bg-red-600 text-white' },
+    proxima: { texto: 'Vence pronto', clase: 'bg-amber-200 text-amber-950' },
+    sin_fecha: { texto: 'Sin fecha prometida', clase: 'bg-gray-200 text-gray-700' },
+    en_termino: null,
+};
+
+export function Urgencia({ urgencia }: { urgencia: NonNullable<Tarjeta['urgencia']> }) {
+    const u = URGENCIA[urgencia];
+    if (!u) return null;
+    return (
+        <span className={`inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[11px] font-semibold ${u.clase}`}>
+            {urgencia === 'vencida' && <AlertTriangle className="size-3" aria-hidden />}
+            {u.texto}
+        </span>
+    );
+}
+
 export function textoDias(dias: number): string {
     return dias <= 0 ? 'Hoy' : dias === 1 ? 'Hace 1 día' : `Hace ${dias} días`;
 }
@@ -36,9 +63,27 @@ export default function TarjetaOrden({ t, puedeTomar = false }: { t: Tarjeta; pu
     const p = PRIORIDAD[t.prioridad] ?? PRIORIDAD.normal;
     const [liberando, setLiberando] = useState(false);
     const [tomando, setTomando] = useState(false);
+    // P01d: quien puede asignar (y el Admin programador) también libera órdenes de otros.
+    const puede = usePuede();
+    const puedeAsignar = puede('ordenes.asignar');
+    // P01d: lista para retirar → «Registrar entrega» directo desde la tarjeta (abre el formulario en la ficha).
+    const entregable = puede('ordenes.entregar') && ['listo_para_retirar', 'sin_reparacion'].includes(t.estado);
+    // P01 v3: lista para retirar → verde claro; entregada → gris (con «Sin reparación» y pago en color).
+    const lista = t.estado === 'listo_para_retirar';
+    const entregada = t.estado === 'entregado';
+    const fondo = lista
+        ? 'border-emerald-400 bg-emerald-100'
+        : entregada
+          ? 'border-gray-400 bg-gray-200'
+          : `border-gray-200 ${FONDO_COLUMNA[t.columna] ?? 'bg-white'}`;
+    const pago = t.pago ? PAGO[t.pago] : null;
+    const liberable =
+        (t.mia || (puedeAsignar && t.tecnico !== null)) && !['listo_para_retirar', 'sin_reparacion', 'cancelado', 'entregado'].includes(t.estado);
 
     return (
-        <article className={`rounded-lg border border-l-4 border-gray-200 ${p.borde} ${FONDO_COLUMNA[t.columna]} p-3 shadow-theme-xs`}>
+        <article
+            className={`rounded-lg border border-l-4 ${fondo} ${p.borde} p-3 shadow-theme-xs ${t.urgencia === 'vencida' && t.sector !== 'entregados' ? 'ring-2 ring-red-300' : ''}`}
+        >
             <header className="flex items-start justify-between gap-2">
                 <Link
                     href={route('panel.ordenes.show', t.id)}
@@ -48,8 +93,35 @@ export default function TarjetaOrden({ t, puedeTomar = false }: { t: Tarjeta; pu
                 </Link>
                 {t.prioridad !== 'normal' && <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${p.etiqueta}`}>{p.texto}</span>}
             </header>
+            {/* P01: qué es la orden para el taller (autorizada o no, espera, lista…) y su urgencia. */}
+            {(t.etiqueta || lista || entregada) && (
+                <p className="mt-1 flex flex-wrap items-center gap-1.5 text-xs">
+                    <span
+                        className={`rounded px-1.5 py-0.5 font-semibold ${entregada ? 'bg-gray-700 font-extrabold tracking-wide text-white' : lista ? 'bg-emerald-600 font-extrabold tracking-wide text-white' : t.autorizada ? 'bg-emerald-100 text-emerald-900' : 'bg-white/80 text-gray-800 ring-1 ring-gray-200'}`}
+                    >
+                        {/* P01 v2: una entregada no se confunde con «Lista para retirar». */}
+                        {entregada ? 'ENTREGADA' : lista ? 'LISTA PARA RETIRAR' : t.etiqueta}
+                    </span>
+                    {entregada && t.sin_reparacion && (
+                        <span className="rounded bg-violet-600 px-1.5 py-0.5 font-bold text-white">Sin reparación</span>
+                    )}
+                    {entregada && pago && <span className={`rounded px-1.5 py-0.5 font-bold ${pago.clase}`}>{pago.texto}</span>}
+                    {t.urgencia && t.sector !== 'entregados' && <Urgencia urgencia={t.urgencia} />}
+                </p>
+            )}
             <p className="mt-1 text-sm font-medium text-gray-800">{t.equipo}</p>
             <p className="mt-0.5 line-clamp-2 text-xs text-gray-600">{t.falla}</p>
+            {t.material && (
+                <p className="mt-1 rounded bg-white/80 px-1.5 py-0.5 text-xs text-gray-800 ring-1 ring-amber-200">
+                    <span className="font-semibold">Falta:</span> {t.material}
+                </p>
+            )}
+            {t.entregada_a_las && (
+                <p className="mt-1 text-xs text-gray-700">
+                    Entregada a las <strong>{t.entregada_a_las}</strong>
+                    {t.entregada_por && ` por ${t.entregada_por}`}
+                </p>
+            )}
             {t.tipos_trabajo.length > 0 && (
                 <ul className="mt-1.5 flex flex-wrap gap-1">
                     {t.tipos_trabajo.map((tipo) => (
@@ -97,7 +169,8 @@ export default function TarjetaOrden({ t, puedeTomar = false }: { t: Tarjeta; pu
                 )}
                 <div className="flex items-center gap-1">
                     <dt className="sr-only">Estado</dt>
-                    <dd className="font-medium text-gray-700">{t.estado_texto}</dd>
+                    {/* P01d: sin repetir el estado si la etiqueta de arriba ya lo dice. */}
+                    {t.etiqueta?.toLowerCase() !== t.estado_texto.toLowerCase() && <dd className="font-medium text-gray-700">{t.estado_texto}</dd>}
                     {(t.fecha_compromiso ?? t.fecha_pactada) && (
                         <dd
                             className={`ml-1 rounded px-1 ${t.estado_pacto === 'vencida' ? 'bg-red-100 text-red-800' : t.estado_pacto === 'proxima' ? 'bg-amber-100 text-amber-900' : 'text-gray-600'}`}
@@ -120,7 +193,7 @@ export default function TarjetaOrden({ t, puedeTomar = false }: { t: Tarjeta; pu
                     ))}
                 </ul>
             )}
-            {puedeTomar && (t.disponible || t.mia) && (
+            {puedeTomar && (t.disponible || liberable) && (
                 <div className="mt-2 flex gap-2">
                     {t.disponible && (
                         <button
@@ -135,15 +208,23 @@ export default function TarjetaOrden({ t, puedeTomar = false }: { t: Tarjeta; pu
                             }
                             className={`${botonPrimario} px-3 py-1 text-xs`}
                         >
-                            <Hand className="size-3.5" aria-hidden /> Tomar
+                            <Hand className="size-3.5" aria-hidden /> {tomando ? 'Tomando…' : 'Tomar orden'}
                         </button>
                     )}
-                    {t.mia && !['listo_para_retirar', 'sin_reparacion', 'cancelado'].includes(t.estado) && (
+                    {liberable && (
                         <button type="button" onClick={() => setLiberando(true)} className={`${botonSecundario} px-3 py-1 text-xs`}>
                             <LogOut className="size-3.5" aria-hidden /> Liberar
                         </button>
                     )}
                 </div>
+            )}
+            {entregable && (
+                <Link
+                    href={`${route('panel.ordenes.show', t.id)}#entregar`}
+                    className="mt-2 inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-3 text-sm font-bold text-white hover:bg-emerald-700"
+                >
+                    <PackageCheck className="size-4" aria-hidden /> REGISTRAR ENTREGA
+                </Link>
             )}
             {liberando && <ModalLiberar t={t} onClose={() => setLiberando(false)} />}
         </article>
@@ -162,15 +243,15 @@ function ModalLiberar({ t, onClose }: { t: Tarjeta; onClose: () => void }) {
                 }}
                 className="space-y-3"
             >
-                <p className="text-sm text-gray-600">La orden queda disponible para otro técnico. El motivo queda en el historial.</p>
-                <Campo label="Motivo" error={err.motivo ?? err.orden}>
+                <p className="text-sm text-gray-600">La orden queda disponible para otro técnico. Queda en el historial con tu usuario y la hora.</p>
+                <Campo label="Motivo (opcional)" error={err.motivo ?? err.orden}>
                     <input value={data.motivo} onChange={(e) => setData('motivo', e.target.value)} maxLength={255} className={inputClase} autoFocus />
                 </Campo>
                 <div className="flex justify-end gap-2">
                     <button type="button" onClick={onClose} className={botonSecundario}>
                         Cancelar
                     </button>
-                    <button type="submit" disabled={processing || data.motivo.trim().length < 5} className={botonPrimario}>
+                    <button type="submit" disabled={processing} className={botonPrimario}>
                         Liberar
                     </button>
                 </div>

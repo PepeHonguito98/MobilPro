@@ -7,7 +7,6 @@ use App\Models\Dispositivo;
 use App\Models\OrdenReparacion;
 use App\Models\TipoTrabajo;
 use App\Models\User;
-use App\Support\Catalogo\IdentidadEquipo;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
 use App\Support\Ordenes\CredencialesEquipo;
@@ -66,6 +65,12 @@ class OrdenRequest extends FormRequest
         if (is_string($datos['fecha_estimada']) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $datos['fecha_estimada'])) {
             $datos['fecha_estimada'] .= 'T00:00';
         }
+        // P01: «Modelo a confirmar» — se recibe sin el modelo exacto; el técnico lo confirma después.
+        $datos['modelo_a_confirmar'] = $this->boolean('modelo_a_confirmar') && ($datos['dispositivo_id'] ?? null) === null;
+        if ($datos['modelo_a_confirmar'] && $datos['equipo_no_catalogado'] === null) {
+            $datos['equipo_no_catalogado'] = OrdenReparacion::MODELO_A_CONFIRMAR;
+        }
+
         $previa = $texto($this->input('autorizacion_previa_importe'));
         $datos['autorizacion_previa_importe'] = $previa === null ? null : (self::importe($previa) ?? $previa);
 
@@ -89,6 +94,19 @@ class OrdenRequest extends FormRequest
                 default => null,
             };
         }
+
+        // P01c: «¿Enciende?», el acceso y el tipo de equipo pasan a «Opciones avanzadas».
+        // Sin respuesta quedan como «No probado» / «No proporcionado» (los valores de siempre
+        // en la base) y el tipo sale del modelo elegido; la recepción no pide datos técnicos.
+        $datos['estado_encendido'] = $texto($this->input('estado_encendido')) ?? 'no_probado';
+        $datos['desbloqueo'] = $texto($this->input('desbloqueo')) ?? 'no_informado';
+        $tipo = $texto($this->input('tipo_dispositivo'));
+        if ($tipo === null && is_numeric($this->input('dispositivo_id'))) {
+            // P01 v3: gana el tipo cargado en el catálogo; si no tiene, el que dice el nombre.
+            $tipo = Dispositivo::query()->find((int) $this->input('dispositivo_id'))?->tipoEfectivo();
+            $tipo = $tipo === 'otro' ? null : $tipo;
+        }
+        $datos['tipo_dispositivo'] = $tipo ?? 'celular';
 
         // Detalle de los tipos de trabajo: solo los de los tipos elegidos.
         $elegidos = array_map('strval', (array) $this->input('tipos_trabajo', []));
@@ -154,10 +172,11 @@ class OrdenRequest extends FormRequest
             'imei2' => ['nullable', 'regex:/^\d{14,16}$/', 'different:imei1'],
             'serie' => ['nullable', 'string', 'max:60'],
             'identificacion_adicional' => ['nullable', 'string', 'max:100'],
-            'estado_encendido' => ['required', Rule::in(array_keys(OrdenReparacion::ENCENDIDO_RECEPCION))],
-            'porta_sim' => ['required', 'boolean'],
-            'chip_memoria' => ['required', 'boolean'],
-            'funda' => ['required', 'boolean'],
+            // P01c: opcionales (sin respuesta, «No probado» y elementos sin registrar).
+            'estado_encendido' => ['required', Rule::in([...array_keys(OrdenReparacion::ENCENDIDO_RECEPCION), 'no_probado'])],
+            'porta_sim' => ['nullable', 'boolean'],
+            'chip_memoria' => ['nullable', 'boolean'],
+            'funda' => ['nullable', 'boolean'],
             'observaciones_identificacion' => ['nullable', 'string', 'max:2000'],
             'desbloqueo' => ['required', Rule::in(array_keys(OrdenReparacion::METODOS_ACCESO))],
             'credencial_valor' => ['nullable', 'string', 'max:128'],
@@ -165,7 +184,7 @@ class OrdenRequest extends FormRequest
             'tipos_trabajo' => ['array', 'max:6'],
             'tipos_trabajo.*' => ['integer', 'distinct', Rule::exists('tipos_trabajo', 'id')->where('activo', true)],
             'tipos_detalle' => ['array'],
-            'tipos_detalle.*' => ['string', 'max:120'],
+            'tipos_detalle.*' => ['string', 'max:255'],
             'fecha_ingreso' => ['required', 'date_format:Y-m-d\TH:i'],
             'falla_declarada' => ['nullable', 'required_without_all:como_se_dano,fallas', 'string', 'min:3', 'max:5000'],
             'falla_desde' => ['nullable', 'string', 'max:100'],
@@ -174,7 +193,10 @@ class OrdenRequest extends FormRequest
             'observaciones_recepcion' => ['nullable', 'string', 'max:5000'],
             'fecha_estimada' => ['nullable', 'date_format:Y-m-d\TH:i'],
             // Correcciones funcionales: obligatoria para quien carga precios (predeterminada «fijo» en pantalla).
-            'precio_modalidad' => ['nullable', Rule::requiredIf(fn () => DatosEconomicos::verImportes($this->user())), Rule::in(array_keys(OrdenReparacion::PRECIO_MODALIDADES))],
+            // P01: «A cotizar» es una elección explícita (se guarda sin precio): la orden no exige un importe.
+            'precio_modalidad' => ['nullable', Rule::requiredIf(fn () => DatosEconomicos::verImportes($this->user())),
+                Rule::in([...array_keys(OrdenReparacion::PRECIO_MODALIDADES), OrdenReparacion::PRECIO_A_COTIZAR])],
+            'modelo_a_confirmar' => ['boolean'],
             'precio_desde' => [...$importe, Rule::requiredIf(in_array($this->input('precio_modalidad'), ['fijo', 'rango'], true))],
             'precio_hasta' => [...$importe, Rule::requiredIf(in_array($this->input('precio_modalidad'), ['rango', 'maximo'], true))],
             'medio_comunicacion' => ['nullable', Rule::in(array_keys(OrdenReparacion::MEDIOS_COMUNICACION))],
@@ -247,7 +269,7 @@ class OrdenRequest extends FormRequest
             if ($this->input('tecnico_id') !== null && ! $v->errors()->has('tecnico_id')) {
                 if (! $this->user()?->can('ordenes.asignar')) {
                     $v->errors()->add('tecnico_id', 'No tenés permiso para asignar técnicos.');
-                } elseif (! Tecnicos::esTecnico(User::query()->find((int) $this->input('tecnico_id')))) {
+                } elseif (! Tecnicos::puedeTomar(User::query()->find((int) $this->input('tecnico_id')))) {
                     $v->errors()->add('tecnico_id', 'Solo se puede asignar a un técnico con la cuenta activa.');
                 } elseif (! Jerarquia::puedeAsignarA($this->user(), User::query()->find((int) $this->input('tecnico_id')))) {
                     // Etapa 22: se asigna a alguien de nivel igual o inferior, salvo autorización especial.
@@ -292,7 +314,7 @@ class OrdenRequest extends FormRequest
             // Tipo de equipo y modelo del catálogo coherentes; el código técnico, de ese modelo.
             if ($this->input('dispositivo_id') !== null && ! $v->errors()->has('dispositivo_id')) {
                 $dispositivo = Dispositivo::query()->with('codigos:id,dispositivo_id,codigo')->find($this->input('dispositivo_id'));
-                $tipo = $dispositivo ? IdentidadEquipo::tipo($dispositivo->modelo) : null;
+                $tipo = $dispositivo?->tipoEfectivo();
                 // Etapa 22: un modelo que el catálogo no clasifica («otro») sirve para cualquier tipo nuevo (laptop, consola…).
                 if ($tipo !== null && $tipo !== 'otro' && $tipo !== $this->input('tipo_dispositivo')) {
                     $v->errors()->add('tipo_dispositivo', 'El modelo elegido es '.mb_strtolower((string) TiposEquipo::nombre($tipo)).': cambiá el tipo o elegí otro modelo.');

@@ -6,6 +6,8 @@ use App\Models\OrdenReparacion;
 use App\Models\User;
 use App\Support\Actividad\EventosNegocio;
 use App\Support\Actividad\RegistroActividad;
+use App\Support\Clientes\CuentaCorriente;
+use App\Support\Clientes\Dinero;
 use App\Support\Esquema\Correcciones;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -27,8 +29,8 @@ use Illuminate\Validation\ValidationException;
  * en el historial (nunca a «entregado»).
  *
  * Correcciones funcionales (con la base actualizada):
- * - Listo para retirar («Orden lista»): checklist de control de calidad aprobado en la vuelta
- *   actual y datos del equipo verificados (ControlCalidad, VerificacionEquipo).
+ * - Listo para retirar («Orden lista»): datos del equipo verificados. P01c: el control de
+ *   calidad es opcional y nunca bloquea (se puede pasar directo desde «En reparación»).
  * - Sin reparación: motivo obligatorio.
  * - Cotizado: modelo confirmado, diagnóstico y cotización con importe (Finalizacion).
  */
@@ -61,18 +63,13 @@ final class FlujoOrden
                 if (! $sistema && ! $usuario->can('ordenes.excepciones')) {
                     throw ValidationException::withMessages(['excepcion' => 'No tenés permiso para usar excepciones administrativas.']);
                 }
-                if (mb_strlen(trim((string) $observacion)) < 10) {
-                    throw ValidationException::withMessages(['observacion' => 'Una excepción administrativa necesita una justificación (al menos 10 caracteres).']);
-                }
+                // P01d: la justificación es opcional; el historial ya guarda usuario, fecha y que fue excepción.
             } else {
                 $validas = array_merge(OrdenReparacion::TRANSICIONES[$actual] ?? [], $sistema ? (self::TRANSICIONES_SISTEMA[$actual] ?? []) : []);
                 if (! in_array($nuevo, $validas, true)) {
                     throw ValidationException::withMessages(['estado' => 'No se puede pasar de «'.OrdenReparacion::ESTADOS[$actual].'» a «'.OrdenReparacion::ESTADOS[$nuevo].'».']);
                 }
                 self::controlarRequisitos($orden, $nuevo);
-            }
-            if ($nuevo === 'sin_reparacion' && ($error = Finalizacion::errorMotivoSinReparacion($observacion)) !== null) {
-                throw ValidationException::withMessages(['observacion' => $error]);
             }
 
             $orden->forceFill(['estado' => $nuevo])->save();
@@ -89,6 +86,9 @@ final class FlujoOrden
                     'descripcion' => (OrdenReparacion::ESTADOS[$actual] ?? $actual).' → '.(OrdenReparacion::ESTADOS[$nuevo] ?? $nuevo).': '.trim((string) $observacion),
                     'sujeto' => $orden, 'usuario' => $usuario,
                 ]);
+            }
+            if ($nuevo === 'listo_para_retirar' && ! $sistema) {
+                self::aceptarPrecioRecibido($orden, $usuario); // P01d: el cargo del precio fijo aceptado
             }
             CredencialesEquipo::eliminarAlCerrar($orden, $usuario, $nuevo);
             // Etapa 17D: si la orden sale del taller, se cierran los cronómetros que sigan corriendo.
@@ -113,9 +113,62 @@ final class FlujoOrden
         EventosNegocio::estadoCambiado($orden, $anterior, 'entregado', $usuario);
     }
 
+    /**
+     * ¿El cliente aceptó la reparación?
+     * - Un presupuesto aprobado, como siempre.
+     * - P01d: «si la orden tiene precio, el cliente ya aceptó». El precio fijo informado al recibir
+     *   (y la autorización previa) cuentan como aceptación, salvo evidencia en contra: el último
+     *   presupuesto decidido fue rechazado, o hay uno abierto (borrador, enviado o pendiente) que
+     *   todavía espera la respuesta del cliente.
+     */
     public static function tieneAutorizacion(OrdenReparacion $orden): bool
     {
-        return $orden->autorizacion_previa_importe !== null || $orden->cotizaciones()->where('estado', 'aprobada')->exists();
+        if ($orden->cotizaciones()->where('estado', 'aprobada')->exists()) {
+            return true;
+        }
+        $previa = $orden->autorizacion_previa_importe !== null;
+        if (! $previa && self::precioRecibido($orden) === null) {
+            return false;
+        }
+        if ($orden->cotizaciones()->where('estado', 'rechazada')->exists()) {
+            return false;
+        }
+
+        return $previa || $orden->cotizaciones()->whereIn('estado', ['borrador', 'enviada', 'pendiente'])->doesntExist();
+    }
+
+    /** Precio fijo informado al recibir (normalizado), o null. */
+    public static function precioRecibido(OrdenReparacion $orden): ?string
+    {
+        $raw = $orden->precio_modalidad === 'fijo' ? $orden->getRawOriginal('precio_desde') : null;
+        $precio = $raw !== null ? Dinero::normalizar((string) $raw) : null;
+
+        return $precio !== null && Dinero::esPositivo($precio) ? $precio : null;
+    }
+
+    /**
+     * P01d: la orden aceptada por su precio fijo no tiene presupuesto. Para que la cuenta corriente
+     * tenga el cargo (y la entrega cobre bien), al terminarla se registra una sola vez un presupuesto
+     * de una línea con ese precio y queda aprobado («Precio aceptado al recibir»). Sin duplicados:
+     * si ya hay un presupuesto aprobado o uno abierto/rechazado, no hace nada.
+     */
+    public static function aceptarPrecioRecibido(OrdenReparacion $orden, User $usuario): void
+    {
+        $precio = self::precioRecibido($orden);
+        if ($precio === null || $orden->cotizaciones()->whereIn('estado', ['aprobada', 'borrador', 'enviada', 'pendiente', 'rechazada'])->exists()) {
+            return;
+        }
+        $texto = $orden->diagnosticos()->reorder()->orderByDesc('id')->value('diagnostico')
+            ?: ($orden->trabajoDetallado() ?: ($orden->reparacion_trabajo ?: ($orden->falla_declarada ?: 'Reparación')));
+        $cot = Cotizaciones::guardarBorrador($orden, null, [
+            'lineas' => [['tipo' => 'servicio', 'descripcion' => TrabajoTecnico::descripcionPresupuesto((string) $texto), 'cantidad' => '1.00', 'precio_unitario' => $precio]],
+            'fecha' => now(CuentaCorriente::ZONA)->format('Y-m-d'),
+            'observaciones' => 'Precio fijo informado al recibir la orden: el cliente lo aceptó.',
+        ], $usuario);
+        Cotizaciones::decidir($cot, [
+            'decision' => 'aprobada', 'fecha' => now(CuentaCorriente::ZONA)->format('Y-m-d\TH:i'),
+            'medio' => 'presencial', 'observaciones' => 'Precio aceptado al recibir',
+        ], $usuario);
     }
 
     /** Estados a los que se puede pasar ahora (para los botones de la ficha). */
@@ -127,7 +180,14 @@ final class FlujoOrden
 
                 return ['estado' => $estado, 'texto' => OrdenReparacion::ESTADOS[$estado], 'bloqueo' => null];
             } catch (ValidationException $e) {
-                return ['estado' => $estado, 'texto' => OrdenReparacion::ESTADOS[$estado], 'bloqueo' => collect($e->errors())->flatten()->first()];
+                // P01d: los requisitos (JSON de Requisitos) se muestran como texto legible.
+                $bloqueo = (string) collect($e->errors())->flatten()->first();
+                $req = str_starts_with($bloqueo, '{"accion"') ? json_decode($bloqueo, true) : null;
+                if (is_array($req)) {
+                    $bloqueo = 'Falta: '.collect($req['faltan'] ?? [])->pluck('texto')->implode(' ');
+                }
+
+                return ['estado' => $estado, 'texto' => OrdenReparacion::ESTADOS[$estado], 'bloqueo' => $bloqueo];
             }
         })->values()->all();
     }
@@ -149,12 +209,11 @@ final class FlujoOrden
             throw ValidationException::withMessages(['estado' => 'Para cotizar falta: '.implode(' ', $faltan)]);
         }
         if ($nuevo === 'listo_para_retirar' && Correcciones::migrada()) {
-            // Correcciones funcionales: checklist aprobado y equipo verificado (reemplaza las pruebas sueltas).
+            // Correcciones funcionales: equipo verificado. P01c: el control de calidad es opcional y
+            // nunca bloquea «Listo para retirar» (se registra si se hace, con su resultado).
             if (! VerificacionEquipo::verificado($orden)) {
-                throw ValidationException::withMessages(['estado' => 'Un técnico tiene que verificar los datos del equipo antes de marcar la orden lista.']);
-            }
-            if (($bloqueo = ControlCalidad::bloqueoLista($orden)) !== null) {
-                throw ValidationException::withMessages(['estado' => $bloqueo]);
+                throw Requisitos::para('marcar la orden lista')
+                    ->falta('Un técnico tiene que confirmar los datos del equipo (marca y modelo).', 'equipo', 'Ir al equipo')->error();
             }
 
             return;

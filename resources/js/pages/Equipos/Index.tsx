@@ -14,13 +14,18 @@
  * Precio vacío = "A definir". Tocar el modelo abre la ficha (DetalleEquipo) con "Editar".
  */
 import { Link, router, usePage } from '@inertiajs/react';
+import { Smartphone } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { route } from 'ziggy-js';
 import MenuDispositivos from '@/components/dispositivos/MenuDispositivos';
 import type { ColumnaDisponible, VistaDispositivos } from '@/components/dispositivos/MenuDispositivos';
 import DetalleEquipo from '@/components/equipos/DetalleEquipo';
+import { PestanasInventario } from '@/components/inventario/Unificado';
+import type { Clasificacion } from '@/components/inventario/Unificado';
 import FiltrosPanel from '@/components/ui/Filtros';
-import { Miniatura, PestanasInventario } from '@/components/inventario/Unificado';
+import Paginacion from '@/components/ui/Paginacion';
+import VistaRegistros, { SelectorVista, useModoVista } from '@/components/ui/VistaRegistros';
+import type { Registro } from '@/components/ui/VistaRegistros';
 import AdminLayout from '@/layouts/AdminLayout';
 import { usePuede } from '@/lib/permisos';
 import { ESTADOS_STOCK_EQUIPO, capacidad, precioEquipo } from '@/types/equipos';
@@ -41,7 +46,9 @@ type Filtros = {
 type Props = {
     equipos: Paginado<EquipoListado>;
     filtros: Filtros;
-    marcas: MarcaOpcion[];
+    /** Marcas con equipos a la venta y cuántos tiene cada una. */
+    marcas: (MarcaOpcion & { cantidad: number })[];
+    clasificaciones?: Clasificacion[];
     pendientes: { sin_stock_cargado: number; a_revisar: number };
     preferencias: {
         vista: VistaDispositivos;
@@ -80,7 +87,7 @@ const inputClase =
 
 const sinDato = <span className="text-gray-400">—</span>;
 
-export default function Index({ equipos, filtros, marcas, pendientes, preferencias }: Props) {
+export default function Index({ equipos, filtros, marcas, clasificaciones = [], pendientes, preferencias }: Props) {
     const { url, props } = usePage();
     const puede = usePuede();
     const puedeEditar = puede('equipos.editar');
@@ -91,20 +98,31 @@ export default function Index({ equipos, filtros, marcas, pendientes, preferenci
     const [buscar, setBuscar] = useState(filtros.buscar);
     const [detalle, setDetalle] = useState<EquipoListado | null>(null);
 
-    // Vista y columnas: se aplican al instante y se guardan en las preferencias del usuario.
-    const [vista, setVista] = useState<VistaDispositivos>(preferencias.vista);
+    // Modo de vista (ocho modos comunes); sin elección en este equipo, el de las preferencias del usuario.
+    const [modo, setModo] = useModoVista('equipos', preferencias.vista === 'extendida' ? 'detalles' : 'lista');
+    // Columnas de «Detalles»: se aplican al instante y se guardan en las preferencias del usuario.
     const [visibles, setVisibles] = useState(preferencias.columnas.visibles);
     const guardarPreferencias = (datos: { vista?: VistaDispositivos; columnas?: string[] }) =>
         router.put(route('panel.preferencias.equipos'), datos, { preserveState: true, preserveScroll: true, only: ['preferencias'] });
     const ver = (clave: string) => clave === 'acciones' || (visibles.includes(clave) && (clave !== 'precio' || verPrecios));
 
     // Panel de filtros: empieza cerrado; abrirlo o cerrarlo no cambia los filtros.
-    const filtrosActivos = [filtros.marca, filtros.estado, filtros.condicion, filtros.revision].filter((v) => v !== '').length;
+    // La marca no cuenta: se elige en la barra de marcas, siempre visible.
+    const filtrosActivos = [filtros.estado, filtros.condicion, filtros.revision].filter((v) => v !== '').length;
+    const marcaActiva = marcas.find((m) => String(m.id) === filtros.marca) ?? null;
+    const totalEquipos = marcas.reduce((t, m) => t + m.cantidad, 0);
 
     const aplicar = (cambios: Partial<Filtros> & { page?: number }) => {
         const params = { ...filtros, page: 1, ...cambios };
         const limpios = Object.fromEntries(Object.entries(params).filter(([, v]) => v !== '' && v !== null));
-        router.get(route('panel.equipos.index'), limpios, { preserveState: true, preserveScroll: true, replace: true });
+        // Cambiar solo de página no recalcula marcas ni cantidades: se piden solo los equipos.
+        const soloPagina = Object.keys(cambios).every((k) => k === 'page');
+        router.get(route('panel.equipos.index'), limpios, {
+            preserveState: true,
+            preserveScroll: true,
+            replace: true,
+            ...(soloPagina ? { only: ['equipos', 'filtros'] } : {}),
+        });
     };
 
     // Buscador: espera 400 ms después de la última tecla.
@@ -119,7 +137,35 @@ export default function Index({ equipos, filtros, marcas, pendientes, preferenci
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [buscar]);
 
-    const { current_page, last_page } = equipos;
+    const vacio =
+        equipos.total === 0 && filtros.buscar === '' && filtrosActivos === 0 && !marcaActiva
+            ? 'Todavía no hay equipos cargados.'
+            : marcaActiva
+              ? `No hay equipos ${marcaActiva.nombre} que coincidan con los filtros.`
+              : 'No hay equipos que coincidan con los filtros.';
+
+    // Filas en el formato común de los modos de vista.
+    const registros: Registro[] = equipos.data.map((e) => ({
+        id: e.id,
+        titulo: [e.nombre, e.variante].filter(Boolean).join(' '),
+        subtitulo: [e.condicion ? (e.condicion === 'nuevo' ? 'Nuevo' : 'Usado') : null, e.estado_fisico].filter(Boolean).join(' · ') || undefined,
+        icono: <Smartphone />,
+        imagen: e.foto?.url ?? null,
+        punto: { clase: ESTADOS_STOCK_EQUIPO[e.estado].punto, texto: ESTADOS_STOCK_EQUIPO[e.estado].texto },
+        etiquetas: [
+            { texto: ESTADOS_STOCK_EQUIPO[e.estado].texto },
+            ...(e.requiere_revision ? [{ texto: 'A revisar', clase: 'bg-amber-50 text-amber-700' }] : []),
+        ],
+        destacado: verPrecios ? precioEquipo(e.precio) : undefined,
+        datos: [
+            { etiqueta: 'Stock', valor: e.stock ?? 'Sin cargar' },
+            ...(e.ram_gb ? [{ etiqueta: 'RAM', valor: `${e.ram_gb} GB` }] : []),
+            ...(e.almacenamiento_gb ? [{ etiqueta: 'Almacenamiento', valor: capacidad(e.almacenamiento_gb) }] : []),
+            ...(e.bateria !== null ? [{ etiqueta: 'Batería', valor: `${e.bateria} %` }] : []),
+        ],
+        descripcion: e.observaciones ?? undefined,
+        onAbrir: () => setDetalle(e),
+    }));
 
     const celda = (e: EquipoListado, clave: string) => {
         switch (clave) {
@@ -184,66 +230,88 @@ export default function Index({ equipos, filtros, marcas, pendientes, preferenci
                 </div>
             )}
 
-            <PestanasInventario actual="equipos" />
+            {clasificaciones.length > 0 && <PestanasInventario actual="equipos" clasificaciones={clasificaciones} />}
 
-            <div className="rounded-2xl border border-gray-200 bg-white">
+            <div id="listado-equipos" className="scroll-mt-20 rounded-2xl border border-gray-200 bg-white">
                 <div className="flex flex-col gap-4 border-b border-gray-200 p-5 md:p-6">
                     <div className="flex items-start justify-between gap-3">
                         <div>
-                            <h2 className="text-lg font-semibold text-gray-800">Equipos para la venta</h2>
+                            <h2 className="text-lg font-semibold text-gray-800">
+                                {marcaActiva ? `Equipos ${marcaActiva.nombre} a la venta` : 'Equipos para la venta'}
+                            </h2>
                             <p className="text-sm text-gray-500">
                                 {equipos.total} registros
                                 {pendientes.sin_stock_cargado > 0 && ` · ${pendientes.sin_stock_cargado} sin stock cargado`}
                                 {pendientes.a_revisar > 0 && ` · ${pendientes.a_revisar} a revisar`}
                             </p>
                         </div>
-                        <MenuDispositivos
-                            urlNuevo={puedeEditar ? route('panel.equipos.create', { volver: url }) : null}
-                            textoNuevo="Nuevo equipo"
-                            vista={vista}
-                            onCambiarVista={(v) => {
-                                setVista(v);
-                                guardarPreferencias({ vista: v });
-                            }}
-                            disponibles={preferencias.columnas.disponibles}
-                            obligatoria={preferencias.columnas.obligatoria}
-                            visibles={visibles}
-                            onCambiarColumnas={(c) => {
-                                setVisibles(c);
-                                guardarPreferencias({ columnas: c });
-                            }}
-                        />
+                        <div className="flex shrink-0 items-center gap-2">
+                            <SelectorVista
+                                modo={modo}
+                                onCambiar={(m) => {
+                                    setModo(m);
+                                    // Se sigue guardando la preferencia anterior (compacta / extendida) del usuario.
+                                    if (m === 'detalles' || m === 'lista')
+                                        guardarPreferencias({ vista: m === 'detalles' ? 'extendida' : 'compacta' });
+                                }}
+                            />
+                            <MenuDispositivos
+                                urlNuevo={puedeEditar ? route('panel.equipos.create', { volver: url }) : null}
+                                textoNuevo="Nuevo equipo"
+                                disponibles={preferencias.columnas.disponibles}
+                                obligatoria={preferencias.columnas.obligatoria}
+                                visibles={visibles}
+                                onCambiarColumnas={(c) => {
+                                    setVisibles(c);
+                                    guardarPreferencias({ columnas: c });
+                                }}
+                            />
+                        </div>
                     </div>
+
+                    {/* Navegación por marca: cada marca es una página propia del listado (búsqueda y páginas dentro de ella). */}
+                    {marcas.length > 0 && (
+                        <nav aria-label="Marcas" className="custom-scrollbar -mx-1 overflow-x-auto px-1">
+                            <div className="flex w-max gap-1.5 pb-1">
+                                {[{ id: '', nombre: 'Todas', cantidad: totalEquipos }, ...marcas].map((m) => {
+                                    const activa = filtros.marca === String(m.id);
+                                    return (
+                                        <button
+                                            key={m.id || 'todas'}
+                                            type="button"
+                                            aria-pressed={activa}
+                                            onClick={() => aplicar({ marca: String(m.id) })}
+                                            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm font-medium whitespace-nowrap ${
+                                                activa
+                                                    ? 'border-brand-500 bg-brand-500 text-white'
+                                                    : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'
+                                            }`}
+                                        >
+                                            {m.nombre}
+                                            <span className={`text-xs tabular-nums ${activa ? 'text-white/80' : 'text-gray-500'}`}>{m.cantidad}</span>
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                        </nav>
+                    )}
 
                     {/* Búsqueda (siempre visible) y panel de filtros */}
                     <FiltrosPanel
                         activos={filtrosActivos}
-                        onLimpiar={() => aplicar({ marca: '', estado: '', condicion: '', revision: '' })}
+                        onLimpiar={() => aplicar({ estado: '', condicion: '', revision: '' })}
                         buscador={
                             <input
                                 type="search"
                                 value={buscar}
                                 onChange={(e) => setBuscar(e.target.value)}
-                                placeholder="Buscar marca o modelo…"
+                                placeholder={marcaActiva ? `Buscar en ${marcaActiva.nombre}…` : 'Buscar marca o modelo…'}
                                 aria-label="Buscar equipo"
                                 className={`${inputClase} w-full`}
                             />
                         }
                     >
-                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
-                            <select
-                                value={filtros.marca}
-                                aria-label="Filtrar por marca"
-                                onChange={(e) => aplicar({ marca: e.target.value })}
-                                className={inputClase}
-                            >
-                                <option value="">Todas las marcas</option>
-                                {marcas.map((m) => (
-                                    <option key={m.id} value={m.id}>
-                                        {m.nombre}
-                                    </option>
-                                ))}
-                            </select>
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
                             <select
                                 value={filtros.estado}
                                 aria-label="Filtrar por stock"
@@ -295,136 +363,63 @@ export default function Index({ equipos, filtros, marcas, pendientes, preferenci
                     </FiltrosPanel>
                 </div>
 
-                {/* Vista compacta: punto · modelo (+ variante) · precio, sin desplazamiento horizontal. */}
-                {vista === 'compacta' && (
-                    <ul className="divide-y divide-gray-100">
-                        {equipos.data.map((e) => (
-                            <li key={e.id} className="flex items-start gap-3 px-4 py-3 sm:px-6">
-                                <span
-                                    role="img"
-                                    aria-label={ESTADOS_STOCK_EQUIPO[e.estado].texto}
-                                    title={ESTADOS_STOCK_EQUIPO[e.estado].texto}
-                                    className={`mt-1.5 size-2.5 shrink-0 rounded-full ${ESTADOS_STOCK_EQUIPO[e.estado].punto}`}
-                                />
-                                <Miniatura foto={e.foto} alt={e.nombre} />
-                                <button
-                                    type="button"
-                                    onClick={() => setDetalle(e)}
-                                    title="Ver ficha del equipo"
-                                    className="min-w-0 flex-1 cursor-pointer text-left text-sm break-words focus-visible:rounded focus-visible:ring-2 focus-visible:ring-brand-500/30 focus-visible:outline-none"
-                                >
-                                    <span className="font-medium text-gray-800 underline decoration-gray-300 decoration-dotted underline-offset-4 hover:decoration-brand-500">
-                                        {e.nombre}
-                                    </span>
-                                    {e.variante && <span className="text-gray-500"> {e.variante}</span>}
-                                    {e.requiere_revision && (
-                                        <span className="ml-1.5 inline-flex rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700">
-                                            A revisar
-                                        </span>
-                                    )}
-                                </button>
-                                {verPrecios && (
-                                    <span
-                                        className={`shrink-0 text-right text-sm whitespace-nowrap tabular-nums ${e.precio === null ? 'text-gray-400' : 'font-medium text-gray-800'}`}
-                                    >
-                                        {precioEquipo(e.precio)}
-                                    </span>
-                                )}
-                            </li>
-                        ))}
-                        {equipos.data.length === 0 && (
-                            <li className="px-4 py-10 text-center text-sm text-gray-500">
-                                {equipos.total === 0 && filtros.buscar === '' && filtrosActivos === 0
-                                    ? 'Todavía no hay equipos cargados.'
-                                    : 'No hay equipos que coincidan con los filtros.'}
-                            </li>
-                        )}
-                    </ul>
-                )}
+                <div className="border-b border-gray-100 px-4 py-2.5 sm:px-6">
+                    <Paginacion pagina={equipos} onIr={(page) => aplicar({ page })} nombre={['equipo', 'equipos']} ubicacion="arriba" />
+                </div>
 
-                {/* Vista extendida */}
-                {vista === 'extendida' && (
-                    <div className="custom-scrollbar overflow-x-auto">
-                        <table className="w-full min-w-[720px]">
-                            <thead className="border-b border-gray-200 bg-gray-50">
-                                <tr>
-                                    {COLUMNAS.filter((c) => ver(c.clave)).map((c) => (
-                                        <th
-                                            key={c.clave}
-                                            className={`px-4 py-3 text-xs font-medium text-gray-500 ${c.derecha ? 'text-right' : 'text-left'}`}
-                                        >
-                                            {c.titulo}
-                                        </th>
-                                    ))}
-                                </tr>
-                            </thead>
-                            <tbody className="divide-y divide-gray-100">
-                                {equipos.data.map((e) => (
-                                    <tr key={e.id} className="hover:bg-gray-50">
+                {/* Modos de vista; «Detalles» es la tabla con columnas configurables. */}
+                <VistaRegistros
+                    modo={modo}
+                    registros={registros}
+                    vacio={vacio}
+                    detalles={
+                        <div className="custom-scrollbar overflow-x-auto">
+                            <table className="w-full min-w-[720px]">
+                                <thead className="border-b border-gray-200 bg-gray-50">
+                                    <tr>
                                         {COLUMNAS.filter((c) => ver(c.clave)).map((c) => (
-                                            <td
+                                            <th
                                                 key={c.clave}
-                                                className={`px-4 py-3 text-sm text-gray-700 ${c.derecha ? 'text-right tabular-nums' : ''} ${c.clave === 'observaciones' ? 'max-w-xs break-words' : ''}`}
+                                                className={`px-4 py-3 text-xs font-medium text-gray-500 ${c.derecha ? 'text-right' : 'text-left'}`}
                                             >
-                                                {celda(e, c.clave)}
-                                            </td>
+                                                {c.titulo}
+                                            </th>
                                         ))}
                                     </tr>
-                                ))}
-                                {equipos.data.length === 0 && (
-                                    <tr>
-                                        <td colSpan={visibles.length + 1} className="px-4 py-10 text-center text-sm text-gray-500">
-                                            No hay equipos que coincidan con los filtros.
-                                        </td>
-                                    </tr>
-                                )}
-                            </tbody>
-                        </table>
-                    </div>
-                )}
+                                </thead>
+                                <tbody className="divide-y divide-gray-100">
+                                    {equipos.data.map((e) => (
+                                        <tr key={e.id} className="hover:bg-gray-50">
+                                            {COLUMNAS.filter((c) => ver(c.clave)).map((c) => (
+                                                <td
+                                                    key={c.clave}
+                                                    className={`px-4 py-3 text-sm text-gray-700 ${c.derecha ? 'text-right tabular-nums' : ''} ${c.clave === 'observaciones' ? 'max-w-xs break-words' : ''}`}
+                                                >
+                                                    {celda(e, c.clave)}
+                                                </td>
+                                            ))}
+                                        </tr>
+                                    ))}
+                                    {equipos.data.length === 0 && (
+                                        <tr>
+                                            <td colSpan={visibles.length + 1} className="px-4 py-10 text-center text-sm text-gray-500">
+                                                {vacio}
+                                            </td>
+                                        </tr>
+                                    )}
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                />
 
-                {/* Paginación */}
-                <div className="flex flex-col items-center justify-between gap-3 border-t border-gray-200 px-5 py-4 sm:flex-row md:px-6">
-                    <div className="flex items-center gap-2 text-sm text-gray-500">
-                        <span>Mostrar</span>
-                        <select
-                            value={filtros.por_pagina}
-                            onChange={(e) => aplicar({ por_pagina: Number(e.target.value) })}
-                            className={`${inputClase} h-9`}
-                            aria-label="Equipos por página"
-                        >
-                            {[10, 25, 50, 100].map((n) => (
-                                <option key={n} value={n}>
-                                    {n}
-                                </option>
-                            ))}
-                        </select>
-                        <span>
-                            {equipos.from ?? 0}–{equipos.to ?? 0} de {equipos.total}
-                        </span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                        <button
-                            type="button"
-                            disabled={current_page <= 1}
-                            onClick={() => aplicar({ page: current_page - 1 })}
-                            className="rounded-lg border border-gray-300 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50 disabled:opacity-40"
-                        >
-                            Anterior
-                        </button>
-                        <span className="text-sm text-gray-600">
-                            Página {current_page} de {last_page}
-                        </span>
-                        <button
-                            type="button"
-                            disabled={current_page >= last_page}
-                            onClick={() => aplicar({ page: current_page + 1 })}
-                            className="rounded-lg border border-gray-300 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50 disabled:opacity-40"
-                        >
-                            Siguiente
-                        </button>
-                    </div>
-                </div>
+                <Paginacion
+                    pagina={equipos}
+                    onIr={(page) => aplicar({ page })}
+                    nombre={['equipo', 'equipos']}
+                    porPagina={{ valor: filtros.por_pagina, onCambiar: (n) => aplicar({ por_pagina: n }) }}
+                    ancla="listado-equipos"
+                />
             </div>
 
             <DetalleEquipo equipo={detalle} volver={url} onClose={() => setDetalle(null)} />

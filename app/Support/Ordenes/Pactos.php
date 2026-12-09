@@ -119,7 +119,7 @@ final class Pactos
         });
     }
 
-    public static function solicitar(OrdenReparacion $orden, string $tipo, string $valor, string $motivo, User $usuario): OrdenSolicitud
+    public static function solicitar(OrdenReparacion $orden, string $tipo, string $valor, ?string $motivo, User $usuario): OrdenSolicitud
     {
         return DB::transaction(function () use ($orden, $tipo, $valor, $motivo, $usuario) {
             $orden = OrdenReparacion::query()->lockForUpdate()->findOrFail($orden->id);
@@ -131,10 +131,11 @@ final class Pactos
                 ->whereIn('estado', ['pendiente', 'aclaracion'])->exists()) {
                 throw ValidationException::withMessages(['tipo' => 'Ya tenés una solicitud de este tipo sin resolver para esta orden.']);
             }
-            $s = OrdenSolicitud::create(['orden_id' => $orden->id, 'user_id' => $usuario->id, 'tipo' => $tipo, 'valor' => $valor, 'motivo' => trim($motivo)]);
-            self::evento($s, $usuario, 'pendiente', null, trim($motivo));
+            $s = OrdenSolicitud::create(['orden_id' => $orden->id, 'user_id' => $usuario->id, 'tipo' => $tipo, 'valor' => $valor, 'motivo' => trim((string) $motivo)]);
+            $motivo = trim((string) $motivo);
+            self::evento($s, $usuario, 'pendiente', null, $motivo !== '' ? $motivo : null);
             RegistroActividad::registrar('ordenes', 'solicitud_cambio', 'atencion', "{$usuario->name} pide: ".mb_strtolower(OrdenSolicitud::TIPOS[$tipo])." en {$orden->numero}", [
-                'descripcion' => self::textoValor($tipo, $valor).' · '.trim($motivo), 'sujeto' => $orden, 'usuario' => $usuario,
+                'descripcion' => self::textoValor($tipo, $valor).($motivo !== '' ? ' · '.$motivo : ''), 'sujeto' => $orden, 'usuario' => $usuario,
             ]);
 
             return $s;
@@ -151,8 +152,9 @@ final class Pactos
                     ? 'La solicitud espera la aclaración de quien la pidió.' : 'La solicitud ya fue resuelta.']);
             }
             $respuesta = trim((string) $respuesta);
-            if ($decision !== 'aprobar' && mb_strlen($respuesta) < 5) {
-                throw ValidationException::withMessages(['respuesta' => $decision === 'rechazar' ? 'Explicá por qué se rechaza.' : 'Escribí qué necesitás que te aclaren.']);
+            // P01d: rechazar no exige motivo; pedir una aclaración sí necesita la pregunta.
+            if ($decision === 'aclaracion' && mb_strlen($respuesta) < 5) {
+                throw ValidationException::withMessages(['respuesta' => 'Escribí qué necesitás que te aclaren.']);
             }
             $orden = $s->orden;
             if ($decision === 'aprobar') {

@@ -1,10 +1,10 @@
 /**
  * Ajustes (/panel/ajustes) — etapa 13.
  *
- * - Apariencia: logos (menú expandido, menú contraído y comprobantes) y colores
- *   (principal, secundario y acento) con vista previa en vivo antes de guardar. Todo se
- *   puede volver a lo original. Los colores de estado (correcto, advertencia, error,
- *   información) no cambian.
+ * - Apariencia (P02: components/ajustes/IdentidadVisual): configuraciones de marca
+ *   guardadas, logos (menú expandido, contraído y comprobantes; oficiales o propios, con
+ *   tamaño) y colores con vista previa en modo claro y oscuro. Los colores de estado
+ *   (correcto, advertencia, error, información) no cambian.
  * - Tipos de trabajo: se agregan, renombran, ordenan, agrupan y desactivan sin tocar código.
  * - Ajustes avanzados (etapa 15): nombre comercial y horarios del negocio, que usa la
  *   entrega estimada del alta de órdenes (+1 h, días hábiles…).
@@ -13,19 +13,17 @@
  * apariencia exige "ajustes.sistema"; tipos de trabajo y datos del negocio, "ajustes.negocio".
  * Laravel vuelve a validar cada cambio.
  */
-import { Link, router, useForm, usePage } from '@inertiajs/react';
-import { ImageUp, RotateCcw, Trash2 } from 'lucide-react';
+import { Link, router, useForm } from '@inertiajs/react';
 import type { FormEvent } from 'react';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { route } from 'ziggy-js';
 import { AvisoExito, Campo, botonPrimario, botonSecundario, inputClase } from '@/components/clientes/ui';
 import Seccion from '@/components/ui/Seccion';
+import IdentidadVisual from '@/components/ajustes/IdentidadVisual';
 import TiposEquipoAjustes from '@/components/ajustes/TiposEquipo';
 import type { TipoEquipoAjuste } from '@/components/ajustes/TiposEquipo';
 import AdminLayout from '@/layouts/AdminLayout';
-import type { Colores } from '@/lib/tema';
-import { aplicarTema, esColor } from '@/lib/tema';
-import type { Apariencia, TipoLogo } from '@/types/ajustes';
+import type { AparienciaAjustes } from '@/types/ajustes';
 import { soloImporte } from '@/lib/importe';
 
 type TipoTrabajo = { id: number; nombre: string; activo: boolean; orden: number; ordenes: number; grupo: string };
@@ -71,7 +69,7 @@ type Props = {
     puede_sistema: boolean;
     puede_negocio: boolean;
     puede_usuarios: boolean;
-    apariencia: Apariencia & { descripciones_logos: Record<TipoLogo, string> };
+    apariencia: AparienciaAjustes;
     tipos_trabajo: TipoTrabajo[];
     grupos_trabajo: Record<string, string>;
     /** Etapa 22. */
@@ -124,10 +122,14 @@ export default function Index({
                         .
                     </p>
                 )}
-                <Logos apariencia={apariencia} puede={puede_sistema} />
-                <ColoresMarca apariencia={apariencia} puede={puede_sistema} />
+                <IdentidadVisual apariencia={apariencia} puede={puede_sistema} />
                 <TiposTrabajoAjustes tipos={tipos_trabajo} grupos={grupos_trabajo} puede={puede_negocio} />
-                <TiposEquipoAjustes tipos={tipos_equipo} identificaciones={identificaciones} disponible={tipos_equipo_disponibles} puede={puede_negocio} />
+                <TiposEquipoAjustes
+                    tipos={tipos_equipo}
+                    identificaciones={identificaciones}
+                    disponible={tipos_equipo_disponibles}
+                    puede={puede_negocio}
+                />
                 <MediosPagoAjustes medios={medios_pago} puede={puede_negocio} recargos={recargos_disponibles} base={medios_base} />
                 <TelefonosAjustes reglas={telefonos} puede={puede_negocio} />
                 <AjustesAvanzados negocio={negocio} puede={puede_negocio} />
@@ -146,263 +148,6 @@ export default function Index({
                 </Seccion>
             </div>
         </AdminLayout>
-    );
-}
-
-// ------------------------------------------------------------------ Logos
-
-const MAX_BYTES = 1024 * 1024;
-
-function Logos({ apariencia, puede }: { apariencia: Props['apariencia']; puede: boolean }) {
-    const tipos = Object.keys(apariencia.descripciones_logos) as TipoLogo[];
-    const subidos = tipos.filter((t) => apariencia.logos[t]).length;
-    return (
-        <Seccion
-            titulo="Logos"
-            ayuda="PNG, JPG o WebP de hasta 1 MB, entre 16 y 2000 px por lado. Se guardan en privado."
-            resumen={`${subidos} de ${tipos.length} personalizados`}
-        >
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-                {tipos.map((t) => (
-                    <LogoTipo key={t} tipo={t} descripcion={apariencia.descripciones_logos[t]} actual={apariencia.logos[t]} puede={puede} />
-                ))}
-            </div>
-        </Seccion>
-    );
-}
-
-function LogoTipo({ tipo, descripcion, actual, puede }: { tipo: TipoLogo; descripcion: string; actual: string | null; puede: boolean }) {
-    const [archivo, setArchivo] = useState<File | null>(null);
-    const [vista, setVista] = useState<string | null>(null);
-    const [error, setError] = useState<string | null>(null);
-    const [enviando, setEnviando] = useState(false);
-    const errores = usePage().props.errors as Record<string, string | undefined>;
-
-    useEffect(
-        () => () => {
-            if (vista) URL.revokeObjectURL(vista);
-        },
-        [vista],
-    );
-
-    const elegir = (f: File | null) => {
-        setError(null);
-        setArchivo(null);
-        setVista(null);
-        if (!f) return;
-        if (!['image/png', 'image/jpeg', 'image/webp'].includes(f.type)) {
-            setError('Formato no admitido: usá PNG, JPG o WebP.');
-            return;
-        }
-        if (f.size > MAX_BYTES) {
-            setError('El archivo supera 1 MB.');
-            return;
-        }
-        const url = URL.createObjectURL(f);
-        const img = new Image();
-        img.onload = () => {
-            if (img.naturalWidth < 16 || img.naturalHeight < 16 || img.naturalWidth > 2000 || img.naturalHeight > 2000) {
-                setError(`Medidas no admitidas (${img.naturalWidth}×${img.naturalHeight} px): entre 16 y 2000 px por lado.`);
-                URL.revokeObjectURL(url);
-                return;
-            }
-            setArchivo(f);
-            setVista(url);
-        };
-        img.onerror = () => setError('No se pudo leer la imagen.');
-        img.src = url;
-    };
-
-    const subir = () => {
-        if (!archivo) return;
-        setEnviando(true);
-        router.post(
-            route('panel.ajustes.logo', tipo),
-            { logo: archivo },
-            {
-                forceFormData: true,
-                preserveScroll: true,
-                onSuccess: () => elegir(null),
-                onFinish: () => setEnviando(false),
-            },
-        );
-    };
-
-    const mostrado = vista ?? actual;
-    return (
-        <div className="flex flex-col gap-3 rounded-xl border border-gray-200 p-4">
-            <p className="text-sm font-medium text-gray-800">{descripcion}</p>
-            <div
-                className={`flex h-24 items-center justify-center rounded-lg ${tipo === 'comprobante' ? 'bg-white ring-1 ring-gray-200' : 'bg-gray-50'}`}
-            >
-                {mostrado ? (
-                    <img
-                        src={mostrado}
-                        alt={`Logo: ${descripcion}`}
-                        className={`max-h-20 object-contain ${tipo === 'compacto' ? 'size-12' : 'max-w-[90%]'}`}
-                    />
-                ) : (
-                    <span className="flex items-center gap-2">
-                        <span className="flex size-8 items-center justify-center rounded-lg bg-brand-500 font-bold text-white">M</span>
-                        {tipo !== 'compacto' && <span className="text-lg font-semibold text-secundario">MobilPro</span>}
-                    </span>
-                )}
-            </div>
-            <p className="text-xs text-gray-500">
-                {vista ? 'Vista previa: todavía no se guardó.' : actual ? 'Logo personalizado.' : 'Predeterminado.'}
-            </p>
-            {(error ?? errores.logo) && <p className="text-xs text-red-600">{error ?? errores.logo}</p>}
-            {puede && (
-                <div className="flex flex-wrap gap-2">
-                    <label className={`${botonSecundario} cursor-pointer`}>
-                        <ImageUp className="size-4" /> Elegir
-                        <input
-                            type="file"
-                            accept="image/png,image/jpeg,image/webp"
-                            className="sr-only"
-                            onChange={(e) => elegir(e.target.files?.[0] ?? null)}
-                        />
-                    </label>
-                    {archivo && (
-                        <button type="button" onClick={subir} disabled={enviando} className={botonPrimario}>
-                            {actual ? 'Reemplazar' : 'Guardar'}
-                        </button>
-                    )}
-                    {actual && !archivo && (
-                        <button
-                            type="button"
-                            onClick={() => router.delete(route('panel.ajustes.logo.quitar', tipo), { preserveScroll: true })}
-                            className={botonSecundario}
-                        >
-                            <Trash2 className="size-4" /> Predeterminado
-                        </button>
-                    )}
-                </div>
-            )}
-        </div>
-    );
-}
-
-// ------------------------------------------------------------------ Colores
-
-const NOMBRES: Record<keyof Colores, [string, string]> = {
-    principal: ['Principal', 'Botones, enlaces, menú activo y resaltados.'],
-    secundario: ['Secundario', 'Textos de marca y fondos oscuros.'],
-    acento: ['Acento', 'Detalles e indicadores destacados.'],
-};
-
-function ColoresMarca({ apariencia, puede }: { apariencia: Apariencia; puede: boolean }) {
-    const { data, setData, put, processing, errors, isDirty, reset, setDefaults } = useForm<Colores>({ ...apariencia.colores });
-    const originales = apariencia.originales;
-    const sonOriginales = (Object.keys(originales) as (keyof Colores)[]).every(
-        (k) => apariencia.colores[k].toLowerCase() === originales[k].toLowerCase(),
-    );
-
-    // Vista previa en vivo; al salir de la página vuelve lo guardado.
-    useEffect(() => {
-        aplicarTema(data, originales);
-    }, [data, originales]);
-    useEffect(() => () => aplicarTema(apariencia.colores, originales), [apariencia.colores, originales]);
-
-    const guardar = (e: FormEvent) => {
-        e.preventDefault();
-        put(route('panel.ajustes.colores'), { preserveScroll: true, onSuccess: () => setDefaults() });
-    };
-
-    return (
-        <Seccion
-            titulo="Colores"
-            ayuda="Los cambios se ven al instante como vista previa; se aplican a todos recién al guardar."
-            resumen={isDirty ? 'Sin guardar' : sonOriginales ? 'Originales' : 'Personalizados'}
-        >
-            <form onSubmit={guardar} className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_18rem]">
-                <div className="space-y-4">
-                    {(Object.keys(NOMBRES) as (keyof Colores)[]).map((k) => (
-                        <Campo key={k} label={NOMBRES[k][0]} ayuda={NOMBRES[k][1]} error={errors[k]}>
-                            <span className="flex items-center gap-2">
-                                <input
-                                    type="color"
-                                    value={esColor(data[k]) ? data[k] : '#000000'}
-                                    onChange={(e) => setData(k, e.target.value)}
-                                    disabled={!puede}
-                                    aria-label={`Elegir color ${NOMBRES[k][0]}`}
-                                    className="h-10 w-14 cursor-pointer rounded-lg border border-gray-300 bg-white p-1"
-                                />
-                                <input
-                                    value={data[k]}
-                                    onChange={(e) => setData(k, e.target.value.trim())}
-                                    disabled={!puede}
-                                    maxLength={7}
-                                    aria-invalid={!esColor(data[k])}
-                                    className={`${inputClase} max-w-36 font-mono uppercase`}
-                                />
-                                {data[k].toLowerCase() !== originales[k].toLowerCase() && (
-                                    <button
-                                        type="button"
-                                        onClick={() => setData(k, originales[k])}
-                                        disabled={!puede}
-                                        className="text-xs text-gray-500 underline"
-                                    >
-                                        Original
-                                    </button>
-                                )}
-                            </span>
-                            {!esColor(data[k]) && <span className="mt-1 block text-xs text-red-500">Formato #RRGGBB.</span>}
-                        </Campo>
-                    ))}
-                    {puede && (
-                        <div className="flex flex-wrap gap-2">
-                            <button
-                                type="submit"
-                                disabled={processing || !isDirty || !(Object.values(data) as string[]).every(esColor)}
-                                className={botonPrimario}
-                            >
-                                Guardar colores
-                            </button>
-                            <button type="button" onClick={() => reset()} disabled={!isDirty} className={botonSecundario}>
-                                Descartar cambios
-                            </button>
-                            <button
-                                type="button"
-                                disabled={sonOriginales}
-                                onClick={() =>
-                                    router.delete(route('panel.ajustes.colores.restaurar'), {
-                                        preserveScroll: true,
-                                        onSuccess: () => {
-                                            setData({ ...originales });
-                                            setDefaults({ ...originales });
-                                        },
-                                    })
-                                }
-                                className={botonSecundario}
-                            >
-                                <RotateCcw className="size-4" /> Restaurar originales
-                            </button>
-                        </div>
-                    )}
-                </div>
-
-                {/* Vista previa */}
-                <div className="space-y-3 rounded-xl border border-gray-200 p-4" aria-label="Vista previa">
-                    <p className="text-xs font-medium text-gray-500 uppercase">Vista previa</p>
-                    <div className="rounded-lg bg-secundario px-3 py-2 text-sm font-semibold text-white">MobilPro</div>
-                    <div className="menu-item menu-item-active">Opción activa del menú</div>
-                    <div className="flex flex-wrap items-center gap-2">
-                        <span className={botonPrimario}>Botón</span>
-                        <span className="rounded-full bg-brand-50 px-2.5 py-0.5 text-xs font-medium text-brand-700">Etiqueta</span>
-                        <span className="rounded-full bg-acento-suave px-2.5 py-0.5 text-xs font-medium text-acento">Acento</span>
-                    </div>
-                    <p className="text-sm text-brand-600 underline">Un enlace</p>
-                    <p className="pt-1 text-xs text-gray-500">Colores de estado (no cambian):</p>
-                    <div className="flex flex-wrap gap-1.5 text-xs font-medium">
-                        <span className="rounded bg-green-50 px-2 py-0.5 text-green-700">Correcto</span>
-                        <span className="rounded bg-amber-50 px-2 py-0.5 text-amber-700">Advertencia</span>
-                        <span className="rounded bg-red-50 px-2 py-0.5 text-red-700">Error</span>
-                        <span className="rounded bg-blue-50 px-2 py-0.5 text-blue-700">Información</span>
-                    </div>
-                </div>
-            </form>
-        </Seccion>
     );
 }
 
@@ -539,7 +284,17 @@ function FilaTipo({ tipo, grupos, puede }: { tipo: TipoTrabajo; grupos: Record<s
 
 // ------------------------------------------------------------------ Medios de pago (etapa 17A)
 
-function MediosPagoAjustes({ medios, puede, recargos, base }: { medios: MedioPagoAjuste[]; puede: boolean; recargos: boolean; base: 'real' | 'demo' }) {
+function MediosPagoAjustes({
+    medios,
+    puede,
+    recargos,
+    base,
+}: {
+    medios: MedioPagoAjuste[];
+    puede: boolean;
+    recargos: boolean;
+    base: 'real' | 'demo';
+}) {
     const nuevo = useForm({ nombre: '' });
     const activos = medios.filter((m) => m.activo).length;
     return (
@@ -702,7 +457,11 @@ function TelefonosAjustes({ reglas, puede }: { reglas: ReglasTelefonos; puede: b
     const { data, setData, put, processing, errors, isDirty } = useForm(inicial);
     const [prueba, setPrueba] = useState('2616350112');
     const err = errors as Record<string, string | undefined>;
-    const campoTexto = (clave: 'codigo_pais' | 'prefijo_nacional' | 'prefijo_movil_internacional' | 'prefijo_movil_local', label: string, ayuda: string) => (
+    const campoTexto = (
+        clave: 'codigo_pais' | 'prefijo_nacional' | 'prefijo_movil_internacional' | 'prefijo_movil_local',
+        label: string,
+        ayuda: string,
+    ) => (
         <Campo label={label} error={err[clave]}>
             <input
                 value={data[clave]}
@@ -763,15 +522,26 @@ function TelefonosAjustes({ reglas, puede }: { reglas: ReglasTelefonos; puede: b
                         disabled={!puede}
                         className="size-4 rounded"
                     />
-                    Tratar como celulares los teléfonos escritos sin 15 ni 9 (agrega el prefijo móvil; los contactos de WhatsApp siempre son celulares)
+                    Tratar como celulares los teléfonos escritos sin 15 ni 9 (agrega el prefijo móvil; los contactos de WhatsApp siempre son
+                    celulares)
                 </label>
                 <Campo label="Dirección de WhatsApp" error={err.whatsapp_url}>
-                    <input value={data.whatsapp_url} onChange={(e) => setData('whatsapp_url', e.target.value)} disabled={!puede} className={inputClase} />
+                    <input
+                        value={data.whatsapp_url}
+                        onChange={(e) => setData('whatsapp_url', e.target.value)}
+                        disabled={!puede}
+                        className={inputClase}
+                    />
                 </Campo>
                 <div className="rounded-lg bg-gray-50 px-3 py-2 text-sm">
                     <label className="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-3">
                         <span className="text-gray-600">Probar un número:</span>
-                        <input value={prueba} onChange={(e) => setPrueba(e.target.value)} className={`${inputClase} h-9 sm:w-56`} aria-label="Número de prueba" />
+                        <input
+                            value={prueba}
+                            onChange={(e) => setPrueba(e.target.value)}
+                            className={`${inputClase} h-9 sm:w-56`}
+                            aria-label="Número de prueba"
+                        />
                         <span className="font-mono font-medium text-gray-900">{previsualizar(prueba, { ...data, paises })}</span>
                     </label>
                 </div>
@@ -803,8 +573,8 @@ function resumenHorarios(semana: Record<string, FranjaDia>): string {
     const partes: string[] = [];
     let desde = 0;
     for (let d = 1; d <= 8; d++) {
-        const actual = d <= 7 ? semana[d] ?? semana[String(d)] ?? null : null;
-        const previa = desde ? semana[desde] ?? semana[String(desde)] ?? null : null;
+        const actual = d <= 7 ? (semana[d] ?? semana[String(d)] ?? null) : null;
+        const previa = desde ? (semana[desde] ?? semana[String(desde)] ?? null) : null;
         const igual = previa && actual && previa.apertura === actual.apertura && previa.cierre === actual.cierre;
         if (desde && !igual) {
             const hasta = d - 1;
@@ -854,7 +624,11 @@ function AjustesAvanzados({ negocio, puede }: { negocio: DatosNegocio; puede: bo
                 }}
                 className="space-y-4"
             >
-                <Campo label="Nombre comercial" ayuda="Aparece en la imagen de la orden que se manda por WhatsApp." error={err.nombre_comercial}>
+                <Campo
+                    label="Nombre comercial"
+                    ayuda="Aparece en la imagen de la orden, los mensajes y los comprobantes. Si la configuración de marca activa (Apariencia) tiene su propio nombre, se usa ese."
+                    error={err.nombre_comercial}
+                >
                     <input
                         value={data.nombre_comercial}
                         onChange={(e) => setData('nombre_comercial', e.target.value)}

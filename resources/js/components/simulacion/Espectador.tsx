@@ -153,7 +153,7 @@ export function SeccionEspectador({ version }: { version: number }) {
 
     return (
         <Panel
-            titulo="14. Espectador del personal"
+            titulo="Espectador del personal"
             ayuda="Qué hace cada empleado virtual según el reloj de la simulación. Solo observa: para cambiar algo usá «Intervenciones»."
         >
             {error && <p className="mb-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">{error}</p>}

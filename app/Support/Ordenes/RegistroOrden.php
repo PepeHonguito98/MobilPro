@@ -78,6 +78,10 @@ final class RegistroOrden
             // Sin la migración de correcciones funcionales la columna no existe todavía.
             $campos = Correcciones::migrada() ? self::CAMPOS : array_diff(self::CAMPOS, ['como_se_dano']);
             $orden = new OrdenReparacion(collect($datos)->only($campos)->all());
+            // P01: «A cotizar» = sin precio informado (la modalidad queda vacía, como antes de cargarlo).
+            if ($orden->precio_modalidad === OrdenReparacion::PRECIO_A_COTIZAR) {
+                $orden->forceFill(['precio_modalidad' => null, 'precio_desde' => null, 'precio_hasta' => null]);
+            }
             // La falla escrita es opcional si se indicó cómo se dañó: se guarda vacía (la columna no admite nulos)
             // y no se copia la causa en la falla.
             $orden->falla_declarada ??= '';
@@ -87,7 +91,8 @@ final class RegistroOrden
                 'variante' => $variante,
                 'estado' => 'recibido',
                 'recibido_por' => $usuario->id,
-                'solicitud_catalogo' => $dispositivo === null ? 'pendiente' : null,
+                // P01: «Modelo a confirmar» no es un pedido de alta en el catálogo: lo confirma el técnico.
+                'solicitud_catalogo' => $dispositivo === null ? (! empty($datos['modelo_a_confirmar']) ? OrdenReparacion::SOLICITUD_A_CONFIRMAR : 'pendiente') : null,
                 'cliente_snapshot' => self::fotoCliente($cliente),
                 'equipo_snapshot' => $dispositivo
                     ? ['marca' => $dispositivo->marca->nombre, 'modelo' => $dispositivo->modelo, 'variante' => $variante,
