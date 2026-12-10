@@ -12,6 +12,7 @@
  */
 import { router } from '@inertiajs/react';
 import { enviarJson } from '@/lib/http';
+import { avisarConSonido } from '@/lib/sonido';
 
 export type Contadores = { alertas_sin_leer: number; ultimo_id: number; conectados: number; demo: boolean };
 
@@ -25,6 +26,10 @@ let ultimo: Contadores | null = null;
 let enviando = false;
 let parado = false;
 const oyentes = new Set<(c: Contadores) => void>();
+// Tarea 23: canal aparte, porque publicarContadores() lo pisaría con un objeto sin este dato.
+let sinLeer = 0;
+let publicaciones = 0;
+const oyentesNotificaciones = new Set<(n: number) => void>();
 
 function idPestana(): string {
     let id = sessionStorage.getItem('mobilpro.pestana');
@@ -46,8 +51,9 @@ async function latir(): Promise<void> {
     }
     parado = false;
     enviando = true;
+    const antes = publicaciones;
     try {
-        const r = await enviarJson<Contadores & { sesion_vencida?: boolean }>('/panel/presencia/latido', 'POST', {
+        const r = await enviarJson<Contadores & { sesion_vencida?: boolean; notificaciones_sin_leer?: number; notificacion_sonora?: number }>('/panel/presencia/latido', 'POST', {
             pestana: idPestana(),
             ruta: window.location.pathname,
             inactivo_ms: Math.max(0, Date.now() - ultimoUso),
@@ -61,6 +67,11 @@ async function latir(): Promise<void> {
         if (r.ok) {
             ultimo = r.datos;
             oyentes.forEach((f) => f(r.datos));
+            void avisarConSonido(r.datos.notificacion_sonora ?? 0, r.datos.demo ? 'demo' : 'real');
+            // Si mientras tanto se marcó alguna como leída, el dato de este latido ya es viejo.
+            if (antes === publicaciones) {
+                publicarNotificaciones(r.datos.notificaciones_sin_leer ?? 0);
+            }
         }
     } catch {
         // Sin conexión: el servidor lo verá como desconectado cuando venza el latido.
@@ -139,6 +150,21 @@ export function escucharContadores(f: (c: Contadores) => void): () => void {
 export function publicarContadores(c: Contadores): void {
     ultimo = c;
     oyentes.forEach((f) => f(c));
+}
+
+/** Recibe cuántas notificaciones hay sin leer. Devuelve la función para dejar de escuchar. */
+export function escucharNotificaciones(f: (n: number) => void): () => void {
+    oyentesNotificaciones.add(f);
+    f(sinLeer);
+    return () => {
+        oyentesNotificaciones.delete(f);
+    };
+}
+
+export function publicarNotificaciones(n: number): void {
+    sinLeer = n;
+    publicaciones++;
+    oyentesNotificaciones.forEach((f) => f(n));
 }
 
 function tokenCsrf(): Record<string, string> {

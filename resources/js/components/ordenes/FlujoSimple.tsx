@@ -29,7 +29,7 @@ import { moneda } from '@/types/clientes';
 import type { OrdenDetalle, TrabajoTecnicoOrden } from '@/types/operaciones';
 
 const ABIERTAS = ['borrador', 'enviada', 'pendiente'];
-const TERMINADA = ['listo_para_retirar', 'sin_reparacion', 'entregado', 'cancelado'];
+const TERMINADA = ['listo_para_retirar', 'sin_reparacion', 'entregado', 'cancelado', 'abandonada'];
 
 /** «85000.00» → «85000» (lo que se escribe); «85000.50» → «85000,50». */
 function paraEscribir(importe: string | null | undefined): string {

@@ -629,7 +629,7 @@ export function AccionesFinales({ orden, trabaja }: { orden: OrdenDetalle; traba
         !req ||
         !orden.control_calidad?.disponible ||
         !trabaja ||
-        ['entregado', 'cancelado', 'sin_reparacion', 'listo_para_retirar'].includes(orden.estado)
+        ['entregado', 'cancelado', 'sin_reparacion', 'listo_para_retirar', 'abandonada'].includes(orden.estado)
     ) {
         return null;
     }

@@ -29,6 +29,9 @@ final class Cotizaciones
      */
     public static function guardarBorrador(OrdenReparacion $orden, ?OrdenCotizacion $cotizacion, array $datos, User $usuario): OrdenCotizacion
     {
+        if ($orden->estado === 'abandonada') {
+            throw ValidationException::withMessages(['lineas' => 'La orden está abandonada: hay que recuperarla antes de cotizar.']);
+        }
         if (in_array($orden->estado, ['entregado', 'cancelado'], true)) {
             throw ValidationException::withMessages(['lineas' => 'La orden está cerrada: no se puede cotizar.']);
         }

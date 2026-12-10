@@ -48,25 +48,29 @@ class OrdenReparacion extends Model
         'entregado' => 'Entregado',
         'sin_reparacion' => 'Sin reparación',
         'cancelado' => 'Cancelado',
+        // Equipo antiguo que queda registrado aunque no se repare: fuera del trabajo pendiente, sin perder nada.
+        'abandonada' => 'Orden abandonada',
     ];
 
     /**
      * Transiciones válidas. "entregado" no está: solo se llega registrando la entrega
-     * (desde listo para retirar, sin reparación o cancelado).
+     * (desde listo para retirar, sin reparación o cancelado). De «Orden abandonada» se sale
+     * recuperándola (FlujoOrden::transiciones agrega el estado que tenía antes).
      */
     public const TRANSICIONES = [
-        'recibido' => ['pendiente_diagnostico', 'en_diagnostico', 'cancelado'],
-        'pendiente_diagnostico' => ['en_diagnostico', 'cancelado'],
-        'en_diagnostico' => ['esperando_aprobacion', 'esperando_repuesto', 'pendiente_reparacion', 'en_reparacion', 'sin_reparacion', 'cancelado'],
-        'esperando_aprobacion' => ['esperando_repuesto', 'pendiente_reparacion', 'en_reparacion', 'sin_reparacion', 'cancelado'],
-        'esperando_repuesto' => ['pendiente_reparacion', 'en_reparacion', 'esperando_aprobacion', 'sin_reparacion', 'cancelado'],
-        'pendiente_reparacion' => ['en_reparacion', 'esperando_repuesto', 'cancelado'],
-        'en_reparacion' => ['listo_para_retirar', 'en_control_calidad', 'esperando_aprobacion', 'esperando_repuesto', 'sin_reparacion', 'cancelado'],
-        'en_control_calidad' => ['listo_para_retirar', 'en_reparacion'],
-        'listo_para_retirar' => ['en_reparacion'],
-        'sin_reparacion' => [],
+        'recibido' => ['pendiente_diagnostico', 'en_diagnostico', 'cancelado', 'abandonada'],
+        'pendiente_diagnostico' => ['en_diagnostico', 'cancelado', 'abandonada'],
+        'en_diagnostico' => ['esperando_aprobacion', 'esperando_repuesto', 'pendiente_reparacion', 'en_reparacion', 'sin_reparacion', 'cancelado', 'abandonada'],
+        'esperando_aprobacion' => ['esperando_repuesto', 'pendiente_reparacion', 'en_reparacion', 'sin_reparacion', 'cancelado', 'abandonada'],
+        'esperando_repuesto' => ['pendiente_reparacion', 'en_reparacion', 'esperando_aprobacion', 'sin_reparacion', 'cancelado', 'abandonada'],
+        'pendiente_reparacion' => ['en_reparacion', 'esperando_repuesto', 'cancelado', 'abandonada'],
+        'en_reparacion' => ['listo_para_retirar', 'en_control_calidad', 'esperando_aprobacion', 'esperando_repuesto', 'sin_reparacion', 'cancelado', 'abandonada'],
+        'en_control_calidad' => ['listo_para_retirar', 'en_reparacion', 'abandonada'],
+        'listo_para_retirar' => ['en_reparacion', 'abandonada'],
+        'sin_reparacion' => ['abandonada'],
         'cancelado' => [],
         'entregado' => [],
+        'abandonada' => ['recibido'],
     ];
 
     /**
@@ -367,18 +371,18 @@ class OrdenReparacion extends Model
     public function atrasada(): bool
     {
         return $this->fecha_estimada !== null
-            && ! in_array($this->estado, ['entregado', 'sin_reparacion', 'cancelado', 'listo_para_retirar'], true)
+            && ! in_array($this->estado, ['entregado', 'sin_reparacion', 'cancelado', 'listo_para_retirar', 'abandonada'], true)
             && $this->fecha_estimada->lt(now()->startOfDay());
     }
 
     public function scopeAtrasadas(Builder $q): Builder
     {
         return $q->whereNotNull('fecha_estimada')
-            ->whereNotIn('estado', ['entregado', 'sin_reparacion', 'cancelado', 'listo_para_retirar'])
+            ->whereNotIn('estado', ['entregado', 'sin_reparacion', 'cancelado', 'listo_para_retirar', 'abandonada'])
             ->where('fecha_estimada', '<', now()->format('Y-m-d'));
     }
 
-    /** Búsqueda por número, cliente (nombre, teléfono, documento), IMEI o serie. */
+    /** Búsqueda por número, cliente (nombre, teléfono, documento), modelo del equipo, IMEI o serie. */
     public function scopeBuscar(Builder $q, string $texto): Builder
     {
         $texto = trim($texto);
@@ -393,6 +397,10 @@ class OrdenReparacion extends Model
                 // Etapa 16B: también por el número anterior a la renumeración (OR-2026-000001).
                 ->orWhereRaw('LOWER(COALESCE(ordenes_reparacion.numero_anterior, \'\')) LIKE ?', [$like])
                 ->orWhereHas('cliente', fn ($c) => $c->withTrashed()->buscar($texto))
+                // Modelo: el del catálogo (con marca y códigos) o el que se anotó al recibir.
+                ->orWhereHas('dispositivo', fn ($d) => $d->buscar($texto))
+                ->orWhereLike('ordenes_reparacion.equipo_snapshot->modelo', $like)
+                ->orWhereRaw('LOWER(COALESCE(ordenes_reparacion.codigo_tecnico, \'\')) LIKE ?', [$like])
                 ->orWhereRaw('LOWER(COALESCE(ordenes_reparacion.serie, \'\')) LIKE ?', [$like])
                 ->orWhereRaw('LOWER(COALESCE(ordenes_reparacion.equipo_no_catalogado, \'\')) LIKE ?', [$like]);
             if (strlen($digitos) >= 4) {

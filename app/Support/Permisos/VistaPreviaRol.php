@@ -5,28 +5,50 @@ namespace App\Support\Permisos;
 use App\Models\User;
 
 /**
- * Vista previa de roles (panel flotante del programador).
+ * Vista de trabajo por rol (selector flotante, para todos los usuarios con rol).
  *
- * Solo el superadministrador (Permisos::esSuperadmin) puede activarla. Se guarda en la sesión,
- * así que termina al cerrar sesión, y no toca roles, permisos ni otros registros.
+ * Cada uno elige entre su rol y los de nivel igual o inferior que tenga habilitados (ver
+ * VistasPorRol; cuenta el rol guardado, no los ajustes individuales de nivel). Se guarda en la sesión: se mantiene
+ * al navegar y recargar, termina al cerrar sesión, y no toca roles ni permisos.
  *
- * Mientras está activa, el programador conserva su identidad, pero sus capacidades quedan
- * RESTRINGIDAS a las del rol elegido: la interfaz muestra lo que vería ese rol y Laravel rechaza
- * lo que ese rol no puede hacer. Nunca agrega permisos (un usuario común no puede activarla).
+ * Es SOLO visual: decide qué se muestra (menú, tarjetas, botones, importes) para trabajar con la
+ * pantalla de ese rol, y nunca más de lo que la persona puede. Los permisos son siempre los reales: las rutas, los Gates y los servicios
+ * que guardan datos no la consultan. Para autorizar se usa $usuario->can(); muestra() es
+ * únicamente para armar pantallas.
  */
 class VistaPreviaRol
 {
     public const CLAVE = 'vista_previa_rol';
 
-    /** Rol en vista previa para este usuario, o null (sin vista previa, sin sesión o no es el programador). */
+    /**
+     * Rol cuya vista está usando, o null (la de su propio rol). Vale solo para la persona de esta
+     * sesión, y se controla la jerarquía en cada pedido: si le bajaron el rol, deja de valer.
+     */
     public static function de(?User $usuario): ?string
     {
-        if ($usuario === null || ! request()->hasSession() || ! Permisos::esSuperadmin($usuario)) {
+        if ($usuario === null || ! request()->hasSession() || auth()->id() !== $usuario->id) {
             return null;
         }
         $rol = request()->session()->get(self::CLAVE);
 
-        return is_string($rol) && isset(Permisos::ROLES[$rol]) ? $rol : null;
+        if (! is_string($rol) || $rol === Permisos::rol($usuario)) {
+            return null;
+        }
+        // Se consulta muchas veces por pantalla: las opciones se leen una sola vez por pedido.
+        $datos = request()->attributes;
+        if (! $datos->has(self::CLAVE)) {
+            $datos->set(self::CLAVE, self::elegibles($usuario));
+        }
+
+        return in_array($rol, $datos->get(self::CLAVE), true) ? $rol : null;
+    }
+
+    /** @return list<string> roles que puede elegir: el suyo y los inferiores habilitados (vacío sin rol) */
+    public static function elegibles(User $usuario): array
+    {
+        $propio = Permisos::rol($usuario);
+
+        return $propio === null ? [] : VistasPorRol::de($propio);
     }
 
     /** @return list<string> capacidades del rol (sin permisos individuales de nadie) */
@@ -42,9 +64,39 @@ class VistaPreviaRol
         return in_array($capacidad, self::capacidadesDe($rol), true);
     }
 
-    /** @return list<array{valor: string, texto: string, descripcion: string}> roles configurados en el sistema */
-    public static function opciones(): array
+    /** ¿Se muestra en pantalla? La capacidad real y, con una vista elegida, que ese rol también la tenga. */
+    public static function muestra(?User $usuario, string $capacidad): bool
     {
-        return collect(Permisos::ROLES)->map(fn ($r, $clave) => ['valor' => $clave, 'texto' => $r[0], 'descripcion' => $r[1]])->values()->all();
+        if ($usuario === null || ! $usuario->can($capacidad)) {
+            return false;
+        }
+        $vista = self::de($usuario);
+
+        return $vista === null || self::permite($vista, $capacidad);
+    }
+
+    /** @return list<string> capacidades que se muestran: las reales y, con una vista elegida, solo las que ese rol también tiene */
+    public static function visibles(User $usuario): array
+    {
+        $reales = $usuario->esSuperadmin() ? array_keys(Permisos::CAPACIDADES) : Permisos::capacidades($usuario);
+        $vista = self::de($usuario);
+
+        return $vista === null ? $reales : array_values(array_intersect($reales, self::capacidadesDe($vista)));
+    }
+
+    /**
+     * Datos del selector para la interfaz, o null si la persona no tiene rol.
+     *
+     * @return array{propio: string, activa: string, roles: list<array{valor: string, texto: string, descripcion: string}>}|null
+     */
+    public static function paraFrontend(User $usuario): ?array
+    {
+        $propio = Permisos::rol($usuario);
+
+        return $propio === null ? null : [
+            'propio' => $propio,
+            'activa' => self::de($usuario) ?? $propio,
+            'roles' => array_map(fn (string $r) => ['valor' => $r, 'texto' => Permisos::ROLES[$r][0], 'descripcion' => Permisos::ROLES[$r][1]], self::elegibles($usuario)),
+        ];
     }
 }

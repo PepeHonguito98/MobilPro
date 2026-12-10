@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
 use App\Support\Permisos\DatosEconomicos;
+use App\Support\Permisos\VistaPreviaRol;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -39,10 +40,10 @@ final class TableroTaller
     /** Tope de tarjetas por consulta (el tablero muestra lo que sigue en el taller). */
     public const LIMITE = 400;
 
-    /** Estados que aparecen en el tablero (todo lo que no se entregó). */
+    /** Estados que aparecen en el tablero (lo que sigue en el taller: ni entregado ni abandonado). */
     public static function estados(): array
     {
-        return array_values(array_diff(array_keys(OrdenReparacion::ESTADOS), ['entregado']));
+        return array_values(array_diff(array_keys(OrdenReparacion::ESTADOS), ['entregado', 'abandonada']));
     }
 
     public static function columna(string $estado, ?string $cotizacion): string
@@ -98,6 +99,13 @@ final class TableroTaller
         return $usuario->can('ordenes.supervisar') || $usuario->can('solicitudes.resolver') || $usuario->can('ordenes.pactar') || $usuario->can('ordenes.asignar');
     }
 
+    /** Como supervisa(), pero respeta la vista de trabajo elegida. Solo para armar pantallas. */
+    public static function muestraSupervision(User $usuario): bool
+    {
+        return collect(['ordenes.supervisar', 'solicitudes.resolver', 'ordenes.pactar', 'ordenes.asignar'])
+            ->contains(fn (string $c) => VistaPreviaRol::muestra($usuario, $c));
+    }
+
     /**
      * Etapa 22: órdenes que requieren intervención. Para quien supervisa: con solicitudes sin
      * resolver, asignadas a alguien que ya no puede recibir órdenes, o atrasadas y sin técnico.
@@ -106,7 +114,7 @@ final class TableroTaller
     public static function requierenIntervencion(Builder $q, User $usuario): Builder
     {
         $pendientes = fn ($s) => $s->select(DB::raw(1))->from('orden_solicitudes')->whereColumn('orden_solicitudes.orden_id', 'ordenes_reparacion.id');
-        if (self::supervisa($usuario)) {
+        if (self::muestraSupervision($usuario)) {
             $invalidas = array_column(Tecnicos::asignacionesInvalidas(), 'id') ?: [0];
 
             return $q->where(fn ($w) => $w
@@ -192,7 +200,7 @@ final class TableroTaller
     private static function entregada(OrdenReparacion $o, ?User $usuario): array
     {
         $pago = null;
-        if ($usuario === null || DatosEconomicos::verImportes($usuario)) {
+        if ($usuario === null || DatosEconomicos::mostrarImportes($usuario)) {
             $t = CuentaCorriente::totalesDeOrigen($o);
             $pago = match (true) {
                 // Sin nada cargado (p. ej. devuelta sin cobrar) no hay situación de pago que mostrar.

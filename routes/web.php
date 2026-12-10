@@ -13,6 +13,7 @@ use App\Http\Controllers\Panel\Ajustes\IdentidadController;
 use App\Http\Controllers\Panel\Ajustes\MarcaController;
 use App\Http\Controllers\Panel\Ajustes\ModoVistaController;
 use App\Http\Controllers\Panel\Ajustes\PreferenciasController;
+use App\Http\Controllers\Panel\Ajustes\SonidoController;
 use App\Http\Controllers\Panel\Chat\ChatController;
 use App\Http\Controllers\Panel\Clientes\ClienteBusquedaController;
 use App\Http\Controllers\Panel\Clientes\ClienteContactoController;
@@ -32,6 +33,7 @@ use App\Http\Controllers\Panel\Finanzas\ProveedorCuentaController;
 use App\Http\Controllers\Panel\Inventario\ArticuloInventarioController;
 use App\Http\Controllers\Panel\Inventario\ColumnasInventarioController;
 use App\Http\Controllers\Panel\Inventario\InventarioController;
+use App\Http\Controllers\Panel\NotificacionController;
 use App\Http\Controllers\Panel\Operaciones\AnalisisController;
 use App\Http\Controllers\Panel\Operaciones\FotosDemoController;
 use App\Http\Controllers\Panel\Operaciones\OperacionesController;
@@ -55,6 +57,7 @@ use App\Http\Controllers\Panel\Simulacion\InformesController;
 use App\Http\Controllers\Panel\Simulacion\NegocioController;
 use App\Http\Controllers\Panel\Simulacion\PersonalController;
 use App\Http\Controllers\Panel\Simulacion\SimulacionController;
+use App\Http\Controllers\Panel\Usuarios\ConfiguracionRolesController;
 use App\Http\Controllers\Panel\Usuarios\UsuarioController;
 use App\Http\Controllers\Panel\Ventas\ProductoBusquedaController;
 use App\Http\Controllers\Panel\Ventas\VentaController;
@@ -321,6 +324,7 @@ Route::put('/panel/ajustes/medios-pago/{medio}', [AjustesController::class, 'med
 Route::get('/panel/ajustes/preferencias', [PreferenciasController::class, 'index'])->name('panel.ajustes.preferencias');
 // Etapa 20: modo simple / avanzado (preferencia de presentación de cada usuario; no da permisos).
 Route::put('/panel/preferencias/modo', ModoVistaController::class)->name('panel.preferencias.modo');
+Route::put('/panel/preferencias/sonido', SonidoController::class)->name('panel.preferencias.sonido');
 Route::put('/panel/ajustes/simulacion', [PreferenciasController::class, 'simulacion'])->can('simulacion.usar')->name('panel.ajustes.simulacion');
 Route::get('/panel/marca/logo/{tipo}', [MarcaController::class, 'logo'])->name('panel.marca.logo');
 Route::get('/panel/simulacion', [SimulacionController::class, 'estado'])->can('simulacion.usar')->name('panel.simulacion.estado');
@@ -376,6 +380,11 @@ Route::get('/panel/operaciones', [OperacionesController::class, 'index'])->can('
 Route::get('/panel/operaciones/novedades', [OperacionesController::class, 'novedades'])->middleware('throttle:120,1')->can('actividad.ver')->name('panel.operaciones.novedades');
 Route::get('/panel/operaciones/historial', [OperacionesController::class, 'historial'])->can('actividad.ver')->name('panel.operaciones.historial');
 Route::post('/panel/operaciones/leidas', [OperacionesController::class, 'leidas'])->can('actividad.ver')->name('panel.operaciones.leidas');
+// Tarea 23: notificaciones internas (cada usuario, las suyas; el programador, todas).
+Route::get('/panel/notificaciones', [NotificacionController::class, 'index'])->can('ordenes.ver')->name('panel.notificaciones.index');
+Route::get('/panel/notificaciones/recientes', [NotificacionController::class, 'recientes'])->middleware('throttle:120,1')->can('ordenes.ver')->name('panel.notificaciones.recientes');
+Route::post('/panel/notificaciones/leidas', [NotificacionController::class, 'leidas'])->can('ordenes.ver')->name('panel.notificaciones.leidas');
+Route::post('/panel/notificaciones/{notificacion}/leida', [NotificacionController::class, 'leida'])->can('ordenes.ver')->name('panel.notificaciones.leida');
 Route::get('/panel/analisis', [AnalisisController::class, 'index'])->can('analisis.ver')->name('panel.analisis');
 // Etapa 17E: rendimiento de técnicos, vendedores y del negocio.
 Route::get('/panel/rendimiento', [RendimientoController::class, 'index'])->can('analisis.ver')->name('panel.rendimiento');
@@ -411,6 +420,9 @@ Route::post('/panel/contabilidad/periodos/reabrir', [ContabilidadController::cla
 
 // Etapa 16A: Administración → Usuarios (roles, permisos individuales, estado y sesiones).
 // Los permisos y roles pasaron de Ajustes a esta pantalla. Siempre sobre la base real.
+Route::get('/panel/usuarios/configuracion', [ConfiguracionRolesController::class, 'index'])->can('usuarios.administrar')->name('panel.usuarios.configuracion');
+Route::put('/panel/usuarios/configuracion/vistas', [ConfiguracionRolesController::class, 'vistas'])->can('usuarios.administrar')->name('panel.usuarios.configuracion.vistas');
+Route::put('/panel/usuarios/configuracion/notificaciones', [ConfiguracionRolesController::class, 'notificaciones'])->can('usuarios.administrar')->name('panel.usuarios.configuracion.notificaciones');
 Route::get('/panel/usuarios', [UsuarioController::class, 'index'])->can('usuarios.administrar')->name('panel.usuarios.index');
 Route::post('/panel/usuarios', [UsuarioController::class, 'store'])->can('usuarios.administrar')->name('panel.usuarios.store');
 Route::put('/panel/usuarios/{usuario}', [UsuarioController::class, 'update'])->whereNumber('usuario')->can('usuarios.administrar')->name('panel.usuarios.update');

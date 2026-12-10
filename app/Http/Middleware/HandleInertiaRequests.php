@@ -9,6 +9,7 @@ use App\Support\Ordenes\Cronometro;
 use App\Support\Permisos\Permisos;
 use App\Support\Permisos\VistaPreviaRol;
 use App\Support\Preferencias\ModoVista;
+use App\Support\Preferencias\SonidoNotificaciones;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
 
@@ -64,15 +65,11 @@ class HandleInertiaRequests extends Middleware
             ],
             // Etapa 16A: capacidades efectivas (rol + permisos individuales) y rol. Sirven
             // solo para mostrar u ocultar; Laravel vuelve a controlar cada acción.
-            // Vista previa de roles (solo el programador): se muestran las capacidades y el rol elegidos.
-            'capacidades' => fn () => $user ? (($previa = VistaPreviaRol::de($user)) !== null ? VistaPreviaRol::capacidadesDe($previa)
-                : ($user->esSuperadmin() ? array_keys(Permisos::CAPACIDADES) : Permisos::capacidades($user))) : [],
+            // Con una vista de trabajo elegida se muestra solo lo de ese rol; los permisos no cambian.
+            'capacidades' => fn () => $user ? VistaPreviaRol::visibles($user) : [],
             'rol' => fn () => $user && ($r = VistaPreviaRol::de($user) ?? Permisos::rol($user)) ? ['clave' => $r, 'nombre' => Permisos::ROLES[$r][0]] : null,
-            // Panel flotante del programador: null para cualquier otro usuario (el botón ni se dibuja).
-            'programador' => fn () => $user && Permisos::esSuperadmin($user) ? [
-                'roles' => VistaPreviaRol::opciones(),
-                'vista_previa' => ($p = VistaPreviaRol::de($user)) !== null ? ['clave' => $p, 'nombre' => Permisos::ROLES[$p][0]] : null,
-            ] : null,
+            // Selector de vista: roles que puede elegir y el que está usando (null sin rol: no se dibuja).
+            'vista_rol' => fn () => $user ? VistaPreviaRol::paraFrontend($user) : null,
             // Etapa 17D: reloj del negocio (zona y hora del servidor para corregir el reloj del
             // equipo) y cronómetro que la persona tiene corriendo, si tiene uno.
             'reloj' => fn () => ['zona' => CuentaCorriente::ZONA, 'servidor' => now()->getTimestampMs()],
@@ -80,6 +77,8 @@ class HandleInertiaRequests extends Middleware
                 ? ['orden_id' => $t->orden_id, 'numero' => $t->orden?->numero, 'desde' => $t->inicio->toIso8601String()] : null,
             // Etapa 20: modo simple o avanzado elegido por el usuario (solo presentación).
             'modo' => fn () => ModoVista::de($user),
+            // Sonido de las notificaciones elegido por el usuario.
+            'sonido' => fn () => SonidoNotificaciones::de($user),
             'flash' => [
                 'success' => fn () => $request->session()->get('success'),
                 'error' => fn () => $request->session()->get('error'),

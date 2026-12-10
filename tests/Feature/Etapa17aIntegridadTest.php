@@ -157,6 +157,7 @@ test('un pago combinado de orden queda en la caja por medio, todo o nada', funct
 });
 
 test('cobrado es dinero que entró: los saldos a favor no cuentan y devoluciones y reversiones se descuentan', function () {
+    Carbon::setTestNow('2026-12-08 13:00:00'); // hora fija: la orden ingresa «hace una hora» y después de medianoche eso sería ayer
     $hoy = Carbon::now(CuentaCorriente::ZONA);
     $o = e17Orden($this->admin, ['precio_modalidad' => 'rango', 'precio_desde' => '20000', 'precio_hasta' => '40000']);
     e17CotizarYAprobar($o, $this->admin, '30000');

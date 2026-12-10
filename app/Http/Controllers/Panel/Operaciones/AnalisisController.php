@@ -113,7 +113,7 @@ class AnalisisController extends Controller
             ->whereBetween('orden_entregas.fecha', [$this->utc($ini), $this->utc($fin)])->get(['orden_entregas.fecha', 'ordenes_reparacion.fecha_ingreso']);
         $dias = $entregas->map(fn ($e) => Carbon::parse($e->fecha_ingreso, CuentaCorriente::ZONA)->diffInHours(Carbon::parse($e->fecha, 'UTC')) / 24);
 
-        $abiertas = DB::table('ordenes_reparacion')->whereNotIn('estado', ['entregado', 'cancelado'])
+        $abiertas = DB::table('ordenes_reparacion')->whereNotIn('estado', ['entregado', 'cancelado', 'abandonada'])
             ->selectRaw('estado, COUNT(*) as cantidad')->groupBy('estado')->pluck('cantidad', 'estado');
 
         return [

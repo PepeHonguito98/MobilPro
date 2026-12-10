@@ -976,7 +976,7 @@ final class ComportamientoEmpleados
     /** Días que tardaría hoy el taller: órdenes abiertas sobre la capacidad de los técnicos activos. */
     private static function plazoTaller(): float
     {
-        $abiertas = OrdenReparacion::query()->whereNotIn('estado', ['entregado', 'listo_para_retirar', 'sin_reparacion', 'cancelado'])->count();
+        $abiertas = OrdenReparacion::query()->whereNotIn('estado', ['entregado', 'listo_para_retirar', 'sin_reparacion', 'cancelado', 'abandonada'])->count();
         $tecnicos = SimulacionEmpleado::query()->where('estado_laboral', 'activo')->get()->filter(fn ($e) => $e->puede('reparacion'))->count();
 
         return 1 + $abiertas / max(1, 4 * $tecnicos);

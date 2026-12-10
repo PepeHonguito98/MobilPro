@@ -73,10 +73,11 @@ test('se asigna a nivel igual o inferior; el socio supervisa, asigna y repara', 
         ->and($this->socio->can('ordenes.supervisar'))->toBeTrue()
         ->and($this->socio->can('solicitudes.resolver'))->toBeTrue()
         ->and($this->socio->can('ventas.crear'))->toBeFalse();
-    // Al vendedor solo se le ofrecen personas de su nivel o inferior.
+    // Al vendedor solo se le ofrecen personas de su nivel o inferior (el asistente también toma órdenes).
     auth()->forgetGuards();
     $this->actingAs($this->vendedor)->get(route('panel.ordenes.show', $o))->assertOk()
-        ->assertInertia(fn (Assert $p) => $p->where('opciones.tecnicos', [['valor' => (string) $this->tecnico->id, 'texto' => 'Técnico Uno']]));
+        ->assertInertia(fn (Assert $p) => $p->where('opciones.tecnicos', fn ($t) => collect($t)->pluck('valor')->sort()->values()->all()
+            === collect([$this->tecnico->id, $this->asistente->id])->map(fn ($id) => (string) $id)->sort()->values()->all()));
 });
 
 test('ejemplo obligatorio: el socio fija el modelo, asigna al técnico y el cambio del técnico queda como solicitud por cualquier ruta', function () {

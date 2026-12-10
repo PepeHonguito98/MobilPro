@@ -58,7 +58,7 @@ final class Pactos
         if ($fecha === null) {
             return 'sin_pactar';
         }
-        if (in_array($o->estado, ['listo_para_retirar', 'entregado', 'sin_reparacion', 'cancelado'], true)) {
+        if (in_array($o->estado, ['listo_para_retirar', 'entregado', 'sin_reparacion', 'cancelado', 'abandonada'], true)) {
             return 'cumplida';
         }
         $pactada = Carbon::parse($fecha->format('Y-m-d H:i:s'), CuentaCorriente::ZONA);
@@ -123,7 +123,7 @@ final class Pactos
     {
         return DB::transaction(function () use ($orden, $tipo, $valor, $motivo, $usuario) {
             $orden = OrdenReparacion::query()->lockForUpdate()->findOrFail($orden->id);
-            if (in_array($orden->estado, ['entregado', 'cancelado', 'sin_reparacion'], true)) {
+            if (in_array($orden->estado, ['entregado', 'cancelado', 'sin_reparacion', 'abandonada'], true)) {
                 throw ValidationException::withMessages(['tipo' => 'La orden está cerrada: no se piden cambios.']);
             }
             $valor = self::validarValor($orden, $tipo, $valor);

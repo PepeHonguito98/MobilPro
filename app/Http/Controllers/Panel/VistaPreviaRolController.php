@@ -7,27 +7,50 @@ use App\Support\Permisos\Permisos;
 use App\Support\Permisos\VistaPreviaRol;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Validation\Rule;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 
 /**
- * Activa o termina la vista previa de roles. Solo el superadministrador (programador); para
- * cualquier otro usuario responde 403 aunque arme la petición a mano. Solo escribe en la sesión.
+ * Elige la vista de trabajo (selector flotante): el rol propio o uno de nivel igual o inferior.
+ * Un rol superior, o no tener rol, responde 403 aunque se arme la petición a mano. Solo escribe
+ * en la sesión: es visual y no cambia roles ni permisos.
  */
 class VistaPreviaRolController extends Controller
 {
     public function update(Request $request): RedirectResponse
     {
-        abort_unless($request->user() && Permisos::esSuperadmin($request->user()), 403);
+        $propio = Permisos::rol($request->user());
+        abort_if($propio === null, 403);
         $datos = $request->validate(['rol' => ['nullable', 'string', Rule::in(array_keys(Permisos::ROLES))]]);
+        $rol = $datos['rol'] ?? $propio;
+        abort_unless(in_array($rol, VistaPreviaRol::elegibles($request->user()), true), 403);
 
-        if (empty($datos['rol'])) {
+        if ($rol === $propio) {
             $request->session()->forget(VistaPreviaRol::CLAVE);
 
-            return back()->with('success', 'Saliste de la vista previa de roles.');
+            return back();
         }
-        $request->session()->put(VistaPreviaRol::CLAVE, $datos['rol']);
+        $request->session()->put(VistaPreviaRol::CLAVE, $rol);
 
-        // Al inicio del panel: la pantalla actual podría no estar permitida para ese rol.
-        return redirect()->route('panel')->with('success', 'Vista previa como «'.Permisos::ROLES[$datos['rol']][0].'». Tus permisos reales no cambiaron.');
+        return self::mostrariaPantalla($rol, url()->previous()) ? back() : redirect()->route('panel');
+    }
+
+    /** ¿La pantalla actual es de las que ve ese rol? Si no, se lo lleva al inicio (sigue pudiendo abrirla por su dirección). */
+    private static function mostrariaPantalla(string $rol, string $url): bool
+    {
+        try {
+            $ruta = Route::getRoutes()->match(Request::create($url));
+        } catch (HttpException) {
+            return false;
+        }
+        if ($ruta->getName() === 'panel.reseteo.index') {
+            return false; // su permiso lo controla el controlador, no la ruta
+        }
+
+        return collect($ruta->gatherMiddleware())
+            ->filter(fn ($m) => is_string($m) && str_starts_with($m, 'can:'))
+            ->map(fn (string $m) => explode(',', substr($m, 4))[0])
+            ->every(fn (string $c) => ! isset(Permisos::CAPACIDADES[$c]) || VistaPreviaRol::permite($rol, $c));
     }
 }

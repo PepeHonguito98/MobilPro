@@ -16,6 +16,7 @@ use App\Support\Ordenes\Pactos;
 use App\Support\Ordenes\TableroTaller;
 use App\Support\Ordenes\Tecnicos;
 use App\Support\Permisos\Permisos;
+use App\Support\Permisos\VistaPreviaRol;
 use App\Support\Simulacion\Tiempo\RelojNegocio;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -34,13 +35,13 @@ final class PanelInicio
     /** @return array{tipo: string, bloques: array<string, mixed>} */
     public static function para(User $u): array
     {
-        $rol = Permisos::rol($u);
+        $rol = VistaPreviaRol::de($u) ?? Permisos::rol($u); // vista de trabajo elegida, si hay una
         $tipo = match ($rol) {
             'admin_programador' => 'admin',
             'socio', 'vendedor', 'tecnico', 'asistente' => $rol,
             default => 'sin_rol',
         };
-        $puede = fn (string $c) => $u->can($c);
+        $puede = fn (string $c) => VistaPreviaRol::muestra($u, $c);
         $hoy = RelojNegocio::operativo()->setTimezone(CuentaCorriente::ZONA)->startOfDay(); // S9: hora virtual durante una corrida
         $b = [];
 
@@ -74,6 +75,7 @@ final class PanelInicio
             $b['accesos'] = self::accesos($puede);
             $b['mis_ventas'] = self::misVentas($u, $hoy);
             $b['mis_ordenes'] = self::recibidas($u);
+            $b['para_entregar'] = self::paraEntregar($u);
             $b['tareas'] = self::tareasVendedor();
             $b['rendimiento'] = Rendimiento::vendedores($hoy->copy()->startOfMonth(), $hoy, $u->id)[0] ?? null;
             $b['alertas'] = self::alertas($u, $puede);
@@ -97,8 +99,7 @@ final class PanelInicio
 
         if ($tipo === 'asistente') {
             $b['accesos'] = self::accesos($puede);
-            $b['para_entregar'] = TableroTaller::consulta()->whereIn('estado', OrdenReparacion::ENTREGABLES)->limit(8)->get()
-                ->map(fn ($o) => TableroTaller::tarjeta($o, $u))->all();
+            $b['para_entregar'] = self::paraEntregar($u);
             $b['mis_ordenes'] = self::recibidas($u);
             [$ini, $fin] = Indicadores::limites($hoy, $hoy);
             $b['hoy'] = [
@@ -121,7 +122,7 @@ final class PanelInicio
                 'cantidad' => (clone $mias)->reorder()->count(),
                 'tarjetas' => $mias->limit(6)->get()->map(fn ($o) => TableroTaller::tarjeta($o, $u))->all(),
                 'intervencion' => TableroTaller::requierenIntervencion(TableroTaller::consulta(), $u)->reorder()->count(),
-                'supervisa' => TableroTaller::supervisa($u),
+                'supervisa' => TableroTaller::muestraSupervision($u),
             ]] + $b;
         }
 
@@ -160,7 +161,7 @@ final class PanelInicio
     {
         $a = [];
         $atrasadas = OrdenReparacion::query()->atrasadas()
-            ->when(Tecnicos::esTecnico($u), fn ($q) => $q->where('tecnico_id', $u->id))->count();
+            ->when(Tecnicos::veComoTecnico($u), fn ($q) => $q->where('tecnico_id', $u->id))->count();
         if ($atrasadas > 0 && $puede('ordenes.ver')) {
             $a[] = ['nivel' => 'mal', 'texto' => "{$atrasadas} ".($atrasadas === 1 ? 'orden atrasada' : 'órdenes atrasadas'), 'ruta' => 'panel.ordenes.index', 'params' => ['vista' => 'atrasadas']];
         }
@@ -174,8 +175,8 @@ final class PanelInicio
         if ($puede('ordenes.ver')) {
             $limite = RelojNegocio::operativo()->setTimezone(CuentaCorriente::ZONA)->addHours(Pactos::HORAS_PROXIMA)->format('Y-m-d H:i:s');
             $pactos = OrdenReparacion::query()->whereNotNull('fecha_pactada')->where('fecha_pactada', '<', $limite)
-                ->whereNotIn('estado', ['listo_para_retirar', 'entregado', 'sin_reparacion', 'cancelado'])
-                ->when(Tecnicos::esTecnico($u), fn ($q) => $q->where('tecnico_id', $u->id))->count();
+                ->whereNotIn('estado', ['listo_para_retirar', 'entregado', 'sin_reparacion', 'cancelado', 'abandonada'])
+                ->when(Tecnicos::veComoTecnico($u), fn ($q) => $q->where('tecnico_id', $u->id))->count();
             if ($pactos > 0) {
                 $a[] = ['nivel' => 'mal', 'texto' => "{$pactos} ".($pactos === 1 ? 'orden pactada vence' : 'órdenes pactadas vencen').' en las próximas 24 horas o ya vencieron', 'ruta' => 'panel.pactadas', 'params' => ['vista' => 'vencidas']];
             }
@@ -239,6 +240,13 @@ final class PanelInicio
         ];
     }
 
+    /** Equipos que se pueden entregar ya (quien atiende el mostrador). @return list<array<string, mixed>> */
+    private static function paraEntregar(User $u): array
+    {
+        return TableroTaller::consulta()->whereIn('estado', OrdenReparacion::ENTREGABLES)->limit(8)->get()
+            ->map(fn ($o) => TableroTaller::tarjeta($o, $u))->all();
+    }
+
     private static function recibidas(User $u): array
     {
         $tarjetas = TableroTaller::recibidasPor($u);
@@ -254,7 +262,7 @@ final class PanelInicio
     private static function tareasVendedor(): array
     {
         $borradores = DB::table('orden_cotizaciones as c')->join('ordenes_reparacion as o', 'o.id', '=', 'c.orden_id')
-            ->where('c.estado', 'borrador')->whereNotIn('o.estado', ['entregado', 'cancelado', 'sin_reparacion'])->count();
+            ->where('c.estado', 'borrador')->whereNotIn('o.estado', ['entregado', 'cancelado', 'sin_reparacion', 'abandonada'])->count();
         $esperando = OrdenReparacion::query()->where('estado', 'esperando_aprobacion')
             ->whereDoesntHave('cotizaciones', fn ($q) => $q->where('estado', 'aprobada'))->count();
         $listas = OrdenReparacion::query()->where('estado', 'listo_para_retirar')->count();

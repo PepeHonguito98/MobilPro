@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\OrdenSolicitud;
 use App\Support\Demo\ModoDemo;
 use App\Support\Esquema\Etapa22;
+use App\Support\Permisos\VistaPreviaRol;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Attributes\Controllers\Middleware;
 use Inertia\Inertia;
@@ -30,7 +31,7 @@ class SolicitudesController extends Controller
         $estado = array_key_exists((string) $request->query('estado'), self::ESTADOS) ? (string) $request->query('estado') : 'pendientes';
         $migrada = Etapa22::migrada();
         $ambito = $migrada && in_array($request->query('ambito'), ['dato', 'pacto'], true) ? (string) $request->query('ambito') : '';
-        $todas = $u->can('ordenes.pactar') || $u->can('solicitudes.resolver') || $u->can('ordenes.supervisar');
+        $todas = VistaPreviaRol::muestra($u, 'ordenes.pactar') || VistaPreviaRol::muestra($u, 'solicitudes.resolver') || VistaPreviaRol::muestra($u, 'ordenes.supervisar');
 
         $base = OrdenSolicitud::query()
             ->when(! $todas, fn ($q) => $q->where('user_id', $u->id))

@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Models\Venta;
 use App\Support\Esquema\Correcciones;
 use App\Support\Esquema\Etapa22;
+use App\Support\Permisos\VistaPreviaRol;
 use App\Support\Ventas\Devoluciones;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -26,15 +27,15 @@ final class HistorialCliente
     /** @return array<string, mixed> */
     public static function paraMostrar(Cliente $cliente, User $usuario): array
     {
-        $ordenes = $usuario->can('ordenes.ver');
-        $ventas = $usuario->can('ventas.ver');
+        $ordenes = VistaPreviaRol::muestra($usuario, 'ordenes.ver');
+        $ventas = VistaPreviaRol::muestra($usuario, 'ventas.ver');
 
         return [
             'ordenes' => $ordenes ? self::ordenes($cliente) : null,
             'compras' => $ventas ? self::compras($cliente) : null,
             'pagos' => ($ordenes || $ventas) ? self::pagos($cliente, $ordenes, $ventas) : null,
             'devoluciones' => $ventas ? self::devoluciones($cliente) : null,
-            'saldo_aplicado' => $usuario->can('cuentas.ver') && Etapa22::migrada() ? Devoluciones::aplicaciones($cliente->id) : null,
+            'saldo_aplicado' => VistaPreviaRol::muestra($usuario, 'cuentas.ver') && Etapa22::migrada() ? Devoluciones::aplicaciones($cliente->id) : null,
         ];
     }
 

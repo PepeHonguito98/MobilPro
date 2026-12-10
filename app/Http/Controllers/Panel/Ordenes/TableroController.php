@@ -8,6 +8,7 @@ use App\Support\Demo\ModoDemo;
 use App\Support\Ordenes\SectoresTaller;
 use App\Support\Ordenes\TableroTaller;
 use App\Support\Ordenes\Tecnicos;
+use App\Support\Permisos\VistaPreviaRol;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Attributes\Controllers\Middleware;
@@ -33,7 +34,7 @@ class TableroController extends Controller
     public function index(Request $request): Response
     {
         $usuario = $request->user();
-        $esTecnico = Tecnicos::esTecnico($usuario);
+        $esTecnico = Tecnicos::veComoTecnico($usuario);
         $vista = in_array($request->query('vista'), self::VISTAS, true) ? $request->query('vista') : 'taller';
         $tecnico = (int) $request->query('tecnico', 0);
         $prioridad = array_key_exists((string) $request->query('prioridad'), OrdenReparacion::PRIORIDADES) ? (string) $request->query('prioridad') : '';
@@ -52,16 +53,16 @@ class TableroController extends Controller
                 'recortado' => $armado['recortado'],
                 'mias' => null,
                 'es_tecnico' => $esTecnico,
-                'puede_tomar' => $usuario->can('ordenes.tomar') && Tecnicos::puedeTomar($usuario),
+                'puede_tomar' => VistaPreviaRol::muestra($usuario, 'ordenes.tomar') && Tecnicos::puedeTomar($usuario),
                 'disponibles' => TableroTaller::disponibles(OrdenReparacion::query())->count(),
                 'de_otros' => TableroTaller::deOtros(TableroTaller::consulta(), $usuario)->reorder()->count(),
                 'a_cargo' => TableroTaller::aCargo(TableroTaller::consulta(), $usuario)->reorder()->count(),
                 'intervencion' => TableroTaller::requierenIntervencion(TableroTaller::consulta(), $usuario)->reorder()->count(),
-                'supervisa' => TableroTaller::supervisa($usuario),
+                'supervisa' => TableroTaller::muestraSupervision($usuario),
                 'tecnicos' => Tecnicos::opciones(),
                 'prioridades' => OrdenReparacion::PRIORIDADES,
                 'demo' => ModoDemo::activo(),
-                'puede_pactar' => $usuario->can('ordenes.pactar'),
+                'puede_pactar' => VistaPreviaRol::muestra($usuario, 'ordenes.pactar'),
             ]);
         }
 
@@ -75,6 +76,11 @@ class TableroController extends Controller
         if ($vista === 'mias') {
             // Etapa 22: «A mi cargo» también para quien no repara (responsable/supervisor) y lo que recibió.
             $mias = $esTecnico ? TableroTaller::misOrdenes($usuario) : ['recibidas' => TableroTaller::recibidasPor($usuario)->all()];
+            if (! $esTecnico) {
+                // Quien recibe equipos también puede tomarlos (asistente): los que tiene a su nombre.
+                $mias['a_cargo'] = TableroTaller::consulta()->where('tecnico_id', $usuario->id)
+                    ->limit(TableroTaller::LIMITE)->get()->map(fn (OrdenReparacion $o) => TableroTaller::tarjeta($o, $usuario))->all();
+            }
             $mias['supervisadas'] = TableroTaller::consulta()->where('responsable_id', $usuario->id)
                 ->where(fn ($q) => $q->whereNull('tecnico_id')->orWhere('tecnico_id', '!=', $usuario->id))
                 ->limit(TableroTaller::LIMITE)->get()->map(fn (OrdenReparacion $o) => TableroTaller::tarjeta($o, $usuario))->all();
@@ -101,12 +107,12 @@ class TableroController extends Controller
             'recortado' => $recortado,
             'mias' => $mias,
             'es_tecnico' => $esTecnico,
-            'puede_tomar' => $usuario->can('ordenes.tomar') && Tecnicos::puedeTomar($usuario),
+            'puede_tomar' => VistaPreviaRol::muestra($usuario, 'ordenes.tomar') && Tecnicos::puedeTomar($usuario),
             'disponibles' => TableroTaller::disponibles(OrdenReparacion::query())->count(),
             'de_otros' => TableroTaller::deOtros(TableroTaller::consulta(), $usuario)->reorder()->count(),
             'a_cargo' => TableroTaller::aCargo(TableroTaller::consulta(), $usuario)->reorder()->count(),
             'intervencion' => TableroTaller::requierenIntervencion(TableroTaller::consulta(), $usuario)->reorder()->count(),
-            'supervisa' => TableroTaller::supervisa($usuario),
+            'supervisa' => TableroTaller::muestraSupervision($usuario),
             'tecnicos' => Tecnicos::opciones(),
             'prioridades' => OrdenReparacion::PRIORIDADES,
             'demo' => ModoDemo::activo(),

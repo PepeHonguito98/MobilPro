@@ -21,7 +21,6 @@ use App\Observers\RegistroStockManual;
 use App\Support\Actividad\Presencia;
 use App\Support\Actividad\RegistroActividad;
 use App\Support\Permisos\Permisos;
-use App\Support\Permisos\VistaPreviaRol;
 use Carbon\CarbonImmutable;
 use Illuminate\Auth\Events\Login;
 use Illuminate\Auth\Events\Logout;
@@ -65,13 +64,8 @@ class AppServiceProvider extends ServiceProvider
     protected function registrarPermisos(): void
     {
         Gate::before(function (User $usuario, string $habilidad) {
-            if (! $usuario->esSuperadmin()) {
-                return null;
-            }
-            // Vista previa de roles: el programador queda limitado a lo que puede ese rol (solo restringe).
-            $previa = VistaPreviaRol::de($usuario);
-
-            return $previa !== null && isset(Permisos::CAPACIDADES[$habilidad]) ? VistaPreviaRol::permite($previa, $habilidad) : true;
+            // La vista de trabajo por rol (VistaPreviaRol) es solo visual: no cambia los permisos.
+            return $usuario->esSuperadmin() ? true : null;
         });
         foreach (array_keys(Permisos::CAPACIDADES) as $capacidad) {
             Gate::define($capacidad, fn (User $usuario) => Permisos::tiene($usuario, $capacidad));
@@ -85,7 +79,7 @@ class AppServiceProvider extends ServiceProvider
      */
     protected function parametrosNumericos(): void
     {
-        foreach (['cliente', 'contacto', 'movimiento', 'orden', 'cotizacion', 'repuesto', 'adjunto', 'venta', 'articulo', 'equipo', 'dispositivo', 'proveedor', 'gasto', 'categoria', 'costo', 'asiento', 'cuenta'] as $parametro) {
+        foreach (['cliente', 'contacto', 'movimiento', 'orden', 'cotizacion', 'repuesto', 'adjunto', 'venta', 'articulo', 'equipo', 'dispositivo', 'proveedor', 'gasto', 'categoria', 'costo', 'asiento', 'cuenta', 'notificacion'] as $parametro) {
             Route::pattern($parametro, '[0-9]+');
         }
     }

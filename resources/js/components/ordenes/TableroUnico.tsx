@@ -123,8 +123,8 @@ export default function TableroUnico({ sectores, filtros, puedeTomar, supervisa,
                             ))}
                         </select>
                     )}
-                    <Link href={route('panel.ordenes.index')} className="text-sm font-medium text-brand-600 hover:underline">
-                        Buscar e historial
+                    <Link href={route('panel.ordenes.index', { vista: 'todas' })} className="text-sm font-medium text-brand-600 hover:underline">
+                        Historial de órdenes
                     </Link>
                     {puedePactar && (
                         <Link href={route('panel.pactadas')} className="text-sm font-medium text-brand-600 hover:underline">

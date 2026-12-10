@@ -8,7 +8,6 @@ use App\Models\User;
 use App\Support\Demo\ModoDemo;
 use App\Support\Numerador;
 use App\Support\Permisos\Permisos;
-use App\Support\Permisos\VistaPreviaRol;
 use Illuminate\Database\Connection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -74,6 +73,7 @@ final class ReseteoDatos
 
     /** Tablas de las órdenes, en un orden que respeta las claves foráneas (hijas primero). */
     private const TABLAS_ORDENES = [
+        'notificaciones',
         'orden_control_items', 'orden_controles_calidad',
         'orden_autorizaciones', 'orden_cotizacion_detalles',
         'orden_pruebas', 'orden_estados_historial',
@@ -100,13 +100,12 @@ final class ReseteoDatos
 
     // ------------------------------------------------------------------ acceso y entorno
 
-    /** Solo admin_programador, con la cuenta activa y sin vista previa de otro rol. */
+    /** Solo admin_programador, con la cuenta activa. */
     public static function autorizado(?User $usuario): bool
     {
         return $usuario !== null
             && $usuario->estaActivo()
-            && Permisos::rol($usuario) === self::ROL
-            && VistaPreviaRol::de($usuario) === null;
+            && Permisos::rol($usuario) === self::ROL;
     }
 
     /**

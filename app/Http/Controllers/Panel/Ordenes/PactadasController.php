@@ -13,6 +13,8 @@ use App\Support\Demo\ModoDemo;
 use App\Support\Ordenes\DatosProtegidos;
 use App\Support\Ordenes\Pactos;
 use App\Support\Ordenes\TableroTaller;
+use App\Support\Permisos\DatosEconomicos;
+use App\Support\Permisos\VistaPreviaRol;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Attributes\Controllers\Middleware;
@@ -49,7 +51,7 @@ class PactadasController extends Controller
                 'responsable' => $o->responsable?->name, 'observaciones' => $o->pacto_observaciones,
             ]);
 
-        $pactar = $usuario->can('ordenes.pactar');
+        $pactar = VistaPreviaRol::muestra($usuario, 'ordenes.pactar');
         $solicitudes = OrdenSolicitud::query()->with(['orden:id,numero', 'usuario:id,name', 'resolvio:id,name'])
             ->when(! $pactar, fn ($q) => $q->where('user_id', $usuario->id))
             ->where(fn ($q) => $q->whereIn('estado', ['pendiente', 'aclaracion'])->orWhere('updated_at', '>=', now()->subDays(7)))
@@ -153,7 +155,7 @@ class PactadasController extends Controller
     {
         $dato = ($s->ambito ?? 'pacto') === 'dato';
         // Etapa 16B: el precio solo lo ve quien ve importes.
-        $oculto = $dato && $s->campo === 'precio' && ! $usuario->can('ordenes.importes');
+        $oculto = $dato && $s->campo === 'precio' && ! DatosEconomicos::mostrarImportes($usuario);
 
         return [
             'id' => $s->id, 'orden_id' => $s->orden_id, 'numero' => $s->orden?->numero,
@@ -169,7 +171,7 @@ class PactadasController extends Controller
             'motivo' => $s->motivo, 'estado' => $s->estado, 'estado_texto' => OrdenSolicitud::ESTADOS[$s->estado] ?? $s->estado,
             'respuesta' => $s->respuesta, 'aclaracion_respuesta' => $s->aclaracion_respuesta,
             'usuario' => $s->usuario?->name, 'resolvio' => $s->resolvio?->name, 'mia' => $s->user_id === $usuario->id,
-            'puede_resolver' => $dato ? DatosProtegidos::puedeResolver($s, $usuario) : $usuario->can('ordenes.pactar'),
+            'puede_resolver' => $dato ? DatosProtegidos::puedeResolver($s, $usuario) : VistaPreviaRol::muestra($usuario, 'ordenes.pactar'),
             'fecha' => $s->created_at->setTimezone(CuentaCorriente::ZONA)->format('d/m/Y H:i'),
             'resuelto' => $s->resuelto_at?->setTimezone(CuentaCorriente::ZONA)->format('d/m/Y H:i'),
         ];
@@ -188,7 +190,7 @@ class PactadasController extends Controller
             'responsable' => $o->responsable?->name,
             'observaciones' => $o->pacto_observaciones,
             'estado' => Pactos::estado($o),
-            'opciones' => self::opciones($usuario->can('ordenes.pactar')),
+            'opciones' => self::opciones(VistaPreviaRol::muestra($usuario, 'ordenes.pactar')),
             'solicitudes' => $o->solicitudes()->with(['usuario:id,name', 'resolvio:id,name', 'orden:id,numero'])->limit(20)->get()
                 ->map(fn (OrdenSolicitud $s) => self::solicitud($s, $usuario))->values(),
             'historial' => $o->pactoHistorial()->with('usuario:id,name')->limit(40)->get()->map(fn (OrdenPactoHistorial $h) => [

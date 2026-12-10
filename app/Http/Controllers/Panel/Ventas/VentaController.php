@@ -21,6 +21,7 @@ use App\Support\Clientes\Dinero;
 use App\Support\Clientes\Excedente;
 use App\Support\Esquema\Etapa22;
 use App\Support\Esquema\P01Complemento;
+use App\Support\Permisos\VistaPreviaRol;
 use App\Support\Ventas\Devoluciones;
 use App\Support\Ventas\RegistroVentas;
 use Illuminate\Http\RedirectResponse;
@@ -260,7 +261,7 @@ class VentaController extends Controller
             'modalidades' => Devoluciones::MODALIDADES,
             'destinos' => collect(Devoluciones::DESTINOS)->map(fn ($d) => $d[1]),
             'saldo_cliente' => $venta->cliente_id ? Devoluciones::saldoDisponible($venta->cliente_id) : null,
-            'puede_cambio' => request()->user()->can('ventas.crear'),
+            'puede_cambio' => VistaPreviaRol::muestra(request()->user(), 'ventas.crear'),
         ]);
     }
 

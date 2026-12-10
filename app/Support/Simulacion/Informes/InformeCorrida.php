@@ -319,7 +319,7 @@ final class InformeCorrida
     {
         $ev = $d->eventos;
         $cuenta = fn (string $codigo) => $ev->where('codigo', $codigo)->count();
-        $finales = ['entregado', 'cancelado', 'sin_reparacion'];
+        $finales = ['entregado', 'cancelado', 'sin_reparacion', 'abandonada'];
         $pendientes = $d->ordenesCorrida->reject(fn ($o) => in_array($o->estado, $finales, true));
         if ($d->filtrado()) {
             $pendientes = $pendientes->only($d->recibidas->keys()->all());

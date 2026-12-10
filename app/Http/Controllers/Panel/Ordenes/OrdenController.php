@@ -57,6 +57,7 @@ use App\Support\Ordenes\TrabajoTecnico;
 use App\Support\Ordenes\VerificacionEquipo;
 use App\Support\Permisos\DatosEconomicos;
 use App\Support\Permisos\Jerarquia;
+use App\Support\Permisos\VistaPreviaRol;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -94,7 +95,7 @@ class OrdenController extends Controller
         ];
         $hoy = now(CuentaCorriente::ZONA)->format('Y-m-d');
         // Etapa 16B: sin "ordenes.importes" el listado no lleva presupuesto, pagado ni pendiente.
-        $importes = DatosEconomicos::verImportes($request->user());
+        $importes = DatosEconomicos::mostrarImportes($request->user());
 
         $ordenes = OrdenReparacion::query()
             ->with(['cliente:id,nombre,apellido,deleted_at', 'dispositivo.marca:id,nombre', 'tecnico:id,name', 'tiposTrabajo:id,nombre'])
@@ -102,7 +103,8 @@ class OrdenController extends Controller
             ->when($filtros['estado'] !== '', fn ($q) => $q->where('estado', $filtros['estado']))
             ->when($filtros['grupo'] !== '', fn ($q) => $q->whereIn('estado', OrdenReparacion::GRUPOS[$filtros['grupo']]['estados']))
             ->when($filtros['tipo'] !== '', fn ($q) => $q->whereHas('tiposTrabajo', fn ($t) => $t->where('tipos_trabajo.id', (int) $filtros['tipo'])))
-            ->when($filtros['estado'] === '' && $filtros['grupo'] === '' && $filtros['vista'] === 'abiertas', fn ($q) => $q->where('estado', '!=', 'entregado'))
+            // Al buscar se encuentra la orden en cualquier estado (entregada, abandonada…).
+            ->when($filtros['estado'] === '' && $filtros['grupo'] === '' && $filtros['vista'] === 'abiertas' && $filtros['buscar'] === '', fn ($q) => $q->whereNotIn('estado', ['entregado', 'abandonada']))
             ->when($filtros['vista'] === 'atrasadas', fn ($q) => $q->atrasadas())
             ->when($filtros['tecnico'] !== '', fn ($q) => $q->where('tecnico_id', (int) $filtros['tecnico']))
             ->when($filtros['cargo'] !== '', fn ($q) => self::filtrarCargo($q, $filtros['cargo'], $request->user()))
@@ -111,7 +113,7 @@ class OrdenController extends Controller
             ->tap(fn ($q) => match ($filtros['orden']) {
                 'antiguas' => $q->orderBy('fecha_ingreso')->orderBy('id'),
                 // Primero las atrasadas, después las que llevan más tiempo en el taller.
-                'atencion' => $q->orderByRaw("CASE WHEN fecha_estimada IS NOT NULL AND fecha_estimada < ? AND estado NOT IN ('entregado', 'sin_reparacion', 'cancelado', 'listo_para_retirar') THEN 0 ELSE 1 END", [$hoy])
+                'atencion' => $q->orderByRaw("CASE WHEN fecha_estimada IS NOT NULL AND fecha_estimada < ? AND estado NOT IN ('entregado', 'sin_reparacion', 'cancelado', 'listo_para_retirar', 'abandonada') THEN 0 ELSE 1 END", [$hoy])
                     ->orderBy('fecha_ingreso')->orderBy('id'),
                 'estimada' => $q->orderByRaw('CASE WHEN fecha_estimada IS NULL THEN 1 ELSE 0 END')->orderBy('fecha_estimada')->orderBy('id'),
                 default => $q->orderByDesc('fecha_ingreso')->orderByDesc('id'),
@@ -158,9 +160,9 @@ class OrdenController extends Controller
             'ahora' => now(CuentaCorriente::ZONA)->format('Y-m-d\TH:i'),
             'cliente' => $cliente ? self::clienteResumen($cliente) : null,
             // Etapa 15: la orden recién creada (panel de «¿y ahora?» e imagen para WhatsApp).
-            'recibida' => $recibida ? self::paraCliente($recibida, DatosEconomicos::verImportes($request->user())) : null,
+            'recibida' => $recibida ? self::paraCliente($recibida, DatosEconomicos::mostrarImportes($request->user())) : null,
             // Etapa 16B: sin "ordenes.importes" no se carga precio en la recepción.
-            'ver_importes' => DatosEconomicos::verImportes($request->user()),
+            'ver_importes' => DatosEconomicos::mostrarImportes($request->user()),
             'negocio' => ['nombre' => Negocio::nombreComercial(), 'logo' => Apariencia::logoUrl('comprobante') ?? Apariencia::logoUrl('menu')],
         ]);
     }
@@ -253,9 +255,9 @@ class OrdenController extends Controller
             'adjuntos', 'entrega.entregadoPor:id,name', 'tiposTrabajo:id,nombre,activo,detalle']);
         // Etapa 16B: sin "ordenes.importes" no se envían precio, presupuestos, pagos ni
         // importes de entrega (se quitan acá, no en la pantalla).
-        $importes = DatosEconomicos::verImportes($request->user());
+        $importes = DatosEconomicos::mostrarImportes($request->user());
         $si = fn ($valor) => $importes ? $valor : null;
-        $verCostos = $importes || $request->user()->can('finanzas.costos');
+        $verCostos = $importes || VistaPreviaRol::muestra($request->user(), 'finanzas.costos');
         $totales = CuentaCorriente::totalesDeOrigen($orden);
         $checklist = $orden->checklist->keyBy('item');
 
@@ -322,7 +324,7 @@ class OrdenController extends Controller
                 // Etapa 18: pacto con el cliente, solicitudes y su historial.
                 'pacto' => PactadasController::pacto($orden, $request->user()),
                 // Etapa 19C: costos y margen de la reparación (solo con permiso de costos).
-                'costos' => $request->user()->can('finanzas.costos') ? [
+                'costos' => VistaPreviaRol::muestra($request->user(), 'finanzas.costos') ? [
                     'lineas' => OrdenCosto::query()->with('usuario:id,name')->where('orden_id', $orden->id)->orderBy('id')->get()
                         ->map(fn ($c) => ['id' => $c->id, 'tipo' => OrdenCosto::TIPOS[$c->tipo] ?? $c->tipo, 'descripcion' => $c->descripcion,
                             'importe' => Dinero::normalizar((string) $c->getRawOriginal('importe')), 'usuario' => $c->usuario?->name,
@@ -408,7 +410,7 @@ class OrdenController extends Controller
                 ] : null,
                 // P01 v3: mensajes armados para el cliente, más nuevo primero.
                 'mensajes_cliente' => MensajesCliente::paraMostrar($orden, $request->user()),
-                'transiciones' => FlujoOrden::disponibles($orden),
+                'transiciones' => FlujoOrden::disponibles($orden, $request->user()),
                 'tipos_trabajo_ids' => $orden->tiposTrabajo->pluck('id')->map(fn ($id) => (string) $id)->values(),
                 // Con nombre y estado: un tipo desactivado después sigue visible (y se puede quitar).
                 'tipos_trabajo_asignados' => $orden->tiposTrabajo->map(fn ($t) => ['valor' => (string) $t->id, 'texto' => $t->nombre.($t->activo ? '' : ' (inactivo)'),
@@ -422,7 +424,7 @@ class OrdenController extends Controller
                 'reingreso' => [
                     'disponible' => Reingresos::migrada(),
                     'abierto' => Reingresos::abierto($orden) !== null,
-                    'puede' => Reingresos::migrada() && $orden->estado === 'entregado' && $orden->entrega !== null && $request->user()->can('ordenes.crear'),
+                    'puede' => Reingresos::migrada() && $orden->estado === 'entregado' && $orden->entrega !== null && VistaPreviaRol::muestra($request->user(), 'ordenes.crear'),
                     'garantia' => $orden->estado === 'entregado' ? Reingresos::garantia($orden) : null,
                 ],
                 'stock_movimientos' => InventarioMovimiento::query()->where('origen_type', 'orden_repuesto')
@@ -437,7 +439,7 @@ class OrdenController extends Controller
                 'etapa22' => Etapa22::migrada() ? self::etapa22($orden, $request->user(), $importes) : null,
                 'responsable' => $orden->responsable_id ? User::query()->whereKey($orden->responsable_id)->value('name') : null,
                 'puede_tomar' => $orden->tecnico_id === null && in_array($orden->estado, Tecnicos::ESTADOS_TOMABLES, true)
-                    && $request->user()->can('ordenes.tomar') && Tecnicos::puedeTomar($request->user()),
+                    && VistaPreviaRol::muestra($request->user(), 'ordenes.tomar') && Tecnicos::puedeTomar($request->user()),
                 // P01: vista de trabajo del técnico (cierre, espera de repuesto, checklist) y compromiso con el cliente.
                 'p01' => TrabajoTecnico::paraMostrar($orden, $request->user()) + [
                     'etiqueta' => SectoresTaller::etiqueta($orden->loadMissing('tiposTrabajo'), $orden->cotizaciones()->where('estado', '!=', 'reemplazada')
@@ -467,7 +469,7 @@ class OrdenController extends Controller
     public function comprobante(Request $request, OrdenReparacion $orden, string $tipo): Response
     {
         // Etapa 16B: sin "ordenes.importes" el comprobante sale sin precio, presupuesto ni pagos.
-        $importes = DatosEconomicos::verImportes($request->user());
+        $importes = DatosEconomicos::mostrarImportes($request->user());
         $si = fn ($valor) => $importes ? $valor : null;
         abort_unless(in_array($tipo, ['recepcion', 'entrega'], true), 404);
         abort_if($tipo === 'entrega' && $orden->entrega === null, 404);
@@ -626,7 +628,7 @@ class OrdenController extends Controller
             'fallas' => TiposEquipo::fallasDe($orden),
             'fallas_opciones' => $tipo['fallas'] ?? [],
             'identificacion' => TiposEquipo::identificacion($orden->tipo_dispositivo),
-            'responsables' => $usuario->can('ordenes.pactar') || $usuario->can('ordenes.editar')
+            'responsables' => VistaPreviaRol::muestra($usuario, 'ordenes.pactar') || VistaPreviaRol::muestra($usuario, 'ordenes.editar')
                 ? User::query()->where('activo', true)->whereIn('id', UsuarioRol::query()->pluck('user_id')->all())->orderBy('name')->get(['id', 'name'])
                     ->filter(fn (User $u) => Jerarquia::puedeAsignarA($usuario, $u))
                     ->map(fn (User $u) => ['valor' => (string) $u->id, 'texto' => $u->name.' · nivel '.Jerarquia::nivel($u)])->values()->all()

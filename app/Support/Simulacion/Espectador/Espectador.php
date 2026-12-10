@@ -236,7 +236,7 @@ final class Espectador
             ->where('estado', 'cerrada')->where('fecha', '<', $dia)->sum('minutos_trabajados') + $this->minutosHoy($jornada);
         $pendientes = $this->db->table('simulacion_asignaciones')->where('empleado_id', $e->id)->pluck('orden_id');
         $abiertas = $pendientes->isEmpty() ? 0 : $this->db->table('ordenes_reparacion')->whereIn('id', $pendientes->all())
-            ->whereNotIn('estado', ['entregado', 'cancelado', 'sin_reparacion', 'listo_para_retirar'])->count();
+            ->whereNotIn('estado', ['entregado', 'cancelado', 'sin_reparacion', 'listo_para_retirar', 'abandonada'])->count();
         $ultima = $this->db->table('simulacion_empleado_tareas')->where('empleado_id', $e->id)->where('corrida_id', $this->corrida->id)
             ->whereNotNull('fin')->where('fin', '<=', $ts)->orderByDesc('fin')->first();
 

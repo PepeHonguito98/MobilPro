@@ -43,7 +43,7 @@ final class Tecnicos
         'pendiente_reparacion', 'en_reparacion', 'en_control_calidad'];
 
     /** Estados en los que el técnico ya no puede liberar la orden (está terminada o casi). */
-    public const ESTADOS_FINALES = ['listo_para_retirar', 'entregado', 'sin_reparacion', 'cancelado'];
+    public const ESTADOS_FINALES = ['listo_para_retirar', 'entregado', 'sin_reparacion', 'cancelado', 'abandonada'];
 
     /**
      * ¿Puede recibir y tomar órdenes? Usuario activo con rol Técnico (o de un rol que incluya
@@ -63,8 +63,7 @@ final class Tecnicos
 
         // Rol Técnico, o un rol que incluya «ordenes.tomar». El acceso total de los
         // administradores no los convierte en técnicos (etapa 17A): para ellos ver puedeTomar().
-        // P01b: con la vista previa de roles cuenta el rol que se está viendo.
-        $rol = self::rolEfectivo($usuario);
+        $rol = Permisos::rol($usuario);
         if ($rol === 'tecnico') {
             return true;
         }
@@ -75,8 +74,7 @@ final class Tecnicos
     /**
      * P01b: ¿puede tomar órdenes y quedar como responsable técnico? Los técnicos y, además, los
      * administradores con acceso total (en un taller chico el dueño también repara: en la base
-     * real no había ningún técnico y nadie podía tomar órdenes). Con la vista previa de roles
-     * vale el rol que se está viendo (como Vendedor no toma; como Técnico sí).
+     * real no había ningún técnico y nadie podía tomar órdenes).
      */
     public static function puedeTomar(?User $usuario): bool
     {
@@ -86,15 +84,20 @@ final class Tecnicos
         if ($usuario === null || ! ($usuario->activo ?? true) || $usuario->id > PreparadorDemo::ID_ACTORES || UsuariosVirtuales::esVirtual($usuario)) {
             return false;
         }
-        $rol = self::rolEfectivo($usuario);
+        $rol = Permisos::rol($usuario);
 
         return $rol !== null && (Permisos::ROLES[$rol][2] ?? null) === '*' && $usuario->tieneCapacidad('ordenes.tomar');
     }
 
-    /** Rol con el que opera: el de la vista previa (solo el programador la activa) o el guardado. */
-    private static function rolEfectivo(User $usuario): ?string
+    /**
+     * ¿Ve las pantallas de técnico? Su rol o la vista de trabajo elegida. Solo para mostrar.
+     * El asistente toma órdenes pero no repara: conserva sus pantallas de recepción.
+     */
+    public static function veComoTecnico(User $usuario): bool
     {
-        return VistaPreviaRol::de($usuario) ?? Permisos::rol($usuario);
+        $vista = VistaPreviaRol::de($usuario);
+
+        return $vista !== null ? $vista === 'tecnico' : self::esTecnico($usuario) && Permisos::rol($usuario) !== 'asistente';
     }
 
     /** @return Collection<int, User> usuarios activos que pueden recibir órdenes (base en uso). */
@@ -204,9 +207,15 @@ final class Tecnicos
         });
     }
 
-    /** P01: intenta pasar a «En reparación»; si falta algún requisito (FlujoOrden), queda como está. */
+    /**
+     * P01: intenta pasar a «En reparación»; si falta algún requisito (FlujoOrden), queda como está.
+     * El asistente toma la orden sin empezar la reparación (no tiene «ordenes.trabajar»).
+     */
     private static function empezarReparacion(OrdenReparacion $orden, User $tecnico): void
     {
+        if (Permisos::rol($tecnico) === 'asistente' && ! $tecnico->tieneCapacidad('ordenes.trabajar')) {
+            return;
+        }
         try {
             DB::transaction(fn () => FlujoOrden::cambiar($orden, 'en_reparacion', 'Al tomar la orden (reparación autorizada)', $tecnico));
         } catch (ValidationException) {

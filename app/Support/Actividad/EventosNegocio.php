@@ -36,6 +36,7 @@ final class EventosNegocio
             'entregado' => ['Equipo entregado al cliente', 'comercial'],
             'sin_reparacion' => ['Orden cerrada sin reparación', 'info'],
             'cancelado' => ['Orden cancelada', 'advertencia'],
+            'abandonada' => ['Orden abandonada', 'info'],
             default => ['La orden cambió de estado', 'info'],
         };
         $base = "orden:{$orden->id}";

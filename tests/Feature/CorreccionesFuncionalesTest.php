@@ -375,8 +375,8 @@ test('17. cualquier técnico autorizado puede tomar una orden; sin permiso, no',
     expect(e17Estado($this->vendedor, 'post', route('panel.ordenes.tomar', $o)))->toBe(403);
     expect(Tecnicos::esTecnico($this->admin))->toBeFalse(); // el acceso total no lo convierte en técnico
 
-    // Etapa 22: el socio participa en reparaciones (trae «ordenes.tomar»); el asistente, no.
-    expect(Tecnicos::esTecnico(e17Usuario('asistente')))->toBeFalse()->and(Tecnicos::esTecnico(e17Usuario('socio')))->toBeTrue();
+    // Etapa 22: el socio y el asistente toman órdenes (traen «ordenes.tomar»); el vendedor, no.
+    expect(Tecnicos::esTecnico(e17Usuario('asistente')))->toBeTrue()->and(Tecnicos::puedeTomar(e17Usuario('vendedor')))->toBeFalse()->and(Tecnicos::esTecnico(e17Usuario('socio')))->toBeTrue();
     // Cualquiera de los técnicos activos la puede tomar (no solo el asignado de antemano).
     $otra = e17Orden($this->vendedor);
     auth()->forgetGuards();

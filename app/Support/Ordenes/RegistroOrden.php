@@ -12,6 +12,7 @@ use App\Support\Actividad\EventosNegocio;
 use App\Support\Catalogo\IdentidadEquipo;
 use App\Support\Clientes\Dinero;
 use App\Support\Esquema\Correcciones;
+use App\Support\Notificaciones\Notificaciones;
 use App\Support\Numerador;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -112,7 +113,7 @@ final class RegistroOrden
             foreach ($datos['accesorios'] ?? [] as $a) {
                 $orden->accesorios()->create(['nombre' => $a['nombre'], 'cantidad' => $a['cantidad'] ?? 1, 'observacion' => $a['observacion'] ?? null]);
             }
-            $orden->historial()->create(['estado_anterior' => null, 'estado_nuevo' => 'recibido', 'user_id' => $usuario->id, 'observacion' => 'Ingreso del equipo']);
+            $ingreso = $orden->historial()->create(['estado_anterior' => null, 'estado_nuevo' => 'recibido', 'user_id' => $usuario->id, 'observacion' => 'Ingreso del equipo']);
 
             // Tipos de trabajo (etapa 13): solo los activos de la lista.
             // Etapa 15: con su aclaración (ej.: backup → solo fotos).
@@ -130,6 +131,7 @@ final class RegistroOrden
             DatosProtegidos::inicializar($orden, $usuario);
             TiposEquipo::guardarFallas($orden, $datos['fallas'] ?? [], $usuario, false);
             EventosNegocio::ordenCreada($orden, $usuario);
+            Notificaciones::alRecibir($orden, $ingreso, $usuario);
             if ($orden->tecnico_id) {
                 Tecnicos::historial($orden, 'asignar', $orden->tecnico_id, null, $usuario, 'Al recibir la orden');
             }

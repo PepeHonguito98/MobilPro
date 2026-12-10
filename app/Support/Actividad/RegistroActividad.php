@@ -53,6 +53,12 @@ final class RegistroActividad
         }
     }
 
+    /** Se están cargando los datos iniciales de la demo (tampoco se generan notificaciones). */
+    public static function silenciado(): bool
+    {
+        return self::$silencio;
+    }
+
     /**
      * @template T
      *

@@ -70,4 +70,4 @@ export type MisOrdenes =
           /** Etapa 22: órdenes que supervisa (es responsable y repara otra persona). */
           supervisadas?: TarjetaOrden[];
       }
-    | { recibidas: TarjetaOrden[]; supervisadas?: TarjetaOrden[] };
+    | { recibidas: TarjetaOrden[]; /** Las que tomó o le asignaron. */ a_cargo?: TarjetaOrden[]; supervisadas?: TarjetaOrden[] };

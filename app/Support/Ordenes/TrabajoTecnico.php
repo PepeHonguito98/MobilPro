@@ -247,6 +247,9 @@ final class TrabajoTecnico
             if (in_array($orden->estado, ['entregado', 'cancelado', 'listo_para_retirar', 'sin_reparacion'], true)) {
                 throw ValidationException::withMessages(['orden' => 'La orden ya está terminada.']);
             }
+            if ($orden->estado === 'abandonada') {
+                throw ValidationException::withMessages(['orden' => 'La orden está abandonada: hay que recuperarla antes de aprobarla.']);
+            }
             $abierta = $orden->cotizaciones()->whereIn('estado', ['borrador', 'enviada', 'pendiente'])->latest('id')->first();
             if ($abierta === null && $orden->cotizaciones()->where('estado', 'aprobada')->exists()) {
                 return 'El cliente ya había aceptado el presupuesto.';

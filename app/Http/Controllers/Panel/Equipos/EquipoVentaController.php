@@ -43,7 +43,7 @@ class EquipoVentaController extends Controller
     public function index(Request $request): Response
     {
         // Etapa 16B: sin "inventario.precios" no se envía el precio ni se ordena por él.
-        $verPrecios = DatosEconomicos::verPrecios($request->user());
+        $verPrecios = DatosEconomicos::mostrarPrecios($request->user());
         $filtros = [
             'buscar' => trim((string) $request->query('buscar', '')),
             'marca' => (string) $request->query('marca', ''),

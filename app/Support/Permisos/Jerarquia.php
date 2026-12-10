@@ -18,7 +18,7 @@ use Illuminate\Validation\ValidationException;
  * - Ajuste individual opcional (Ajustes → «niveles_usuarios», base real, sin migración):
  *   lo cambia quien administra usuarios, nunca por encima de su propio nivel (salvo el
  *   superadministrador) y siempre con motivo y auditoría.
- * - La vista previa de roles usa el nivel del rol previsualizado: no eleva nada.
+ * - La vista de trabajo por rol (VistaPreviaRol) no cambia el nivel: usa NIVELES para saber qué roles se pueden elegir.
  * - Cuenta desactivada o sin rol = nivel 0. Actores del simulador: el nivel de su rol (solo en la demo).
  */
 final class Jerarquia
@@ -164,9 +164,6 @@ final class Jerarquia
         }
         if (! ($usuario->activo ?? true)) {
             return 0;
-        }
-        if (($previo = VistaPreviaRol::de($usuario)) !== null) {
-            return self::nivelDeRol($previo); // la vista previa nunca usa ajustes individuales
         }
         $rol = Permisos::rol($usuario);
         if ($rol === null) {

@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Support\Actividad\CentroOperaciones;
 use App\Support\Actividad\Presencia;
 use App\Support\Demo\ModoDemo;
+use App\Support\Notificaciones\Notificaciones;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Attributes\Controllers\Middleware;
@@ -43,6 +44,10 @@ class PresenciaController extends Controller
         $contadores = $usuario->can('actividad.ver')
             ? CentroOperaciones::contadores($usuario)
             : ['alertas_sin_leer' => 0, 'ultimo_id' => 0, 'conectados' => 0, 'demo' => ModoDemo::activo()];
+
+        // Tarea 23: la campanita es de todos los que ven órdenes.
+        $contadores['notificaciones_sin_leer'] = Notificaciones::sinLeer($usuario);
+        $contadores['notificacion_sonora'] = Notificaciones::ultimaSonora($usuario);
 
         return response()->json($contadores)->header('Cache-Control', 'no-store');
     }

@@ -496,6 +496,7 @@ export const CLASE_ESTADO: Record<string, string> = {
     entregado: 'bg-gray-50 text-gray-500',
     sin_reparacion: 'bg-red-50 text-red-700',
     cancelado: 'bg-red-50 text-red-700',
+    abandonada: 'bg-orange-100 text-orange-900',
 };
 
 export type VentaFila = {

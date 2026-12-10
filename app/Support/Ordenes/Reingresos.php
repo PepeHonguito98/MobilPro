@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Support\Actividad\EventosNegocio;
 use App\Support\Actividad\RegistroActividad;
 use App\Support\Clientes\CuentaCorriente;
+use App\Support\Notificaciones\Notificaciones;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -104,7 +105,7 @@ final class Reingresos
             };
             $anterior = $orden->estado;
             $orden->forceFill(['estado' => 'recibido'])->save();
-            $orden->historial()->create([
+            $cambio = $orden->historial()->create([
                 'estado_anterior' => $anterior,
                 'estado_nuevo' => 'recibido',
                 'user_id' => $usuario->id,
@@ -112,6 +113,7 @@ final class Reingresos
             ]);
             RelojOrden::alCambiarEstado($orden, 'recibido');
             EventosNegocio::estadoCambiado($orden, $anterior, 'recibido', $usuario);
+            Notificaciones::alReingresar($orden, $cambio, $usuario);
             RegistroActividad::registrar('ordenes', 'reingreso', 'advertencia', self::PREFIJO." en {$orden->numero}", [
                 'descripcion' => "N.º {$numero} · {$situacion} · {$motivo}", 'sujeto' => $orden, 'usuario' => $usuario,
             ]);

@@ -38,6 +38,7 @@ test('las estadísticas de técnicos cuentan tomadas, finalizadas, tiempo y pend
 });
 
 test('las estadísticas de vendedores y el panel general comparan con el período anterior', function () {
+    Carbon::setTestNow('2026-12-08 13:00:00'); // hora fija: la orden ingresa «hace una hora» y después de medianoche eso sería ayer
     $hoy = Carbon::now(CuentaCorriente::ZONA)->startOfDay();
     $o = e17Orden($this->vendedor);
     e17CotizarYAprobar($o, $this->vendedor);

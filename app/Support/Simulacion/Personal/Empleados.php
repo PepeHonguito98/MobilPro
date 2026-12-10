@@ -212,7 +212,7 @@ final class Empleados
             $e->fill(['estado_laboral' => $estado])->save();
             // S6: su usuario queda activo solo mientras el empleado está activo.
             UsuariosVirtuales::asegurar($e);
-            $extra =$estado !== 'activo' ? self::liberarTarea($e, 'Pasó a «'.CatalogoPersonal::ESTADOS[$estado].'»') : '';
+            $extra = $estado !== 'activo' ? self::liberarTarea($e, 'Pasó a «'.CatalogoPersonal::ESTADOS[$estado].'»') : '';
             RegistroEventos::sistema(($estado === 'activo' ? 'Se activó a ' : ($estado === 'inactivo' ? 'Se desactivó a ' : 'Cambió el estado laboral de ')).$e->etiqueta(),
                 CatalogoPersonal::ESTADOS[$estado].$extra, 'personal', 'personal.estado');
 
@@ -363,7 +363,7 @@ final class Empleados
     public static function carga(SimulacionEmpleado $e): int
     {
         return SimulacionAsignacion::query()->where('empleado_id', $e->id)
-            ->whereIn('orden_id', fn ($q) => $q->select('id')->from('ordenes_reparacion')->whereNotIn('estado', ['entregado', 'listo_para_retirar', 'sin_reparacion', 'cancelado']))
+            ->whereIn('orden_id', fn ($q) => $q->select('id')->from('ordenes_reparacion')->whereNotIn('estado', ['entregado', 'listo_para_retirar', 'sin_reparacion', 'cancelado', 'abandonada']))
             ->count();
     }
 }

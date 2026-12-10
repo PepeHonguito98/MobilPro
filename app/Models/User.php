@@ -6,7 +6,6 @@ namespace App\Models;
 use App\Notifications\ForgotPasswordEmail;
 use App\Notifications\VerifyEmail;
 use App\Support\Permisos\Permisos;
-use App\Support\Permisos\VistaPreviaRol;
 use Database\Factories\UserFactory;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -56,10 +55,7 @@ class User extends Authenticatable implements MustVerifyEmail
     public function tieneCapacidad(string $capacidad): bool
     {
         if (Permisos::esSuperadmin($this)) {
-            // Vista previa de roles: limitado a lo que puede el rol elegido (nunca agrega permisos).
-            $previa = VistaPreviaRol::de($this);
-
-            return $previa === null || VistaPreviaRol::permite($previa, $capacidad);
+            return true;
         }
 
         return Permisos::tiene($this, $capacidad);

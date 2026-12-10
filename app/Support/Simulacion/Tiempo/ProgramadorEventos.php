@@ -118,7 +118,7 @@ final class ProgramadorEventos
         if ($orden === null) {
             return ['descartado', 'La orden ya no existe'];
         }
-        if (in_array($orden->estado, ['listo_para_retirar', 'entregado', 'sin_reparacion', 'cancelado'], true)) {
+        if (in_array($orden->estado, ['listo_para_retirar', 'entregado', 'sin_reparacion', 'cancelado', 'abandonada'], true)) {
             return ['procesado', 'A tiempo (estado: '.$orden->estado.')'];
         }
         $texto = 'Estado actual: '.(OrdenReparacion::ESTADOS[$orden->estado] ?? $orden->estado);

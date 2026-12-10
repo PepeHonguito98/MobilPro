@@ -6,7 +6,7 @@
  *   retirar), cada uno con cantidad, ícono y enlace al listado filtrado por ese grupo.
  * - Debajo, tarjetas compactas de las órdenes que requieren atención (primero las
  *   atrasadas, después las que llevan más tiempo). Cada tarjeta abre la orden.
- * - Búsqueda siempre visible; el resto de los filtros (incluido el tipo de trabajo)
+ * - Búsqueda arriba de todo; al buscar, los resultados quedan justo debajo. El resto de los filtros (incluido el tipo de trabajo)
  *   en un panel plegable. El historial completo sigue en la vista "Todas".
  * Laravel filtra y pagina; acá solo se muestra. Lo atrasado se marca con texto e ícono.
  */
@@ -16,6 +16,7 @@ import type { ReactNode } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { route } from 'ziggy-js';
 import { AvisoExito, botonPrimario, inputClase } from '@/components/clientes/ui';
+import BuscadorOrdenes from '@/components/ordenes/BuscadorOrdenes';
 import FiltrosPanel from '@/components/ui/Filtros';
 import Paginacion from '@/components/ui/Paginacion';
 import VistaRegistros, { SelectorVista, useModoVista } from '@/components/ui/VistaRegistros';
@@ -103,7 +104,7 @@ export default function Index({
             primeraVez.current = false;
             return;
         }
-        const t = setTimeout(() => aplicar({ buscar }), 400);
+        const t = setTimeout(() => aplicar({ buscar }), 300);
         return () => clearTimeout(t);
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [buscar]);
@@ -122,14 +123,19 @@ export default function Index({
     }));
 
     const grupoActivo = indicadores.find((i) => i.grupo === filtros.grupo);
+    // Con un filtro puesto, la búsqueda se hace dentro de ese filtro: se avisa y se puede quitar.
+    const acotada = FILTROS_PLEGABLES.some((k) => filtros[k] !== '') || filtros.vista === 'atrasadas' || filtros.grupo !== '' || !!filtros.cargo;
+    const buscando = filtros.buscar !== '';
     const tipoActivo = tipos_trabajo.find((t) => t.valor === filtros.tipo);
 
     return (
         <AdminLayout title="Órdenes de reparación">
             <AvisoExito />
 
-            {/* Cuatro indicadores: cada uno lleva al listado de su grupo. */}
-            <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <BuscadorOrdenes valor={buscar} onCambiar={setBuscar} onBuscar={() => aplicar({ buscar })} />
+
+            {/* Cuatro indicadores: cada uno lleva al listado de su grupo. Al buscar dejan lugar a los resultados. */}
+            <div hidden={buscando} className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
                 {indicadores.map((i) => {
                     const activo = filtros.grupo === i.grupo;
                     const estilo = ESTILO_GRUPO[i.grupo];
@@ -157,7 +163,7 @@ export default function Index({
             </div>
 
             {/* Etapa 22: accesos rápidos por responsabilidad (sobre las órdenes en el taller). */}
-            {cargos.length > 0 && (
+            {!buscando && cargos.length > 0 && (
                 <nav aria-label="Accesos rápidos" className="mb-4 flex flex-wrap gap-1.5">
                     {cargos.map((c) => {
                         const activo = filtros.cargo === c.valor;
@@ -179,7 +185,7 @@ export default function Index({
                 </nav>
             )}
 
-            {(atrasadas > 0 || solicitudes_catalogo > 0) && (
+            {!buscando && (atrasadas > 0 || solicitudes_catalogo > 0) && (
                 <div className="mb-4 flex flex-col gap-2 sm:flex-row">
                     {atrasadas > 0 && (
                         <button
@@ -205,10 +211,11 @@ export default function Index({
                 <div className="space-y-3 border-b border-gray-200 p-4 md:p-5">
                     <div className="flex items-start justify-between gap-3">
                         <div>
-                            <h2 className="text-lg font-semibold text-gray-800">{grupoActivo ? grupoActivo.texto : 'Requieren atención'}</h2>
+                            <h2 className="text-lg font-semibold text-gray-800">{filtros.buscar ? 'Resultados' : grupoActivo ? grupoActivo.texto : 'Requieren atención'}</h2>
                             <p className="text-sm text-gray-500">
                                 {ordenes.total} {ordenes.total === 1 ? 'orden' : 'órdenes'}
-                                {filtros.orden === 'atencion' && ' · primero las atrasadas y las que llevan más tiempo'}
+                                {buscando && !acotada && <span className="hidden sm:inline"> · en todas las órdenes, en cualquier estado</span>}
+                                {!filtros.buscar && filtros.orden === 'atencion' && ' · primero las atrasadas y las que llevan más tiempo'}
                             </p>
                         </div>
                         <div className="flex shrink-0 items-center gap-2">
@@ -227,16 +234,6 @@ export default function Index({
                             setBuscar('');
                             router.get(route('panel.ordenes.index'), {}, { preserveScroll: true });
                         }}
-                        buscador={
-                            <input
-                                type="search"
-                                value={buscar}
-                                onChange={(e) => setBuscar(e.target.value)}
-                                placeholder="Buscar por número, cliente, teléfono, IMEI o serie…"
-                                aria-label="Buscar orden"
-                                className={inputClase}
-                            />
-                        }
                     >
                         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
                             <select
@@ -320,6 +317,18 @@ export default function Index({
                         </div>
                     </FiltrosPanel>
 
+                    {filtros.buscar && acotada && (
+                        <p className="flex flex-wrap items-center gap-x-2 text-sm text-gray-600">
+                            Buscando solo dentro de los filtros aplicados.
+                            <button
+                                type="button"
+                                onClick={() => aplicar({ buscar, grupo: '', cargo: '', estado: '', tecnico: '', tipo: '', desde: '', hasta: '', vista: 'abiertas' })}
+                                className="min-h-10 font-medium text-brand-600 underline"
+                            >
+                                Buscar en todas las órdenes
+                            </button>
+                        </p>
+                    )}
                     {(grupoActivo || tipoActivo) && (
                         <div className="flex flex-wrap gap-2">
                             {grupoActivo && <Chip texto={grupoActivo.texto} onQuitar={() => aplicar({ grupo: '' })} />}
@@ -328,14 +337,14 @@ export default function Index({
                     )}
                 </div>
 
-                <div className="border-b border-gray-100 px-4 py-2.5 md:px-5">
+                <div className={`border-b border-gray-100 px-4 py-2.5 md:px-5 ${buscando && ordenes.last_page === 1 ? 'hidden' : ''}`}>
                     <Paginacion pagina={ordenes} onIr={(page) => aplicar({ page })} nombre={['orden', 'órdenes']} ubicacion="arriba" />
                 </div>
 
                 <VistaRegistros
                     modo={modo}
                     registros={registros}
-                    vacio="No hay órdenes con estos filtros."
+                    vacio={filtros.buscar ? `Ninguna orden coincide con «${filtros.buscar}».` : 'No hay órdenes con estos filtros.'}
                     mosaico={(i) => <TarjetaOrden o={ordenes.data[i]} />}
                     detalles={<TablaOrdenes ordenes={ordenes.data} />}
                 />

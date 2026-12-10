@@ -375,6 +375,11 @@ function PanelVendedor({ b }: { b: Bloques }) {
                 </Bloque>
             )}
             <div className="grid gap-4 lg:grid-cols-2">
+                {b.para_entregar && (
+                    <Bloque titulo="Para entregar" enlace={{ ruta: 'panel.ordenes.index', texto: 'Ver listado', params: { estado: 'listo_para_retirar' } }}>
+                        <Tarjetas tarjetas={b.para_entregar} vacio="No hay equipos esperando retiro." />
+                    </Bloque>
+                )}
                 {b.mis_ventas && (
                     <Bloque titulo="Mis últimas ventas" enlace={{ ruta: 'panel.ventas.index', texto: 'Ver ventas' }}>
                         {b.mis_ventas.ultimas.length === 0 ? (

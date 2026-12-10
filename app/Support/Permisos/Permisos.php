@@ -128,9 +128,9 @@ final class Permisos
         'tecnico' => ['Técnico', 'Diagnóstico, reparación, repuestos y pruebas.', [
             'ordenes.ver', 'ordenes.trabajar', 'ordenes.tomar', 'ordenes.control_calidad', 'ordenes.solicitar_cambio', 'inventario.ver', 'equipos.ver', 'catalogo.ver',
         ]],
-        'asistente' => ['Asistente', 'Recepción de equipos, clientes y entregas (sin cobros).', [
+        'asistente' => ['Asistente', 'Recepción de equipos, clientes y entregas (sin cobros); toma órdenes disponibles.', [
             'clientes.ver', 'clientes.crear', 'clientes.editar',
-            'ordenes.ver', 'ordenes.crear', 'ordenes.editar', 'ordenes.asignar', 'ordenes.solicitar_cambio', 'ordenes.entregar', 'credenciales.registrar',
+            'ordenes.ver', 'ordenes.crear', 'ordenes.editar', 'ordenes.tomar', 'ordenes.asignar', 'ordenes.solicitar_cambio', 'ordenes.entregar', 'credenciales.registrar',
             'catalogo.ver', 'catalogo.crear',
         ]],
     ];

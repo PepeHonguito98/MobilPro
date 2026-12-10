@@ -11,6 +11,7 @@ import { Link, useForm } from '@inertiajs/react';
 import { FlaskConical } from 'lucide-react';
 import { route } from 'ziggy-js';
 import { AvisoExito, botonPrimario, botonSecundario } from '@/components/clientes/ui';
+import PreferenciasSonido from '@/components/notificaciones/PreferenciasSonido';
 import Seccion from '@/components/ui/Seccion';
 import AdminLayout from '@/layouts/AdminLayout';
 import { DETALLE_AVANZADO, InterruptorModo, RESUMEN_MODO, useModo } from '@/lib/modo';
@@ -55,6 +56,10 @@ export default function Preferencias({ modo_simulacion, escenarios }: Props) {
                             en los dos modos). Se guarda para tu usuario; cada persona elige el suyo.
                         </p>
                     </div>
+                </Seccion>
+
+                <Seccion titulo="Sonido de las notificaciones">
+                    <PreferenciasSonido />
                 </Seccion>
 
                 <Seccion titulo="Modo simulación" resumen={activa ? 'Activo' : 'Desactivado'}>

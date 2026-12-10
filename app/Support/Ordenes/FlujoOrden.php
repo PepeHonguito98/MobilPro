@@ -9,6 +9,7 @@ use App\Support\Actividad\RegistroActividad;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
 use App\Support\Esquema\Correcciones;
+use App\Support\Notificaciones\Notificaciones;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -25,6 +26,8 @@ use Illuminate\Validation\ValidationException;
  *   cotización cargada (borrador, enviada o pendiente); al marcar una cotización como
  *   enviada o pendiente (Cotizaciones::marcar), la orden pasa sola, también desde
  *   «Pendiente» (recibido), que es un salto que solo hace el sistema.
+ * - Orden abandonada: no se trabaja ni se entrega; se recupera (a «Pendiente» o al estado que
+ *   tenía) con «ordenes.supervisar». Todo queda en el historial.
  * Excepción administrativa: permite otro salto, con justificación obligatoria y marcada
  * en el historial (nunca a «entregado»).
  *
@@ -42,6 +45,28 @@ final class FlujoOrden
         'pendiente_diagnostico' => ['esperando_aprobacion'],
     ];
 
+    public const ABANDONADA = 'abandonada';
+
+    /** Quién devuelve al trabajo una orden abandonada (Socio y Admin programador). */
+    public const PERMISO_RECUPERAR = 'ordenes.supervisar';
+
+    /**
+     * Estados a los que puede pasar la orden. Una abandonada vuelve a «Pendiente» o al estado
+     * que tenía al abandonarla (p. ej. «Listo para retirar», si el cliente aparece).
+     *
+     * @return list<string>
+     */
+    public static function transiciones(OrdenReparacion $orden): array
+    {
+        $validas = OrdenReparacion::TRANSICIONES[$orden->estado] ?? [];
+        if ($orden->estado === self::ABANDONADA) {
+            $previo = $orden->historial()->reorder()->where('estado_nuevo', self::ABANDONADA)->orderByDesc('id')->value('estado_anterior');
+            $validas = array_values(array_unique(array_filter([...$validas, $previo])));
+        }
+
+        return $validas;
+    }
+
     public static function cambiar(OrdenReparacion $orden, string $nuevo, ?string $observacion, User $usuario, bool $excepcion = false, bool $sistema = false): void
     {
         DB::transaction(function () use ($orden, $nuevo, $observacion, $usuario, $excepcion, $sistema) {
@@ -58,6 +83,10 @@ final class FlujoOrden
                 throw ValidationException::withMessages(['estado' => 'La orden ya fue entregada.']);
             }
 
+            if ($actual === self::ABANDONADA && ! $sistema && ! $usuario->can(self::PERMISO_RECUPERAR)) {
+                throw ValidationException::withMessages(['estado' => 'No tenés permiso para recuperar una orden abandonada: pedíselo a un socio o al administrador.']);
+            }
+
             if ($excepcion) {
                 // Etapa 17A: saltar requisitos exige un permiso propio (solo Admin programador).
                 if (! $sistema && ! $usuario->can('ordenes.excepciones')) {
@@ -65,7 +94,7 @@ final class FlujoOrden
                 }
                 // P01d: la justificación es opcional; el historial ya guarda usuario, fecha y que fue excepción.
             } else {
-                $validas = array_merge(OrdenReparacion::TRANSICIONES[$actual] ?? [], $sistema ? (self::TRANSICIONES_SISTEMA[$actual] ?? []) : []);
+                $validas = array_merge(self::transiciones($orden), $sistema ? (self::TRANSICIONES_SISTEMA[$actual] ?? []) : []);
                 if (! in_array($nuevo, $validas, true)) {
                     throw ValidationException::withMessages(['estado' => 'No se puede pasar de «'.OrdenReparacion::ESTADOS[$actual].'» a «'.OrdenReparacion::ESTADOS[$nuevo].'».']);
                 }
@@ -73,7 +102,7 @@ final class FlujoOrden
             }
 
             $orden->forceFill(['estado' => $nuevo])->save();
-            $orden->historial()->create([
+            $cambio = $orden->historial()->create([
                 'estado_anterior' => $actual,
                 'estado_nuevo' => $nuevo,
                 'user_id' => $usuario->id,
@@ -98,6 +127,7 @@ final class FlujoOrden
             // Correcciones funcionales: el reloj automático se detiene en las esperas y se reanuda al volver al trabajo.
             RelojOrden::alCambiarEstado($orden, $nuevo);
             EventosNegocio::estadoCambiado($orden, $actual, $nuevo, $usuario);
+            Notificaciones::alCambiarEstado($orden, $actual, $cambio, $usuario); // Tarea 23
         });
     }
 
@@ -106,11 +136,12 @@ final class FlujoOrden
     {
         $anterior = $orden->estado;
         $orden->forceFill(['estado' => 'entregado'])->save();
-        $orden->historial()->create(['estado_anterior' => $anterior, 'estado_nuevo' => 'entregado', 'user_id' => $usuario->id, 'observacion' => $observacion]);
+        $cambio = $orden->historial()->create(['estado_anterior' => $anterior, 'estado_nuevo' => 'entregado', 'user_id' => $usuario->id, 'observacion' => $observacion]);
         CredencialesEquipo::eliminarAlCerrar($orden, $usuario, 'entregado');
         Cronometro::cerrarDeOrden($orden);
         RelojOrden::alCambiarEstado($orden, 'entregado');
         EventosNegocio::estadoCambiado($orden, $anterior, 'entregado', $usuario);
+        Notificaciones::alCambiarEstado($orden, $anterior, $cambio, $usuario); // Tarea 23
     }
 
     /**
@@ -172,9 +203,13 @@ final class FlujoOrden
     }
 
     /** Estados a los que se puede pasar ahora (para los botones de la ficha). */
-    public static function disponibles(OrdenReparacion $orden): array
+    public static function disponibles(OrdenReparacion $orden, ?User $usuario = null): array
     {
-        return collect(OrdenReparacion::TRANSICIONES[$orden->estado] ?? [])->map(function ($estado) use ($orden) {
+        if ($orden->estado === self::ABANDONADA && $usuario !== null && ! $usuario->can(self::PERMISO_RECUPERAR)) {
+            return [];
+        }
+
+        return collect(self::transiciones($orden))->map(function ($estado) use ($orden) {
             try {
                 self::controlarRequisitos($orden, $estado);
 

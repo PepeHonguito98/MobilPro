@@ -13,6 +13,7 @@ use App\Support\Clientes\CategoriaCliente;
 use App\Support\Clientes\Contactos;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\HistorialCliente;
+use App\Support\Permisos\VistaPreviaRol;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Attributes\Controllers\Middleware;
@@ -39,7 +40,7 @@ class ClienteController extends Controller
     public function index(Request $request): Response
     {
         // Etapa 16A: saldos y filtros de cuenta corriente solo con "cuentas.ver".
-        $verCuentas = $request->user()->can('cuentas.ver');
+        $verCuentas = VistaPreviaRol::muestra($request->user(), 'cuentas.ver');
         $filtros = [
             'buscar' => trim((string) $request->query('buscar', '')),
             'cuenta' => $verCuentas && array_key_exists((string) $request->query('cuenta'), CuentaCorriente::ESTADOS) ? (string) $request->query('cuenta') : '',
@@ -139,8 +140,8 @@ class ClienteController extends Controller
             'contactos' => $cliente->contactos->map(fn (ClienteContacto $c) => Contactos::paraMostrar($c))->values(),
             'fiscal' => $cliente->datosFiscales ? self::fiscalParaMostrar($cliente->datosFiscales) : null,
             // Etapa 16A: la cuenta corriente solo con "cuentas.ver".
-            'cuenta' => $request->user()->can('cuentas.ver') ? CuentaCorriente::resumenDe($cliente) : null,
-            'movimientos' => $request->user()->can('cuentas.ver') ? CuentaCorriente::historial($cliente, $filtros) : null,
+            'cuenta' => VistaPreviaRol::muestra($request->user(), 'cuentas.ver') ? CuentaCorriente::resumenDe($cliente) : null,
+            'movimientos' => VistaPreviaRol::muestra($request->user(), 'cuentas.ver') ? CuentaCorriente::historial($cliente, $filtros) : null,
             'filtros' => $filtros,
             'ahora' => now(CuentaCorriente::ZONA)->format('Y-m-d\TH:i'),
             // Etapa 17A: medios de pago para cobros y devoluciones de dinero en cuenta corriente.

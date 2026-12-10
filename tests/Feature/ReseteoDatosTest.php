@@ -87,9 +87,9 @@ test('sin sesión manda al login', function () {
     $this->post(route('panel.reseteo.ejecutar'))->assertRedirect(route('login'));
 });
 
-test('el programador en vista previa de otro rol no puede resetear', function () {
+test('la vista de otro rol no le quita el acceso al programador', function () {
     $this->actingAs($this->programador)->withSession(['vista_previa_rol' => 'vendedor'])
-        ->get(route('panel.reseteo.index'))->assertForbidden();
+        ->get(route('panel.reseteo.index'))->assertOk();
 });
 
 test('la pantalla muestra el entorno, los conjuntos con sus cantidades y lo que se conserva', function () {

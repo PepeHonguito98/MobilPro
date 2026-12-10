@@ -114,11 +114,19 @@ export default function Show({ orden, opciones, ahora, hoy, negocio }: Props) {
         window.setTimeout(() => document.getElementById(seccion)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
     };
     const ver = (p: Pestaña) => pestaña === p;
-    const puedeCambiarEstado = !cerrada && trabaja && orden.estado !== 'entregado';
+    const abandonada = orden.estado === 'abandonada';
+    // Una abandonada solo se recupera, y lo decide el servidor (sin permiso no ofrece estados).
+    const puedeCambiarEstado = !cerrada && trabaja && (!abandonada || orden.transiciones.length > 0);
 
     return (
         <AdminLayout title={`Orden ${orden.numero}`}>
             <AvisoExito />
+            {abandonada && (
+                <p role="status" className="mb-4 rounded-xl border border-orange-200 bg-orange-50 px-4 py-3 text-sm text-orange-900">
+                    <strong>Orden abandonada.</strong> Conserva toda su información, pero no cuenta como trabajo pendiente ni como lista para retirar.{' '}
+                    {puedeCambiarEstado ? 'Para volver a trabajarla, recuperala.' : 'Para volver a trabajarla, la recupera un socio o el administrador.'}
+                </p>
+            )}
 
             {/* Resumen (sin el flujo simple; con P01 todo va en la cabecera unificada de abajo). */}
             {!p01 && (

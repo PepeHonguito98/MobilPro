@@ -239,11 +239,11 @@ export function CabeceraTrabajo({
                 )}
                 {onCambiarEstado && (
                     <button type="button" onClick={onCambiarEstado} className={botonSecundario}>
-                        <Wrench className="size-4" aria-hidden /> Cambiar estado
+                        <Wrench className="size-4" aria-hidden /> {orden.estado === 'abandonada' ? 'Recuperar orden' : 'Cambiar estado'}
                     </button>
                 )}
             </div>
-            {!p01.autorizada && !['listo_para_retirar', 'sin_reparacion', 'entregado', 'cancelado'].includes(orden.estado) && (
+            {!p01.autorizada && !['listo_para_retirar', 'sin_reparacion', 'entregado', 'cancelado', 'abandonada'].includes(orden.estado) && (
                 <p className="mt-3 text-xs text-gray-600">
                     Sin precio todavía: cargá el diagnóstico y el precio, y registrá la respuesta del cliente.
                 </p>
@@ -276,6 +276,9 @@ function ultimaCotizacion(orden: OrdenDetalle) {
  */
 export function tipoDeOrden(orden: OrdenDetalle, p01: TrabajoTecnicoOrden): { texto: string; detalle: string; clase: string } {
     const cot = ultimaCotizacion(orden)?.estado ?? null;
+    if (orden.estado === 'abandonada') {
+        return { texto: 'ORDEN ABANDONADA', detalle: 'Registrada, sin trabajo pendiente', clase: 'bg-orange-700 text-white' };
+    }
     if (p01.autorizada) {
         return { texto: 'REPARACIÓN AUTORIZADA', detalle: 'El cliente aceptó el precio', clase: 'bg-emerald-600 text-white' };
     }

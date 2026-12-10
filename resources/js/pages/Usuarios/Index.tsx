@@ -14,8 +14,8 @@
  * sus permisos ni se desactiva; la cuenta del superadministrador principal no se
  * modifica; solo él asigna "Admin programador".
  */
-import { router, useForm, usePage } from '@inertiajs/react';
-import { Check, KeyRound, LogOut, Mail, Pencil, Plus, Power, ShieldCheck } from 'lucide-react';
+import { Link, router, useForm, usePage } from '@inertiajs/react';
+import { Check, KeyRound, LogOut, Mail, Pencil, Plus, Power, Settings2, ShieldCheck } from 'lucide-react';
 import type { FormEvent } from 'react';
 import { useMemo, useState } from 'react';
 import { route } from 'ziggy-js';
@@ -122,10 +122,16 @@ export default function Index({
                                 enlace que vence en {expira_minutos} minutos.
                             </p>
                         </div>
-                        <button type="button" onClick={() => setCreando(true)} className={`${botonPrimario} shrink-0`}>
-                            <Plus className="size-4" aria-hidden="true" />
-                            Nuevo usuario
-                        </button>
+                        <div className="flex flex-wrap gap-2">
+                            <Link href={route('panel.usuarios.configuracion')} className={botonSecundario}>
+                                <Settings2 className="size-4" aria-hidden="true" />
+                                Configuración de roles
+                            </Link>
+                            <button type="button" onClick={() => setCreando(true)} className={botonPrimario}>
+                                <Plus className="size-4" aria-hidden="true" />
+                                Nuevo usuario
+                            </button>
+                        </div>
                     </div>
                     {errorGeneral && (
                         <p role="alert" className="mt-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
@@ -387,9 +393,16 @@ function ModalNivel({
     );
 }
 
+function valorTexto(v: unknown): string {
+    if (Array.isArray(v)) return v.length > 0 ? v.map(valorTexto).join(', ') : 'ninguno';
+    if (v !== null && typeof v === 'object') return `(${resumir(v as Record<string, unknown>)})`;
+    if (typeof v === 'boolean') return v ? 'sí' : 'no';
+    return typeof v === 'string' || typeof v === 'number' ? String(v) : '—';
+}
+
 function resumir(datos: Record<string, unknown>): string {
     return Object.entries(datos)
-        .map(([k, v]) => `${k}: ${typeof v === 'boolean' ? (v ? 'sí' : 'no') : String(v ?? '—')}`)
+        .map(([k, v]) => `${k}: ${valorTexto(v)}`)
         .join(', ');
 }
 

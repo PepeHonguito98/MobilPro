@@ -159,7 +159,9 @@ test('cada ruta del panel exige una capacidad, salvo una lista corta y revisada'
         'panel.presencia.latido', 'panel.presencia.salir', 'panel.ordenes.credencial.ver',
         // Etapa 20: cada usuario elige su propio modo de vista (no da permisos).
         'panel.preferencias.modo',
-        // Vista previa de roles: el controlador exige el superadministrador (403 a cualquier otro).
+        // Sonido de las notificaciones: preferencia propia (no cambia cuáles recibe).
+        'panel.preferencias.sonido',
+        // Vista de trabajo: el controlador acepta solo el rol propio y los inferiores habilitados.
         'panel.vista-previa-rol',
         // Reseteo de datos: el controlador exige el rol admin_programador sin vista previa
         // (no es una capacidad, para que no se pueda dar como permiso individual). Ver ReseteoDatosTest.

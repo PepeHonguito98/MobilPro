@@ -31,6 +31,8 @@ class Auditoria extends Model
         // Reseteo selectivo de datos (Administración → Reseteo de datos) y registro público.
         'datos.reseteo' => 'Reseteó datos (clientes, órdenes o ventas)',
         'usuario.registro' => 'Se registró desde el formulario público',
+        'config.vistas' => 'Cambió las vistas por rol',
+        'config.notificaciones' => 'Cambió las notificaciones por rol',
     ];
 
     public const UPDATED_AT = null;

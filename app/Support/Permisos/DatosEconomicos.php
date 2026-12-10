@@ -28,6 +28,18 @@ final class DatosEconomicos
         return (bool) $usuario?->can('ordenes.importes');
     }
 
+    /** ¿La pantalla muestra precios? Como verPrecios(), pero respeta la vista de trabajo elegida. */
+    public static function mostrarPrecios(?User $usuario): bool
+    {
+        return VistaPreviaRol::muestra($usuario, 'inventario.precios');
+    }
+
+    /** ¿La pantalla muestra importes de órdenes? Como verImportes(), pero respeta la vista de trabajo elegida. */
+    public static function mostrarImportes(?User $usuario): bool
+    {
+        return VistaPreviaRol::muestra($usuario, 'ordenes.importes');
+    }
+
     /**
      * Quita una columna de las preferencias de una tabla (disponibles y visibles), para que
      * no aparezca ni se pueda elegir.

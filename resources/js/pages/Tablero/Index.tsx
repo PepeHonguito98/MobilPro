@@ -7,8 +7,10 @@
  */
 import { Link, router, usePage } from '@inertiajs/react';
 import { FlaskConical } from 'lucide-react';
+import { useState } from 'react';
 import { route } from 'ziggy-js';
 import { AvisoExito, inputClase } from '@/components/clientes/ui';
+import BuscadorOrdenes from '@/components/ordenes/BuscadorOrdenes';
 import TableroUnico from '@/components/ordenes/TableroUnico';
 import TarjetaOrden from '@/components/ordenes/TarjetaOrden';
 import AdminLayout from '@/layouts/AdminLayout';
@@ -67,6 +69,7 @@ export default function Index({
 }: Props) {
     // P01b: lo decide el servidor (técnicos y administradores; respeta la vista previa de roles).
     const puedeTomar = !!puede_tomar;
+    const [buscar, setBuscar] = useState('');
     const errores = usePage().props.errors as Record<string, string | undefined>;
     const ir = (cambios: Partial<{ vista: string; tecnico: string; prioridad: string }>) =>
         router.get(route('panel.tablero'), { vista, ...filtros, ...cambios }, { preserveScroll: true, replace: true });
@@ -85,6 +88,14 @@ export default function Index({
     return (
         <AdminLayout title="Tablero del taller">
             <AvisoExito />
+            {/* Busca en el listado de órdenes (la misma búsqueda), en cualquier estado. */}
+            <BuscadorOrdenes
+                valor={buscar}
+                onCambiar={setBuscar}
+                onBuscar={() => {
+                    if (buscar.trim() !== '') router.get(route('panel.ordenes.index'), { buscar: buscar.trim() });
+                }}
+            />
             {demo && (
                 <p
                     className="mb-3 flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-900"
@@ -194,6 +205,14 @@ export default function Index({
                     )}
                     {vista === 'mias' && mias && 'recibidas' in mias && (
                         <div className="space-y-6">
+                            {mias.a_cargo && mias.a_cargo.length > 0 && (
+                                <section>
+                                    <h2 className="mb-2 text-sm font-semibold text-gray-800">
+                                        Órdenes que tenés vos <span className="font-normal text-gray-500">({mias.a_cargo.length})</span>
+                                    </h2>
+                                    <Lista tarjetas={mias.a_cargo} puedeTomar={puedeTomar} vacio="Nada por acá." />
+                                </section>
+                            )}
                             {mias.supervisadas && mias.supervisadas.length > 0 && (
                                 <section>
                                     <h2 className="text-sm font-semibold text-gray-800">

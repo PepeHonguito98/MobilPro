@@ -78,7 +78,7 @@ export default function TarjetaOrden({ t, puedeTomar = false }: { t: Tarjeta; pu
           : `border-gray-200 ${FONDO_COLUMNA[t.columna] ?? 'bg-white'}`;
     const pago = t.pago ? PAGO[t.pago] : null;
     const liberable =
-        (t.mia || (puedeAsignar && t.tecnico !== null)) && !['listo_para_retirar', 'sin_reparacion', 'cancelado', 'entregado'].includes(t.estado);
+        (t.mia || (puedeAsignar && t.tecnico !== null)) && !['listo_para_retirar', 'sin_reparacion', 'cancelado', 'entregado', 'abandonada'].includes(t.estado);
 
     return (
         <article

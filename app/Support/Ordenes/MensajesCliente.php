@@ -91,7 +91,7 @@ final class MensajesCliente
         if (! P01v3::migrada()) {
             return [];
         }
-        $importes = DatosEconomicos::verImportes($usuario);
+        $importes = DatosEconomicos::mostrarImportes($usuario);
         $fecha = fn ($v) => $v?->copy()->setTimezone(CuentaCorriente::ZONA)->format('d/m/Y H:i');
 
         return OrdenMensajeCliente::query()->where('orden_id', $orden->id)->with(['usuario:id,name', 'enviadoPor:id,name'])

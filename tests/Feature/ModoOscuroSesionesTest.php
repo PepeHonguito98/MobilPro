@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Modo oscuro, panel flotante del programador (vista previa de roles) y sesiones (cierre,
+ * Modo oscuro, selector de vista por rol y sesiones (cierre,
  * cambio de usuario y pantalla de sesión vencida para el 419).
  */
 
@@ -103,49 +103,43 @@ test('la protección CSRF sigue activa en el grupo web y el logout no está exce
 
 // --- Vista previa de roles ---------------------------------------------------------------------
 
-test('solo el programador recibe el panel flotante; un vendedor no lo ve y el servidor le rechaza la vista previa', function () {
+test('un vendedor recibe el selector y el servidor le rechaza un rol superior', function () {
     $vendedor = msUsuario('vendedor');
-    $this->actingAs($vendedor)->get(route('panel'))->assertInertia(fn (Assert $p) => $p->where('programador', null));
+    $this->actingAs($vendedor)->get(route('panel'))->assertInertia(fn (Assert $p) => $p->where('vista_rol.propio', 'vendedor'));
     $this->put(route('panel.vista-previa-rol'), ['rol' => 'admin_programador'])->assertForbidden();
     expect(session(VistaPreviaRol::CLAVE))->toBeNull()->and(Permisos::rol($vendedor->fresh()))->toBe('vendedor');
-
-    // Un admin_programador que NO es el superadministrador protegido tampoco.
-    $otroAdmin = msUsuario('admin_programador');
-    config(['permisos.superadministradores' => [999999]]);
-    auth()->forgetGuards();
-    $this->actingAs($otroAdmin)->put(route('panel.vista-previa-rol'), ['rol' => 'vendedor'])->assertForbidden();
 });
 
-test('vista previa: muestra los roles reales, restringe al rol elegido sin cambiar permisos reales y se sale volviendo a la normalidad', function () {
+test('vista por rol: muestra los roles reales, adapta la interfaz al elegido sin cambiar permisos y se vuelve a la completa', function () {
     $prog = msProgramador();
     $rolesAntes = UsuarioRol::query()->orderBy('id')->get(['user_id', 'rol'])->toArray();
     $permisosAntes = UsuarioPermiso::query()->count();
 
     $this->actingAs($prog)->get(route('panel'))->assertInertia(fn (Assert $p) => $p
-        ->where('programador.vista_previa', null)
-        ->where('programador.roles', fn ($roles) => collect($roles)->pluck('valor')->all() === array_keys(Permisos::ROLES))
+        ->where('vista_rol.activa', 'admin_programador')
+        ->where('vista_rol.roles', fn ($roles) => collect($roles)->pluck('valor')->all() === array_keys(Permisos::ROLES))
         ->where('capacidades', fn ($c) => count($c) === count(Permisos::CAPACIDADES)));
 
     // Rol inexistente: rechazado.
     $this->put(route('panel.vista-previa-rol'), ['rol' => 'inventado'])->assertSessionHasErrors('rol');
 
     $this->put(route('panel.vista-previa-rol'), ['rol' => 'vendedor'])->assertRedirect(route('panel'));
-    $soloVendedor = collect(array_keys(Permisos::CAPACIDADES))->diff(VistaPreviaRol::capacidadesDe('vendedor'))->first();
+    $noVendedor = collect(array_keys(Permisos::CAPACIDADES))->diff(VistaPreviaRol::capacidadesDe('vendedor'))->first();
     $this->get(route('panel'))->assertInertia(fn (Assert $p) => $p
-        ->where('programador.vista_previa.clave', 'vendedor')
+        ->where('vista_rol.activa', 'vendedor')
         ->where('rol.clave', 'vendedor')
         ->where('capacidades', fn ($c) => collect($c)->sort()->values()->all() === collect(VistaPreviaRol::capacidadesDe('vendedor'))->sort()->values()->all()));
-    // El servidor también limita: lo que el vendedor no puede, el programador en vista previa tampoco.
-    expect(Gate::forUser($prog)->allows($soloVendedor))->toBeFalse()->and(Gate::forUser($prog)->allows('ventas.crear'))->toBeTrue()
-        ->and($prog->tieneCapacidad($soloVendedor))->toBeFalse();
+    // Es solo visual: lo que el vendedor no puede, el programador lo sigue pudiendo.
+    expect(Gate::forUser($prog)->allows($noVendedor))->toBeTrue()->and(Gate::forUser($prog)->allows('ventas.crear'))->toBeTrue()
+        ->and($prog->tieneCapacidad($noVendedor))->toBeTrue();
     // Identidad y datos reales intactos.
     expect(Permisos::esSuperadmin($prog))->toBeTrue()
         ->and(UsuarioRol::query()->orderBy('id')->get(['user_id', 'rol'])->toArray())->toBe($rolesAntes)
         ->and(UsuarioPermiso::query()->count())->toBe($permisosAntes);
 
     // Salir: vuelve todo.
-    $this->put(route('panel.vista-previa-rol'), ['rol' => null])->assertSessionHas('success');
-    expect(session(VistaPreviaRol::CLAVE))->toBeNull()->and(Gate::forUser($prog)->allows($soloVendedor))->toBeTrue();
+    $this->put(route('panel.vista-previa-rol'), ['rol' => null])->assertRedirect();
+    expect(session(VistaPreviaRol::CLAVE))->toBeNull()->and(Gate::forUser($prog)->allows($noVendedor))->toBeTrue();
 });
 
 test('cerrar sesión termina la vista previa', function () {
@@ -154,5 +148,5 @@ test('cerrar sesión termina la vista previa', function () {
     expect(session(VistaPreviaRol::CLAVE))->toBe('tecnico');
     $this->post(route('logout.store'));
     expect(session(VistaPreviaRol::CLAVE))->toBeNull();
-    $this->actingAs($prog)->get(route('panel'))->assertInertia(fn (Assert $p) => $p->where('programador.vista_previa', null));
+    $this->actingAs($prog)->get(route('panel'))->assertInertia(fn (Assert $p) => $p->where('vista_rol.activa', 'admin_programador'));
 });

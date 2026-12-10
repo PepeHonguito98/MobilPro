@@ -256,6 +256,9 @@ final class TallerOrden
 
     private static function abierta(OrdenReparacion $orden, string $campo): void
     {
+        if ($orden->estado === 'abandonada') {
+            throw ValidationException::withMessages([$campo => 'La orden está abandonada: hay que recuperarla antes de trabajarla.']);
+        }
         if (in_array($orden->estado, ['entregado', 'cancelado'], true)) {
             throw ValidationException::withMessages([$campo => 'La orden está cerrada.']);
         }

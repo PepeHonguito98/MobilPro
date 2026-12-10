@@ -30,7 +30,7 @@ import PanelSimulacion, { AvisoSimulacion } from '@/components/simulacion/PanelS
 import { aplicarTema } from '@/lib/tema';
 import { fijarNombreTitulo } from '@/lib/titulo';
 import Header from './admin/Header';
-import PanelProgramador, { AvisoVistaPrevia } from './admin/PanelProgramador';
+import SelectorVista from './admin/SelectorVista';
 import Sidebar from './admin/Sidebar';
 
 type Props = {
@@ -77,7 +77,6 @@ export default function AdminLayout({ title, children }: Props) {
                 {/* Aviso y barra superior quedan juntos fijos arriba al hacer scroll. */}
                 <div className="sticky top-0 z-30">
                     {simulacion?.solicitada && <AvisoSimulacion activa={simulacion.activa} />}
-                    <AvisoVistaPrevia />
                     <Header title={title} mobileOpen={mobileOpen} onToggleSidebar={toggleSidebar} />
                 </div>
 
@@ -89,8 +88,8 @@ export default function AdminLayout({ title, children }: Props) {
             {/* P01c: una acción bloqueada muestra todo lo que falta y lleva a cada solución. */}
             <Requisitos />
 
-            {/* Solo para el programador (superadministrador); para el resto no se dibuja. */}
-            <PanelProgramador />
+            {/* Vista de trabajo por rol: para todos los usuarios con rol. */}
+            <SelectorVista />
         </div>
     );
 }

@@ -193,8 +193,9 @@ class OrdenRequest extends FormRequest
             'observaciones_recepcion' => ['nullable', 'string', 'max:5000'],
             'fecha_estimada' => ['nullable', 'date_format:Y-m-d\TH:i'],
             // Correcciones funcionales: obligatoria para quien carga precios (predeterminada «fijo» en pantalla).
+            // Con una vista de trabajo que oculta importes el campo no está en pantalla: no se exige.
             // P01: «A cotizar» es una elección explícita (se guarda sin precio): la orden no exige un importe.
-            'precio_modalidad' => ['nullable', Rule::requiredIf(fn () => DatosEconomicos::verImportes($this->user())),
+            'precio_modalidad' => ['nullable', Rule::requiredIf(fn () => DatosEconomicos::mostrarImportes($this->user())),
                 Rule::in([...array_keys(OrdenReparacion::PRECIO_MODALIDADES), OrdenReparacion::PRECIO_A_COTIZAR])],
             'modelo_a_confirmar' => ['boolean'],
             'precio_desde' => [...$importe, Rule::requiredIf(in_array($this->input('precio_modalidad'), ['fijo', 'rango'], true))],

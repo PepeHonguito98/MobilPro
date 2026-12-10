@@ -4,7 +4,7 @@
  * P01b — Simplificación del taller y corrección de «Tomar orden».
  *
  * - Tomar: los administradores con acceso total también toman (en la base real no había
- *   técnicos y nadie podía); la vista previa de roles decide con el rol que se está viendo.
+ *   técnicos y nadie podía).
  * - Al tomarla, la orden sale de «Disponibles» y pasa a «En trabajo».
  * - Cotización simple (descripción + precio), diagnóstico con un solo campo obligatorio y
  *   reparación que completa inicio y técnico con lo que el sistema ya sabe.
@@ -108,19 +108,17 @@ test('tomar sigue siendo atómico: el segundo recibe quién la tiene, aunque sea
         ->and(OrdenAsignacion::query()->where('orden_id', $o->id)->where('accion', 'tomar')->count())->toBe(1);
 });
 
-test('vista previa de roles: como Técnico puede tomar; como Vendedor no (ni ve el botón)', function () {
+test('vista por rol: como Vendedor no ve el botón de tomar, pero el programador puede tomar igual', function () {
     config(['permisos.superadministradores' => [$this->admin->id]]);
     $o = e17Orden($this->vendedor);
 
     $comoVendedor = p01bTablero($this->admin, [VistaPreviaRol::CLAVE => 'vendedor']);
     expect($comoVendedor['puede_tomar'])->toBeFalse();
-    auth()->forgetGuards();
-    $this->actingAs($this->admin)->withSession([VistaPreviaRol::CLAVE => 'vendedor'])->post(route('panel.ordenes.tomar', $o))->assertForbidden();
 
     $comoTecnico = p01bTablero($this->admin, [VistaPreviaRol::CLAVE => 'tecnico']);
     expect($comoTecnico['puede_tomar'])->toBeTrue()->and($comoTecnico['es_tecnico'])->toBeTrue();
     auth()->forgetGuards();
-    $this->actingAs($this->admin)->withSession([VistaPreviaRol::CLAVE => 'tecnico'])->post(route('panel.ordenes.tomar', $o))->assertSessionHasNoErrors();
+    $this->actingAs($this->admin)->withSession([VistaPreviaRol::CLAVE => 'vendedor'])->post(route('panel.ordenes.tomar', $o))->assertSessionHasNoErrors();
     expect($o->fresh()->tecnico_id)->toBe($this->admin->id);
 });
 

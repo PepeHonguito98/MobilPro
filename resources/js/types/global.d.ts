@@ -1,6 +1,7 @@
 import type { Apariencia, EstadoSimulacion } from '@/types/ajustes';
 import type { Capacidad, RolActual } from '@/types/permisos';
 import type { Auth } from '@/types/auth';
+import type { PreferenciaSonido } from '@/lib/sonido';
 
 declare module 'react' {
     interface InputHTMLAttributes<T> {
@@ -20,11 +21,14 @@ declare module '@inertiajs/core' {
             // Etapa 16A: capacidades efectivas y rol (solo para mostrar u ocultar; Laravel controla cada acción).
             capacidades: Capacidad[];
             rol: RolActual | null;
-            // Panel flotante del programador (null para cualquier otro usuario).
-            programador: {
+            // Selector de vista de trabajo (null sin rol): roles elegibles y el activo. Solo visual.
+            vista_rol: {
+                propio: string;
+                activa: string;
                 roles: { valor: string; texto: string; descripcion: string }[];
-                vista_previa: { clave: string; nombre: string } | null;
             } | null;
+            // Sonido de las notificaciones elegido por el usuario.
+            sonido: PreferenciaSonido;
             [key: string]: unknown;
         };
     }
