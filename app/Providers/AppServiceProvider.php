@@ -45,7 +45,8 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        Cashier::keepPastDueSubscriptionsActive();
+        // Sin suscripciones: las rutas públicas de Stripe que trae el paquete no se registran.
+        Cashier::ignoreRoutes();
     }
 
     /**

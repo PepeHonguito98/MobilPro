@@ -184,7 +184,7 @@ test('en DEMO no se cambian usuarios ni configuración real, pero sí las prefer
 
     $this->actingAs($u)->patch(route('panel.usuarios.estado', $otro), ['activo' => false, 'motivo' => 'prueba'])->assertSessionHas('error', EscrituraBloqueada::MENSAJE);
     $this->actingAs($u)->put(route('panel.ajustes.negocio'), ['nombre' => 'Otro'])->assertSessionHas('error', EscrituraBloqueada::MENSAJE);
-    $this->actingAs($u)->post('/budgets', ['name' => 'x'])->assertSessionHas('error', EscrituraBloqueada::MENSAJE);
+    $this->actingAs($u)->put(route('settings.profile.update'), ['name' => 'x'])->assertSessionHas('error', EscrituraBloqueada::MENSAJE);
     expect($otro->fresh()->activo)->toBeTrue();
 
     $this->actingAs($u)->put(route('panel.preferencias.modo'), ['modo' => 'avanzado'])->assertSessionHasNoErrors();

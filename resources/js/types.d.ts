@@ -12,8 +12,6 @@ declare module "@inertiajs/core" {
                 name: string;
                 email: string;
             };
-            subscribed: boolean;
-            plan: string | null;
         } | null;
     }
 }

@@ -2,8 +2,8 @@
  * UserMenu.tsx — Menú desplegable del usuario (arriba a la derecha).
  *
  * Muestra nombre y email, Mi perfil, Cambiar contraseña, Preferencias y Ajustes (etapa
- * 21.8: antes en el menú lateral; cada uno con su capacidad, como siempre), la
- * suscripción si la hay y "Cerrar sesión". Se cierra con Escape o al elegir una opción.
+ * 21.8: antes en el menú lateral; cada uno con su capacidad, como siempre)
+ * y "Cerrar sesión". Se cierra con Escape o al elegir una opción.
  *
  * Sobre el cierre de sesión:
  * Se usa un <form method="POST"> HTML normal hacia 'logout.store' (LogoutController): carga
@@ -15,7 +15,7 @@ import { Link, usePage } from '@inertiajs/react';
 import { UsersRound } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { route } from 'ziggy-js';
-import { ChevronDownIcon, DollarIcon, LogOutIcon } from '@/icons';
+import { ChevronDownIcon, LogOutIcon } from '@/icons';
 import { usePuede } from '@/lib/permisos';
 import { ajustesItems } from './navigation';
 
@@ -88,13 +88,6 @@ export default function UserMenu() {
                                 {item.label}
                             </Link>
                         ))}
-                        {/* Etapa 13: se quitó la invitación a suscribirse; quien ya está suscripto conserva el acceso a su suscripción. */}
-                        {user.subscribed && (
-                            <Link href={route('subscription.manage')} className={itemClass}>
-                                <DollarIcon className="size-5 text-gray-500" />
-                                Suscripción
-                            </Link>
-                        )}
                     </div>
 
                     {/* Cambiar de usuario: cierra esta sesión y abre el login para validar la otra cuenta. */}

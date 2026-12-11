@@ -4,7 +4,6 @@ use App\Http\Middleware\AplicarModoSimulacion;
 use App\Http\Middleware\CuentaActiva;
 use App\Http\Middleware\HandleInertiaRequests;
 use App\Http\Middleware\SincronizarContabilidad;
-use App\Http\Middleware\Subscribed;
 use App\Support\Actividad\RegistroActividad;
 use App\Support\Demo\EscrituraBloqueada;
 use Illuminate\Foundation\Application;
@@ -40,14 +39,8 @@ return Application::configure(basePath: dirname(__DIR__))
             before: SubstituteBindings::class,
             prepend: AplicarModoSimulacion::class,
         );
-        $middleware->preventRequestForgery(except: [
-            'stripe/*',
-        ]);
         // La contraseña de desbloqueo de un equipo se guarda tal cual se escribió (sin recortar espacios).
         $middleware->trimStrings(except: ['credencial_valor']);
-        $middleware->alias([
-            'subscribed' => Subscribed::class,
-        ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         // Rechazo previsto del entorno DEMO (ya se le avisa a la persona), no un error.

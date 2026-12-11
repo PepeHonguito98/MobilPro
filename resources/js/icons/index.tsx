@@ -11,7 +11,6 @@ import type { SVGProps } from 'react';
 export type IconProps = SVGProps<SVGSVGElement>;
 
 export { ChevronDownIcon } from './chevron-down';
-export { DollarIcon } from './dollar';
 export { LayoutGridIcon } from './layout-grid';
 export { LockIcon } from './lock';
 export { LogOutIcon } from './log-out';

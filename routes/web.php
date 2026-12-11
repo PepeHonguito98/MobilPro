@@ -4,9 +4,6 @@ use App\Http\Controllers\Auth\ForgotPasswordController;
 use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\Auth\RegisterController;
 use App\Http\Controllers\Auth\ResetPasswordController;
-use App\Http\Controllers\BudgetChatController;
-use App\Http\Controllers\BudgetController;
-use App\Http\Controllers\ExpenseController;
 use App\Http\Controllers\LogoutController;
 use App\Http\Controllers\Panel\Ajustes\AjustesController;
 use App\Http\Controllers\Panel\Ajustes\IdentidadController;
@@ -64,9 +61,6 @@ use App\Http\Controllers\Panel\Ventas\ProductoBusquedaController;
 use App\Http\Controllers\Panel\Ventas\VentaController;
 use App\Http\Controllers\Panel\VistaPreviaRolController;
 use App\Http\Controllers\PanelController;
-use App\Http\Controllers\SubscriptionCheckoutController;
-use App\Http\Controllers\SubscriptionController;
-use App\Http\Controllers\TicketScanController;
 use App\Http\Controllers\UpdatePasswordController;
 use App\Http\Controllers\UpdateProfileController;
 use Illuminate\Foundation\Auth\EmailVerificationRequest;
@@ -450,71 +444,10 @@ Route::get('/panel/reseteo-datos', [ReseteoDatosController::class, 'index'])->na
 Route::post('/panel/reseteo-datos', [ReseteoDatosController::class, 'ejecutar'])->middleware('throttle:5,1')->name('panel.reseteo.ejecutar');
 Route::get('/panel/fotos-demo/{archivo}', [FotosDemoController::class, 'mostrar'])->where('archivo', '[a-z0-9-]+\.(jpg|jpeg|png|webp)')->name('panel.fotos-demo');
 
-// Rustas de CashTrackr (CashTrackr Routes)
-// Etapa 17A: módulo heredado, ajeno al negocio. No se borra (tablas y datos quedan), pero
-// todas sus rutas exigen sesión y la capacidad «cashtrackr.usar», que ningún rol del negocio
-// trae (solo Admin programador, que tiene todas).
-Route::middleware(['auth', 'can:cashtrackr.usar'])->group(function () {
-
-    Route::get('/dashboard', [BudgetController::class, 'index'])->name('dashboard');
-
-    // Rutas de creación de presupuestos (Create Budgets)
-    Route::get('/budgets/create', [BudgetController::class, 'create'])->name('budgets.create');
-    Route::post('/budgets', [BudgetController::class, 'store'])->name('budgets.store');
-
-    // Rutas de presupuestos (Budgets)
-    Route::get('/budgets/{budget}', [BudgetController::class, 'show'])->name('budgets.show');
-    Route::get('/budgets/{budget}/edit', [BudgetController::class, 'edit'])->name('budgets.edit');
-    Route::put('/budgets/{budget}', [BudgetController::class, 'update'])->name('budgets.update');
-    Route::delete('/budgets/{budget}', [BudgetController::class, 'destroy'])->name('budgets.destroy');
-
-    // Rutas de gastos (Expenses)
-    Route::post('budget/{budget}/expenses', [ExpenseController::class, 'store'])->name('expenses.store');
-    Route::put('budget/{budget}/expenses/{expense}', [ExpenseController::class, 'update'])->name('expenses.update');
-    Route::delete('budget/{budget}/expenses/{expense}', [ExpenseController::class, 'destroy'])->name('expenses.destroy');
-
-});
-
 // Rutas de configuración (Settings Routes). Etapa 13: exigen sesión iniciada.
 Route::middleware('auth')->group(function () {
     Route::get('/settings/profile', [UpdateProfileController::class, 'edit'])->name('settings.profile');
     Route::put('/settings/profile', [UpdateProfileController::class, 'update'])->name('settings.profile.update');
     Route::get('/settings/password', [UpdatePasswordController::class, 'edit'])->name('settings.password');
     Route::put('/settings/password', [UpdatePasswordController::class, 'update'])->name('settings.password.update');
-});
-
-Route::middleware(['auth', 'verified', 'subscribed', 'can:cashtrackr.usar'])->group(function () {
-    // Rutas del agente de CashTrackr (CashTrackr Agent)
-    Route::post('/dashboard/budgets/{budget}/chat', [BudgetChatController::class, 'store'])->name('budget.chat');
-    Route::post('/dashboard/budgets/{budget}/scan-ticket', [TicketScanController::class, 'store'])->name('budget.scan-ticket');
-
-});
-
-// Rutas de suscripción (Subscription Routes)
-Route::middleware(['auth', 'verified', 'can:cashtrackr.usar'])->group(function () {
-    Route::post('/subcription-checkout/{plan}', [SubscriptionCheckoutController::class, 'store'])->name('subscription.checkout')->whereIn('plan', ['monthly', 'yearly']);
-
-    Route::view('/billing/success', 'billings.success')->name('billing.success');
-    Route::view('/billing/cancel', 'billings.cancel')->name('billing.cancel');
-
-    Route::get('/plans', function () {
-        return Inertia::render('Pro/Plans');
-    })->name('plans');
-
-    Route::get('/subscription', [SubscriptionController::class, 'show'])
-        ->name('subscription.manage');
-
-    Route::post('/subscription/swap/{plan}', [SubscriptionController::class, 'swap'])
-        ->name('subscription.swap')
-        ->whereIn('plan', ['monthly', 'yearly']);
-
-    Route::post('/subscription/cancel', [SubscriptionController::class, 'cancel'])
-        ->name('subscription.cancel');
-
-    Route::post('/subscription/resume', [SubscriptionController::class, 'resume'])
-        ->name('subscription.resume');
-
-    Route::get('/billing', function (Request $request) {
-        return $request->user()->redirectToBillingPortal(route('dashboard'));
-    })->name('billing');
 });

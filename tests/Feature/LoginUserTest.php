@@ -33,7 +33,7 @@ test('Permite a un usuario autenticado acceder al dashboard', function () {
         'email_verified_at' => now(),
     ]);
 
-    $response = $this->actingAs($user)->get(route('dashboard'));
+    $response = $this->actingAs($user)->get(route('panel'));
     $response->assertStatus(200);
 });
 
@@ -70,7 +70,7 @@ test('No permite que un usuario no autenticado acceda al dashboard', function ()
     $response->assertRedirect(route('panel'));
     $this->assertAuthenticated();
 
-    $dashboardResponse = $this->get(route('dashboard'));
+    $dashboardResponse = $this->get(route('panel'));
     $dashboardResponse->assertRedirect(route('verification.notice'));
 });
 
@@ -80,7 +80,7 @@ test('No permite que un email no autenticado acceda al dashboard', function () {
         'email_verified_at' => null,
     ]);
 
-    $response = $this->actingAs($user)->get(route('dashboard'));
+    $response = $this->actingAs($user)->get(route('panel'));
     $response->assertRedirect(route('verification.notice'));
 });
 

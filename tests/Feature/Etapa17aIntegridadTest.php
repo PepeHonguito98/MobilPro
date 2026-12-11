@@ -3,7 +3,7 @@
 /**
  * Etapa 17A — Correcciones de seguridad e integridad operativa: excepciones con permiso
  * propio, técnicos asignables, libro de caja con medios de pago (pagos combinados),
- * indicadores económicos separados, ruta "/" y rutas heredadas de CashTrackr.
+ * indicadores económicos separados, ruta "/".
  */
 
 use App\Models\Actividad;
@@ -265,22 +265,11 @@ test('los registros anteriores pasan a la caja sin inventar medios y sin duplica
         ->and(ClienteMovimiento::find($pagoOrden)->observaciones)->toBe('Medio: Transferencia'); // el original no cambia
 });
 
-// ------------------------------------------------------------------ E y F. Ruta principal y CashTrackr
+// ------------------------------------------------------------------ E y F. Ruta principal
 
 test('la ruta principal lleva al login sin sesión y al panel con sesión', function () {
     $this->get('/')->assertRedirect(route('login'));
     $this->actingAs($this->vendedor)->get('/')->assertRedirect(route('panel'));
-});
-
-test('las rutas heredadas de CashTrackr exigen sesión y un permiso que ningún rol del negocio tiene', function () {
-    $this->get('/dashboard')->assertRedirect(route('login'));
-    $this->get('/plans')->assertRedirect(route('login'));
-    foreach (['vendedor', 'tecnico', 'socio', 'asistente'] as $rol) {
-        $u = e17Usuario($rol);
-        foreach ([['get', '/dashboard'], ['get', '/budgets/create'], ['post', '/budgets'], ['get', '/plans'], ['get', '/subscription']] as [$m, $url]) {
-            expect(e17Estado($u, $m, $url))->toBe(403, "{$rol} {$url}");
-        }
-    }
 });
 
 // ------------------------------------------------------------------ D. Medios de pago configurables

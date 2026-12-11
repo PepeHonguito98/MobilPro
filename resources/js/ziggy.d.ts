@@ -2,13 +2,6 @@
 declare module 'ziggy-js' {
   interface RouteList {
     "boost.browser-logs": [],
-    "cashier.payment": [
-        {
-            "name": "id",
-            "required": true
-        }
-    ],
-    "cashier.webhook": [],
     "home": [],
     "login": [],
     "login.store": [],
@@ -27,105 +20,10 @@ declare module 'ziggy-js' {
     ],
     "verification.notice": [],
     "verification.send": [],
-    "dashboard": [],
-    "budgets.create": [],
-    "budgets.store": [],
-    "budgets.show": [
-        {
-            "name": "budget",
-            "required": true,
-            "binding": "id"
-        }
-    ],
-    "budgets.edit": [
-        {
-            "name": "budget",
-            "required": true,
-            "binding": "id"
-        }
-    ],
-    "budgets.update": [
-        {
-            "name": "budget",
-            "required": true,
-            "binding": "id"
-        }
-    ],
-    "budgets.destroy": [
-        {
-            "name": "budget",
-            "required": true,
-            "binding": "id"
-        }
-    ],
-    "expenses.store": [
-        {
-            "name": "budget",
-            "required": true,
-            "binding": "id"
-        }
-    ],
-    "expenses.update": [
-        {
-            "name": "budget",
-            "required": true,
-            "binding": "id"
-        },
-        {
-            "name": "expense",
-            "required": true,
-            "binding": "id"
-        }
-    ],
-    "expenses.destroy": [
-        {
-            "name": "budget",
-            "required": true,
-            "binding": "id"
-        },
-        {
-            "name": "expense",
-            "required": true,
-            "binding": "id"
-        }
-    ],
     "settings.profile": [],
     "settings.profile.update": [],
     "settings.password": [],
     "settings.password.update": [],
-    "budget.chat": [
-        {
-            "name": "budget",
-            "required": true,
-            "binding": "id"
-        }
-    ],
-    "budget.scan-ticket": [
-        {
-            "name": "budget",
-            "required": true,
-            "binding": "id"
-        }
-    ],
-    "subscription.checkout": [
-        {
-            "name": "plan",
-            "required": true
-        }
-    ],
-    "billing.success": [],
-    "billing.cancel": [],
-    "plans": [],
-    "subscription.manage": [],
-    "subscription.swap": [
-        {
-            "name": "plan",
-            "required": true
-        }
-    ],
-    "subscription.cancel": [],
-    "subscription.resume": [],
-    "billing": [],
     "storage.local": [
         {
             "name": "path",

@@ -2,8 +2,6 @@
  * admin.css — Estilos del panel administrativo (TailAdmin).
  *
  * Esta hoja se carga SOLO en las páginas Inertia (layouts/inertia.blade.php).
- * Las vistas Blade (login, registro, presupuestos) siguen usando app.css,
- * así que nada de lo que se defina aquí puede romperlas.
  *
  * Se tomaron de TailAdmin (src/index.css) únicamente:
  *   - la fuente Outfit y los colores "brand" (azul de TailAdmin),

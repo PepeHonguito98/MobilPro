@@ -31,8 +31,8 @@ class AplicarModoSimulacion
     private const CONFIGURACION_PERMITIDA = ['panel/ajustes/simulacion', 'panel/ajustes/medios-pago', 'panel/ajustes/medios-pago/*',
         'panel/ajustes/tipos-equipo', 'panel/ajustes/tipos-equipo/*', 'panel/ajustes/fallas/*'];
 
-    /** Módulo heredado y datos de la cuenta: son siempre los reales, así que en DEMO no se cambian. */
-    private const HEREDADO = ['dashboard', 'dashboard/*', 'budgets', 'budgets/*', 'budget/*', 'subscription', 'subscription/*', 'subcription-checkout/*', 'billing', 'settings/*'];
+    /** Datos de la cuenta: son siempre los reales, así que en DEMO no se cambian. */
+    private const CUENTA = ['settings/*'];
 
     public function handle(Request $request, Closure $next): Response
     {
@@ -55,7 +55,7 @@ class AplicarModoSimulacion
             return $next($request);
         }
         if (! $request->isMethodSafe()
-            && $request->is(...self::CONFIGURACION, ...self::HEREDADO)
+            && $request->is(...self::CONFIGURACION, ...self::CUENTA)
             && ! $request->is(...self::CONFIGURACION_PERMITIDA)) {
             return EscrituraBloqueada::respuesta($request);
         }

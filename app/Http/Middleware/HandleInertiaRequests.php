@@ -47,7 +47,6 @@ class HandleInertiaRequests extends Middleware
     {
 
         $user = $request->user();
-        $subscribed = $user ? $user->subscribed('default') : false;
 
         return [
             ...parent::share($request),
@@ -96,11 +95,6 @@ class HandleInertiaRequests extends Middleware
                     'name' => $user?->name,
                     'email' => $user?->email,
                 ],
-                'subscribed' => $subscribed,
-                'plan' => $subscribed ? ($user->subscribedToPrice(config('services.stripe.price_ai_yearly'), 'default')
-                    ? 'ai_yearly'
-                    : 'ai_monthly'
-                ) : null,
             ],
         ];
     }

@@ -98,14 +98,11 @@ final class Permisos
         'contabilidad.ver' => ['Contabilidad', 'ver', 'Ver libro diario, mayor, plan de cuentas y balances'],
         'contabilidad.administrar' => ['Contabilidad', 'administrar', 'Asientos manuales, reversiones, plan de cuentas y cierre de períodos'],
         'analisis.ver' => ['Análisis', 'ver', 'Análisis e informes'],
-
         'ajustes.negocio' => ['Ajustes', 'administrar', 'Datos y horarios del negocio, tipos de trabajo'],
         'ajustes.sistema' => ['Ajustes', 'administrar', 'Apariencia (logos y colores)'],
         'simulacion.usar' => ['Ajustes', 'administrar', 'Modo simulación y simulador'],
         'usuarios.administrar' => ['Usuarios', 'administrar', 'Crear cuentas, asignar roles, activar o desactivar y cerrar sesiones'],
         'auditoria.ver' => ['Usuarios', 'ver', 'Ver la auditoría y los eventos reservados a administración'],
-        // Etapa 17A: módulo heredado CashTrackr (presupuestos personales y suscripción). Ningún rol del negocio lo trae.
-        'cashtrackr.usar' => ['Sistema heredado', 'administrar', 'Módulo heredado CashTrackr (presupuestos y suscripción)'],
     ];
 
     /** clave => [nombre, descripción, capacidades ('*' = todas)] */

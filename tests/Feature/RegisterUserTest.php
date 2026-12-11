@@ -35,7 +35,7 @@ test('Does not allow an unverified user to access the dashboard', function () {
 
     $user = User::factory()->unverified()->create();
 
-    $response = $this->actingAs($user)->get(route('dashboard'));
+    $response = $this->actingAs($user)->get(route('panel'));
 
     $response->assertRedirect(route('verification.notice'));
 });
@@ -46,7 +46,7 @@ test('Allow a verified user to enter the Dashboard', function () {
         'email_verified_at' => now(),
     ]);
 
-    $response = $this->actingAs($user)->get(route('dashboard'));
+    $response = $this->actingAs($user)->get(route('panel'));
 
     $response->assertStatus(200);
 });
