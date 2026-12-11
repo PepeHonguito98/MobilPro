@@ -13,6 +13,16 @@ namespace App\Support\Catalogo;
 class Normalizador
 {
     /**
+     * Patrón para un LIKE de «contiene»: escapa «%», «_» y el propio escape para que lo que escribe
+     * el usuario se busque literal. La consulta debe llevar «LIKE ? ESCAPE '!'»: el escape explícito
+     * rige igual en PostgreSQL y en SQLite (que no tiene escape por defecto).
+     */
+    public static function contiene(string $texto): string
+    {
+        return '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], mb_strtolower($texto)).'%';
+    }
+
+    /**
      * Marca canónica => nombres exactos de "Retail Branding" en la fuente (sin distinguir mayúsculas).
      * Redmi, POCO y Xiaomi quedan separadas (así están en el inventario y en Google).
      */

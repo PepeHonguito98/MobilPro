@@ -248,3 +248,25 @@ test('un token inválido o de otro email da un mensaje genérico y no cambia nad
 
     expect($user->fresh()->password)->toBe($antes);
 });
+
+test('pedir el enlace para restablecer la contraseña tiene límite de intentos', function () {
+    foreach (range(1, 5) as $i) {
+        $this->post(route('password.email'), ['email' => 'nadie@example.com'])->assertStatus(302);
+    }
+    $this->post(route('password.email'), ['email' => 'nadie@example.com'])->assertStatus(429);
+});
+
+test('restablecer la contraseña tiene límite de intentos', function () {
+    foreach (range(1, 10) as $i) {
+        $this->post(route('password.update'), ['token' => 'x', 'email' => 'nadie@example.com'])->assertStatus(302);
+    }
+    $this->post(route('password.update'), ['token' => 'x', 'email' => 'nadie@example.com'])->assertStatus(429);
+});
+
+test('los intentos fallidos de ingreso no bloquean el pedido de recuperación', function () {
+    foreach (range(1, 10) as $i) {
+        $this->post(route('login.store'), ['email' => 'nadie@example.com', 'password' => 'x']);
+    }
+    $this->post(route('login.store'), ['email' => 'nadie@example.com', 'password' => 'x'])->assertStatus(429);
+    $this->post(route('password.email'), ['email' => 'nadie@example.com'])->assertStatus(302);
+});

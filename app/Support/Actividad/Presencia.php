@@ -30,8 +30,6 @@ final class Presencia
 {
     public const LATIDO_MS = 20_000;
 
-    public const LATIDO_OCULTO_MS = 55_000;
-
     public const DESCONECTADO_TRAS = 120; // segundos sin latido
 
     public const INACTIVO_TRAS = 300; // segundos sin uso

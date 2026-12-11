@@ -7,7 +7,11 @@
 use App\Models\Cliente;
 use App\Models\ClienteContacto;
 use App\Models\ClienteMovimiento;
+use App\Models\Dispositivo;
+use App\Models\Marca;
+use App\Models\OrdenReparacion;
 use App\Models\User;
+use App\Support\Catalogo\Normalizador;
 use App\Support\Clientes\CuentaCorriente;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
@@ -430,4 +434,23 @@ test('el listado busca por nombre, teléfono, DNI o CUIT y filtra por estado de 
     $fila = collect($this->actingAs($this->user)->get(route('panel.clientes.index'))->viewData('page')['props']['clientes']['data'])->firstWhere('id', $ana->id);
     expect($fila['contacto']['acciones'][0]['url'])->toBe('https://wa.me/5493515551234')
         ->and($fila['cuenta']['a_favor'])->toBe('1000.00');
+});
+
+test('los buscadores toman % _ y ! como texto y no como comodines', function () {
+    clienteDePrueba('Ana', 'García');
+    clienteDePrueba('Beto', 'López');
+    $marca = Marca::obtenerOCrear('Apple');
+    Dispositivo::create(['marca_id' => $marca->id, 'modelo' => 'iPhone 11', 'clave' => Dispositivo::claveDe('Apple', 'iPhone 11')]);
+    $orden = fn () => OrdenReparacion::query();
+
+    foreach (['%', '_', '!', 'a%a', 'g_rcía'] as $texto) {
+        expect(Cliente::query()->buscar($texto)->count())->toBe(0, "cliente: {$texto}")
+            ->and(Dispositivo::query()->buscar($texto)->count())->toBe(0, "dispositivo: {$texto}")
+            ->and($orden()->buscar($texto)->count())->toBe(0, "orden: {$texto}");
+    }
+
+    // Una búsqueda normal sigue funcionando.
+    expect(Cliente::query()->buscar('garc')->count())->toBe(1)
+        ->and(Dispositivo::query()->buscar('iphone')->count())->toBe(1)
+        ->and(Normalizador::contiene('A_b%c!'))->toBe('%a!_b!%c!!%');
 });

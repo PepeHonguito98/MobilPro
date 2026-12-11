@@ -12,6 +12,7 @@ import { Link, useForm } from '@inertiajs/react';
 import type { ComponentProps, FormEvent, ReactNode } from 'react';
 import { useState } from 'react';
 import { route } from 'ziggy-js';
+import { inputClase } from '@/components/clientes/ui';
 import SelectorMarca from '@/components/inventario/SelectorMarca';
 import SelectorModelo from '@/components/inventario/SelectorModelo';
 import SeccionPlegable, { cargados } from '@/components/ui/Seccion';
@@ -53,9 +54,6 @@ type Props = {
 /** Capacidades habituales (se puede escribir otra). */
 const ALMACENAMIENTOS = [32, 64, 128, 256, 512, 1024];
 const RAMS = [2, 3, 4, 6, 8, 12, 16];
-
-const inputClase =
-    'h-10 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm text-gray-700 shadow-theme-xs focus:border-brand-300 focus:ring-3 focus:ring-brand-500/10 focus:outline-none';
 
 function Campo({ label, ayuda, error, children }: { label: string; ayuda?: string; error?: string; children: ReactNode }) {
     return (

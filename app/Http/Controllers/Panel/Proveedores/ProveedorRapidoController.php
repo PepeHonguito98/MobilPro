@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Panel\Proveedores;
 
 use App\Http\Controllers\Controller;
 use App\Models\Proveedor;
+use App\Support\Catalogo\Normalizador;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Attributes\Controllers\Middleware;
@@ -29,7 +30,7 @@ class ProveedorRapidoController extends Controller
 
         return response()->json(Proveedor::query()
             ->where('activo', true)
-            ->when($texto !== '', fn ($q) => $q->whereRaw('LOWER(nombre) LIKE ?', ['%'.$texto.'%']))
+            ->when($texto !== '', fn ($q) => $q->whereRaw('LOWER(nombre) LIKE ? ESCAPE \'!\'', [Normalizador::contiene($texto)]))
             ->orderBy('nombre')->limit(30)->get(['id', 'nombre']));
     }
 

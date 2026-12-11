@@ -9,6 +9,7 @@ import { Truck } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { route } from 'ziggy-js';
+import { inputFiltro } from '@/components/clientes/ui';
 import Paginacion from '@/components/ui/Paginacion';
 import VistaRegistros, { SelectorVista, useModoVista } from '@/components/ui/VistaRegistros';
 import type { Registro } from '@/components/ui/VistaRegistros';
@@ -23,9 +24,6 @@ type Proveedor = {
     activo: boolean;
     articulos: number;
 };
-
-const inputClase =
-    'h-10 rounded-lg border border-gray-300 bg-white px-3 text-sm text-gray-700 shadow-theme-xs focus:border-brand-300 focus:ring-3 focus:ring-brand-500/10 focus:outline-none';
 
 /**
  * Una fila de la tabla. Al tocar "Editar" el nombre se convierte en un mini
@@ -49,7 +47,7 @@ function FilaProveedor({ proveedor, puedeEditar }: { proveedor: Proveedor; puede
             <td className="px-4 py-3 text-sm font-medium text-gray-800">
                 {editando ? (
                     <form onSubmit={guardar} className="flex items-center gap-2">
-                        <input value={data.nombre} onChange={(e) => setData('nombre', e.target.value)} className={inputClase} />
+                        <input value={data.nombre} onChange={(e) => setData('nombre', e.target.value)} className={inputFiltro} />
                         <button type="submit" disabled={processing} className="text-sm text-brand-500 hover:text-brand-600">
                             Guardar
                         </button>
@@ -172,7 +170,7 @@ export default function Index({ proveedores, filtros }: { proveedores: Paginado<
                         onChange={(e) => setBuscar(e.target.value)}
                         placeholder="Buscar proveedor…"
                         aria-label="Buscar proveedor"
-                        className={`${inputClase} w-full`}
+                        className={`${inputFiltro} w-full`}
                     />
                     {puedeEditar && (
                         <form onSubmit={crear} className="flex flex-wrap items-start gap-2">
@@ -181,7 +179,7 @@ export default function Index({ proveedores, filtros }: { proveedores: Paginado<
                                     value={data.nombre}
                                     onChange={(e) => setData('nombre', e.target.value)}
                                     placeholder="Nombre del proveedor"
-                                    className={inputClase}
+                                    className={inputFiltro}
                                 />
                                 {errors.nombre && <span className="mt-1 block text-xs text-red-500">{errors.nombre}</span>}
                             </div>

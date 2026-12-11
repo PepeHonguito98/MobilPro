@@ -180,25 +180,6 @@ class ClienteContacto extends Model
             : $motivo;
     }
 
-    /**
-     * Número en formato internacional para wa.me (solo dígitos, con código de país), o null.
-     * Solo si el número YA trae el código de país (+54… o 0054…): no se inventan prefijos.
-     * Para contactos guardados usar numeroNormalizado(), que aplica las reglas de Ajustes.
-     */
-    public static function numeroInternacional(string $valor): ?string
-    {
-        $valor = trim($valor);
-        if (! preg_match('/^(\+|00)/', $valor)) {
-            return null;
-        }
-        $digitos = preg_replace('/\D/', '', $valor);
-        if (str_starts_with($valor, '00')) {
-            $digitos = substr($digitos, 2);
-        }
-
-        return strlen($digitos) >= 8 && strlen($digitos) <= 15 && $digitos[0] !== '0' ? $digitos : null;
-    }
-
     /** Enlace de redes u otros: la URL guardada (http/https) o, en Instagram, el usuario (@usuario). */
     private function enlace(string $valor): ?string
     {

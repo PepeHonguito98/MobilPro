@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\Catalogo\Normalizador;
 use App\Support\Clientes\CuentaCorriente;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -102,17 +103,17 @@ class Cliente extends Model
         if ($texto === '') {
             return $q;
         }
-        $like = '%'.$texto.'%';
+        $like = Normalizador::contiene($texto);
         $digitos = preg_replace('/\D/', '', $texto);
 
         return $q->where(function (Builder $q) use ($like, $digitos) {
-            $q->whereRaw('LOWER(clientes.nombre) LIKE ?', [$like])
-                ->orWhereRaw('LOWER(clientes.apellido) LIKE ?', [$like])
-                ->orWhereRaw("LOWER(clientes.nombre || ' ' || clientes.apellido) LIKE ?", [$like])
-                ->orWhereRaw("LOWER(clientes.apellido || ' ' || clientes.nombre) LIKE ?", [$like])
-                ->orWhereHas('contactos', fn ($c) => $c->whereRaw('LOWER(valor) LIKE ?', [$like]))
-                ->orWhereHas('datosFiscales', fn ($f) => $f->where(fn ($f) => $f->whereRaw('LOWER(numero_identificacion) LIKE ?', [$like])
-                    ->orWhereRaw('LOWER(razon_social) LIKE ?', [$like])));
+            $q->whereRaw('LOWER(clientes.nombre) LIKE ? ESCAPE \'!\'', [$like])
+                ->orWhereRaw('LOWER(clientes.apellido) LIKE ? ESCAPE \'!\'', [$like])
+                ->orWhereRaw("LOWER(clientes.nombre || ' ' || clientes.apellido) LIKE ? ESCAPE '!'", [$like])
+                ->orWhereRaw("LOWER(clientes.apellido || ' ' || clientes.nombre) LIKE ? ESCAPE '!'", [$like])
+                ->orWhereHas('contactos', fn ($c) => $c->whereRaw('LOWER(valor) LIKE ? ESCAPE \'!\'', [$like]))
+                ->orWhereHas('datosFiscales', fn ($f) => $f->where(fn ($f) => $f->whereRaw('LOWER(numero_identificacion) LIKE ? ESCAPE \'!\'', [$like])
+                    ->orWhereRaw('LOWER(razon_social) LIKE ? ESCAPE \'!\'', [$like])));
 
             // "11 2345-6789", "1123456789" y "20-12345678-9" se encuentran escribiendo solo los números.
             if (strlen($digitos) >= 3) {

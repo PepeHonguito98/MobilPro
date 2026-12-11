@@ -6,7 +6,6 @@ use App\Support\Avatar\Papelera;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
-use Illuminate\Database\Eloquent\Relations\MorphMany;
 
 /**
  * Venta (etapa 12). Se confirma con App\Support\Ventas\RegistroVentas: descuenta stock,
@@ -68,10 +67,5 @@ class Venta extends Model
     public function devoluciones(): HasMany
     {
         return $this->hasMany(VentaDevolucion::class)->orderBy('id');
-    }
-
-    public function movimientosStock(): MorphMany
-    {
-        return $this->morphMany(InventarioMovimiento::class, 'origen');
     }
 }

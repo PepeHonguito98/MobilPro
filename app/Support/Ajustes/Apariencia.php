@@ -374,12 +374,6 @@ final class Apariencia
 
     // ── Estilos ──────────────────────────────────────────────────────────────
 
-    /** Variables CSS para los colores elegidos (vacío si son los originales). */
-    public static function variablesCss(): array
-    {
-        return self::variables(self::leer()['colores'])['claro'];
-    }
-
     /**
      * Variables para modo claro y oscuro. Solo cambia lo que difiere de los originales.
      *

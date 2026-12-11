@@ -108,8 +108,6 @@ Route::get('email/verify', function (Request $request) {
 
 Route::post('email/verification-notification', function (Request $request) {
 
-    // dd($request->user());
-
     $request->user()->sendEmailVerificationNotification();
 
     return back()->with('success', 'Correo de verificación reenviado.');
@@ -118,9 +116,9 @@ Route::post('email/verification-notification', function (Request $request) {
 
 // Olvidé mi contraseña (Forgot Password)
 Route::get('/auth/forgot-password', [ForgotPasswordController::class, 'index'])->name('password.request');
-Route::post('/auth/forgot-password', [ForgotPasswordController::class, 'store'])->name('password.email');
+Route::post('/auth/forgot-password', [ForgotPasswordController::class, 'store'])->middleware('throttle:5,1,password-email')->name('password.email');
 Route::get('/auth/reset-password/{token}', [ResetPasswordController::class, 'index'])->name('password.reset');
-Route::post('/auth/reset-password', [ResetPasswordController::class, 'store'])->name('password.update');
+Route::post('/auth/reset-password', [ResetPasswordController::class, 'store'])->middleware('throttle:10,1,password-update')->name('password.update');
 //
 
 // Cerrar sesión (Logout)

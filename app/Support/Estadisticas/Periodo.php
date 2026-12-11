@@ -43,10 +43,4 @@ final class Periodo
             return null;
         }
     }
-
-    /** Variación porcentual (null si el anterior es cero). */
-    public static function variacion(float $actual, float $anterior): ?float
-    {
-        return $anterior == 0.0 ? null : round(($actual - $anterior) / abs($anterior) * 100, 1);
-    }
 }

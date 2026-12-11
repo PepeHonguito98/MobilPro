@@ -75,7 +75,6 @@ class User extends Authenticatable implements MustVerifyEmail
 
     public function sendEmailVerificationNotification()
     {
-        // dd('Sending email verification notification');
         $this->notify(new VerifyEmail);
     }
 

@@ -23,8 +23,6 @@ use App\Support\Esquema\Correcciones;
  */
 final class Finalizacion
 {
-    public const MINIMO_MOTIVO = 10;
-
     /** @return list<string> lo que falta para «Orden lista» (vacío = se puede). */
     public static function pendientesLista(OrdenReparacion $orden): array
     {
@@ -69,14 +67,6 @@ final class Finalizacion
         }
 
         return $faltan;
-    }
-
-    /** null si el motivo alcanza; si no, el mensaje. */
-    public static function errorMotivoSinReparacion(?string $motivo): ?string
-    {
-        return mb_strlen(trim((string) $motivo)) < self::MINIMO_MOTIVO
-            ? 'Para marcar «Sin reparación» escribí el motivo (al menos '.self::MINIMO_MOTIVO.' caracteres).'
-            : null;
     }
 
     /** @return array{lista: list<string>, cotizar: list<string>, sin_reparacion_posible: bool} */

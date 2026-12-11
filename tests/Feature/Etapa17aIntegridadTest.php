@@ -13,12 +13,14 @@ use App\Models\Cliente;
 use App\Models\ClienteMovimiento;
 use App\Models\MedioPago;
 use App\Models\OrdenAsignacion;
+use App\Models\OrdenCotizacion;
 use App\Models\OrdenEstadoHistorial;
 use App\Models\Venta;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Finanzas\Caja;
 use App\Support\Finanzas\HistoricoCaja;
 use App\Support\Finanzas\Indicadores;
+use App\Support\Ordenes\Cotizaciones;
 use App\Support\Ordenes\Tecnicos;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -299,4 +301,16 @@ test('los medios de pago se agregan y desactivan desde Ajustes, salvo los del si
 
     expect(e17Estado($this->vendedor, 'post', route('panel.ajustes.medios.store'), ['nombre' => 'Cripto']))->toBe(403)
         ->and(e17Estado($this->tecnico, 'put', route('panel.ajustes.medios.update', $mp), ['nombre' => 'X', 'activo' => true, 'orden' => 1]))->toBe(403);
+});
+
+test('marcar una cotización valida el estado sobre la fila y no pisa una aprobación', function () {
+    $o = e17Orden($this->admin);
+    $aprobada = e17CotizarYAprobar($o, $this->admin, '30000');
+
+    // Copia desactualizada en memoria: todavía figura como borrador.
+    $vieja = OrdenCotizacion::query()->findOrFail($aprobada->id);
+    $vieja->setRawAttributes(['estado' => 'borrador'] + $vieja->getAttributes(), true);
+
+    expect(fn () => Cotizaciones::marcar($vieja, 'pendiente', $this->admin))->toThrow(ValidationException::class)
+        ->and($aprobada->fresh()->estado)->toBe('aprobada');
 });

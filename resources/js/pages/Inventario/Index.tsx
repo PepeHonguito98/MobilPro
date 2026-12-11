@@ -32,11 +32,12 @@
 import { Link, router, usePage } from '@inertiajs/react';
 import { useEffect, useRef, useState } from 'react';
 import { route } from 'ziggy-js';
+import { inputFiltro } from '@/components/clientes/ui';
 import DetalleArticulo from '@/components/inventario/DetalleArticulo';
 import MenuInventario from '@/components/inventario/MenuInventario';
 import type { ColumnaDisponible } from '@/components/inventario/MenuInventario';
 import NombreArticulo from '@/components/inventario/NombreArticulo';
-import { IconoCategoria, Miniatura, PestanasInventario } from '@/components/inventario/Unificado';
+import { IconoCategoria, PestanasInventario } from '@/components/inventario/Unificado';
 import type { Clasificacion } from '@/components/inventario/Unificado';
 import FiltrosPanel from '@/components/ui/Filtros';
 import Paginacion from '@/components/ui/Paginacion';
@@ -145,9 +146,6 @@ function CategoriaInsignia({ categoria }: { categoria?: string | null }) {
         </span>
     );
 }
-
-const inputClase =
-    'h-10 rounded-lg border border-gray-300 bg-white px-3 text-sm text-gray-700 shadow-theme-xs focus:border-brand-300 focus:ring-3 focus:ring-brand-500/10 focus:outline-none';
 
 export default function Index({ articulos, marcas, filtros, columnas, categorias = null, clasificaciones = [] }: Props) {
     const clasificacion = filtros.clasificacion ?? 'repuestos';
@@ -366,7 +364,7 @@ export default function Index({ articulos, marcas, filtros, columnas, categorias
                                 onChange={(e) => setBuscar(e.target.value)}
                                 placeholder="Buscar modelo, código técnico, color…"
                                 aria-label="Buscar en el inventario"
-                                className={`${inputClase} w-full`}
+                                className={`${inputFiltro} w-full`}
                             />
                         }
                     >
@@ -375,7 +373,7 @@ export default function Index({ articulos, marcas, filtros, columnas, categorias
                                 value={filtros.marca}
                                 aria-label="Filtrar por marca"
                                 onChange={(e) => aplicar({ marca: e.target.value })}
-                                className={inputClase}
+                                className={inputFiltro}
                             >
                                 <option value="">Todas las marcas</option>
                                 {marcas.map((m) => (
@@ -388,7 +386,7 @@ export default function Index({ articulos, marcas, filtros, columnas, categorias
                                 value={filtros.estado}
                                 aria-label="Filtrar por estado"
                                 onChange={(e) => aplicar({ estado: e.target.value })}
-                                className={inputClase}
+                                className={inputFiltro}
                             >
                                 <option value="">Todos los estados</option>
                                 <option value="disponible">Disponible</option>
@@ -403,7 +401,7 @@ export default function Index({ articulos, marcas, filtros, columnas, categorias
                                         compatibilidad: e.target.value as Filtros['compatibilidad'],
                                     })
                                 }
-                                className={inputClase}
+                                className={inputFiltro}
                             >
                                 <option value="">Todas las compatibilidades</option>
                                 <option value="sin">Sin compatibilidades</option>
@@ -416,7 +414,7 @@ export default function Index({ articulos, marcas, filtros, columnas, categorias
                                     const [orden, dir] = e.target.value.split(':') as [Filtros['orden'], Filtros['dir']];
                                     aplicar({ orden, dir });
                                 }}
-                                className={inputClase}
+                                className={inputFiltro}
                             >
                                 {ORDENES.filter((o) => verPrecios || !o.valor.startsWith('precio')).map((o) => (
                                     <option key={o.valor} value={o.valor}>

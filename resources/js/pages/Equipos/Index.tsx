@@ -17,6 +17,7 @@ import { Link, router, usePage } from '@inertiajs/react';
 import { Smartphone } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { route } from 'ziggy-js';
+import { inputFiltro } from '@/components/clientes/ui';
 import MenuDispositivos from '@/components/dispositivos/MenuDispositivos';
 import type { ColumnaDisponible, VistaDispositivos } from '@/components/dispositivos/MenuDispositivos';
 import DetalleEquipo from '@/components/equipos/DetalleEquipo';
@@ -81,9 +82,6 @@ const ORDENES: { valor: string; texto: string }[] = [
     { valor: 'stock:asc', texto: 'Stock (menor a mayor)' },
     { valor: 'stock:desc', texto: 'Stock (mayor a menor)' },
 ];
-
-const inputClase =
-    'h-10 rounded-lg border border-gray-300 bg-white px-3 text-sm text-gray-700 shadow-theme-xs focus:border-brand-300 focus:ring-3 focus:ring-brand-500/10 focus:outline-none';
 
 const sinDato = <span className="text-gray-400">—</span>;
 
@@ -307,7 +305,7 @@ export default function Index({ equipos, filtros, marcas, clasificaciones = [], 
                                 onChange={(e) => setBuscar(e.target.value)}
                                 placeholder={marcaActiva ? `Buscar en ${marcaActiva.nombre}…` : 'Buscar marca o modelo…'}
                                 aria-label="Buscar equipo"
-                                className={`${inputClase} w-full`}
+                                className={`${inputFiltro} w-full`}
                             />
                         }
                     >
@@ -316,7 +314,7 @@ export default function Index({ equipos, filtros, marcas, clasificaciones = [], 
                                 value={filtros.estado}
                                 aria-label="Filtrar por stock"
                                 onChange={(e) => aplicar({ estado: e.target.value as Filtros['estado'] })}
-                                className={inputClase}
+                                className={inputFiltro}
                             >
                                 <option value="">Todo el stock</option>
                                 <option value="disponible">Disponible</option>
@@ -328,7 +326,7 @@ export default function Index({ equipos, filtros, marcas, clasificaciones = [], 
                                 value={filtros.condicion}
                                 aria-label="Filtrar por nuevo o usado"
                                 onChange={(e) => aplicar({ condicion: e.target.value as Filtros['condicion'] })}
-                                className={inputClase}
+                                className={inputFiltro}
                             >
                                 <option value="">Nuevos y usados</option>
                                 <option value="nuevo">Nuevos</option>
@@ -339,7 +337,7 @@ export default function Index({ equipos, filtros, marcas, clasificaciones = [], 
                                 value={filtros.revision}
                                 aria-label="Filtrar a revisar"
                                 onChange={(e) => aplicar({ revision: e.target.value as Filtros['revision'] })}
-                                className={inputClase}
+                                className={inputFiltro}
                             >
                                 <option value="">Todos</option>
                                 <option value="1">Solo a revisar</option>
@@ -351,7 +349,7 @@ export default function Index({ equipos, filtros, marcas, clasificaciones = [], 
                                     const [orden, dir] = e.target.value.split(':') as [Filtros['orden'], Filtros['dir']];
                                     aplicar({ orden, dir });
                                 }}
-                                className={inputClase}
+                                className={inputFiltro}
                             >
                                 {ORDENES.filter((o) => verPrecios || !o.valor.startsWith('precio')).map((o) => (
                                     <option key={o.valor} value={o.valor}>

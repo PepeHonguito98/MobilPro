@@ -55,7 +55,6 @@ export default function Sidebar({ collapsed, mobileOpen, onNavigate }: Props) {
 
     // La opción activa: la que coincide con la dirección más larga.
     const todas = [...navGrupos.flatMap((g) => g.items), ...adminItems];
-    const ruta = (item: NavItem) => new URL(route(item.route)).pathname;
     // P01: una opción puede abarcar otras secciones (Taller = tablero, órdenes y pactadas).
     const coincide = (item: NavItem): number =>
         Math.max(

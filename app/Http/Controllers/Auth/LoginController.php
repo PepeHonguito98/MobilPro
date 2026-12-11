@@ -22,7 +22,6 @@ class LoginController extends Controller
     public function store(SignInRequest $request)
     {
 
-        // dd($request->all());
         $data = $request->validated();
 
         // "Mantener la sesión iniciada" (checkbox remember del formulario).

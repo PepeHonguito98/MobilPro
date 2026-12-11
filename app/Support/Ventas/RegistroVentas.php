@@ -59,10 +59,12 @@ final class RegistroVentas
 
             // Una línea por producto (si se agregó dos veces, se suman las cantidades), en orden fijo.
             // Las líneas «Otro» no se agrupan: cada una es lo que se escribió (complemento P01).
+            // «indice» conserva la posición original de la primera aparición (para marcar la línea correcta).
             $lineas = collect($datos['lineas'])
+                ->map(fn ($l, $n) => $l + ['indice' => $n])
                 ->groupBy(fn ($l, $n) => $l['tipo'] === self::LINEA_OTRO ? sprintf('%s:%05d', self::LINEA_OTRO, $n) : $l['tipo'].':'.$l['id'])
                 ->map(fn ($grupo) => ['tipo' => $grupo[0]['tipo'], 'id' => (int) ($grupo[0]['id'] ?? 0), 'cantidad' => $grupo->sum('cantidad'), 'precio' => $grupo[0]['precio'] ?? null,
-                    'descripcion' => $grupo[0]['descripcion'] ?? null])
+                    'descripcion' => $grupo[0]['descripcion'] ?? null, 'indice' => $grupo[0]['indice']])
                 ->sortKeys()->values();
 
             $detalles = [];
@@ -72,34 +74,34 @@ final class RegistroVentas
                     $descripcion = trim(preg_replace('/\s+/u', ' ', (string) $l['descripcion']));
                     $precio = $l['precio'] ?? null;
                     if ($descripcion === '') {
-                        throw ValidationException::withMessages(["lineas.{$i}" => 'Escribí qué se vende en la línea «Otro».']);
+                        throw ValidationException::withMessages(["lineas.{$l['indice']}" => 'Escribí qué se vende en la línea «Otro».']);
                     }
                     if ($precio === null || ! Dinero::esPositivo($precio)) {
-                        throw ValidationException::withMessages(["lineas.{$i}" => "Indicá el precio de «{$descripcion}»."]);
+                        throw ValidationException::withMessages(["lineas.{$l['indice']}" => "Indicá el precio de «{$descripcion}»."]);
                     }
                     $precio = Dinero::normalizar($precio);
                     $importe = Dinero::multiplicar((string) $l['cantidad'], $precio);
                     $subtotal = Dinero::sumar($subtotal, $importe);
-                    $detalles[] = [null, ['descripcion' => mb_substr($descripcion, 0, 255)] + $l, $precio, $importe, $i];
+                    $detalles[] = [null, ['descripcion' => mb_substr($descripcion, 0, 255)] + $l, $precio, $importe, $l['indice']];
 
                     continue;
                 }
                 $producto = $l['tipo'] === 'equipo' ? EquipoVenta::findOrFail($l['id']) : ArticuloInventario::findOrFail($l['id']);
                 if ($producto instanceof ArticuloInventario && ! $producto->activo) {
-                    throw ValidationException::withMessages(["lineas.{$i}" => 'El artículo «'.Stock::nombre($producto).'» está inactivo.']);
+                    throw ValidationException::withMessages(["lineas.{$l['indice']}" => 'El artículo «'.Stock::nombre($producto).'» está inactivo.']);
                 }
                 $precio = $producto->getRawOriginal('precio_venta');
                 if ($precio === null) {
                     // Solo equipos con precio "A definir": el precio lo indica el vendedor.
                     $precio = $l['precio'] ?? null;
                     if ($precio === null || ! Dinero::esPositivo($precio)) {
-                        throw ValidationException::withMessages(["lineas.{$i}" => '«'.Stock::nombre($producto).'» no tiene precio de venta: indicá el precio.']);
+                        throw ValidationException::withMessages(["lineas.{$l['indice']}" => '«'.Stock::nombre($producto).'» no tiene precio de venta: indicá el precio.']);
                     }
                 }
                 $precio = Dinero::normalizar($precio);
                 $importe = Dinero::multiplicar((string) $l['cantidad'], $precio);
                 $subtotal = Dinero::sumar($subtotal, $importe);
-                $detalles[] = [$producto, $l, $precio, $importe, $i];
+                $detalles[] = [$producto, $l, $precio, $importe, $l['indice']];
             }
 
             $descuento = $datos['descuento'] ?? '0.00';

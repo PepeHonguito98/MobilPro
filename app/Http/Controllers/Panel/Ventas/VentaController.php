@@ -16,6 +16,7 @@ use App\Models\VentaDevolucionDetalle;
 use App\Models\VentaPago;
 use App\Support\Ajustes\Apariencia;
 use App\Support\Ajustes\Negocio;
+use App\Support\Catalogo\Normalizador;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
 use App\Support\Clientes\Excedente;
@@ -55,12 +56,12 @@ class VentaController extends Controller
             ->with(['cliente:id,nombre,apellido,deleted_at', 'usuario:id,name', 'detalles:id,venta_id,descripcion,cantidad', 'pagos:id,venta_id,medio'])
             ->withCount('detalles')
             ->when($filtros['buscar'] !== '', function ($q) use ($filtros) {
-                $like = '%'.mb_strtolower($filtros['buscar']).'%';
-                $q->where(fn ($q) => $q->whereRaw('LOWER(numero) LIKE ?', [$like])
-                    ->orWhereRaw('LOWER(COALESCE(numero_anterior, \'\')) LIKE ?', [$like]) // etapa 16B
+                $like = Normalizador::contiene($filtros['buscar']);
+                $q->where(fn ($q) => $q->whereRaw('LOWER(numero) LIKE ? ESCAPE \'!\'', [$like])
+                    ->orWhereRaw('LOWER(COALESCE(numero_anterior, \'\')) LIKE ? ESCAPE \'!\'', [$like]) // etapa 16B
 
                     ->orWhereHas('cliente', fn ($c) => $c->withTrashed()->buscar($filtros['buscar']))
-                    ->orWhereHas('detalles', fn ($d) => $d->whereRaw('LOWER(descripcion) LIKE ?', [$like])));
+                    ->orWhereHas('detalles', fn ($d) => $d->whereRaw('LOWER(descripcion) LIKE ? ESCAPE \'!\'', [$like])));
             })
             ->when($filtros['estado'] !== '', fn ($q) => $q->where('estado', $filtros['estado']))
             ->when($filtros['desde'] !== '', fn ($q) => $q->where('fecha', '>=', $filtros['desde'].' 00:00:00'))

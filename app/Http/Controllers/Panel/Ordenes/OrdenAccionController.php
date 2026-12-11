@@ -149,7 +149,6 @@ class OrdenAccionController extends Controller
         });
     }
 
-    /** Etapa 22: observación interna (solo se agregan; quedan con autor y fecha). */
     /** Etapa 22: fallas del catálogo de la orden (dato con historial; el texto del cliente no se toca). */
     public function fallas(Request $request, OrdenReparacion $orden): RedirectResponse
     {
@@ -164,6 +163,7 @@ class OrdenAccionController extends Controller
         return back()->with('success', 'Fallas actualizadas.');
     }
 
+    /** Etapa 22: observación interna (solo se agregan; quedan con autor y fecha). */
     public function nota(Request $request, OrdenReparacion $orden): RedirectResponse
     {
         Etapa22::exigir();

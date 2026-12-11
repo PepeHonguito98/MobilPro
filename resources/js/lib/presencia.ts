@@ -11,7 +11,7 @@
  *   botón «En vivo» del encabezado.
  */
 import { router } from '@inertiajs/react';
-import { enviarJson } from '@/lib/http';
+import { enviarJson, tokenCsrf } from '@/lib/http';
 import { avisarConSonido } from '@/lib/sonido';
 
 export type Contadores = { alertas_sin_leer: number; ultimo_id: number; conectados: number; demo: boolean };
@@ -165,9 +165,4 @@ export function publicarNotificaciones(n: number): void {
     sinLeer = n;
     publicaciones++;
     oyentesNotificaciones.forEach((f) => f(n));
-}
-
-function tokenCsrf(): Record<string, string> {
-    const cookie = document.cookie.split('; ').find((c) => c.startsWith('XSRF-TOKEN='));
-    return cookie ? { 'X-XSRF-TOKEN': decodeURIComponent(cookie.slice('XSRF-TOKEN='.length)) } : {};
 }

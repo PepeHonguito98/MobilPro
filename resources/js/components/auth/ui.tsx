@@ -13,8 +13,8 @@ import type { InputHTMLAttributes, ReactNode } from 'react';
 
 export const inputClase =
     'h-11 w-full rounded-lg border bg-transparent px-4 py-2.5 text-sm text-gray-800 shadow-theme-xs placeholder:text-gray-400 focus:ring-3 focus:outline-hidden';
-const inputNormal = 'border-gray-300 focus:border-brand-300 focus:ring-brand-500/10';
-const inputConError = 'border-red-300 focus:border-red-300 focus:ring-red-500/10';
+export const inputNormal = 'border-gray-300 focus:border-brand-300 focus:ring-brand-500/10';
+export const inputConError = 'border-red-300 focus:border-red-300 focus:ring-red-500/10';
 
 export const botonPrincipal =
     'flex w-full items-center justify-center rounded-lg bg-brand-500 px-4 py-3 text-sm font-medium text-white shadow-theme-xs transition hover:bg-brand-600 disabled:cursor-not-allowed disabled:opacity-60';

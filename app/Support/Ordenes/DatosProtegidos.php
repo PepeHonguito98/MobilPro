@@ -16,7 +16,6 @@ use App\Support\Demo\ModoDemo;
 use App\Support\Esquema\Correcciones;
 use App\Support\Esquema\Etapa22;
 use App\Support\Permisos\Jerarquia;
-use App\Support\Permisos\Permisos;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -534,13 +533,5 @@ final class DatosProtegidos
         if (in_array($orden->estado, ['entregado', 'cancelado'], true)) {
             throw ValidationException::withMessages(['valor' => 'La orden está cerrada: sus datos ya no se modifican.']);
         }
-    }
-
-    /** Nivel del rol actual, para mostrar (sin ajustes individuales). */
-    public static function nivelTexto(int $nivel): string
-    {
-        $rol = array_search($nivel, Jerarquia::NIVELES, true);
-
-        return $rol !== false ? (Permisos::ROLES[$rol][0] ?? 'Nivel').' · '.$nivel : "Nivel {$nivel}";
     }
 }

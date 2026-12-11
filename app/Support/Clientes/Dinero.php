@@ -27,6 +27,10 @@ final class Dinero
     /** Lo que escribe el usuario ("20000", "20000,5", "20000.50") → "20000.50", o null si no es un importe. */
     public static function desdeEntrada(mixed $valor): ?string
     {
+        if ($valor !== null && ! is_scalar($valor)) {
+            return null;
+        }
+
         $texto = str_replace(' ', '', trim((string) $valor));
         if (preg_match('/^\d+,\d{1,2}$/', $texto)) {
             $texto = str_replace(',', '.', $texto);

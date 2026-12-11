@@ -131,24 +131,6 @@ final class ControlCalidad
         return $id === null ? null : (int) $id;
     }
 
-    /** null si la vuelta actual permite «Orden lista»; si no, qué falta. */
-    public static function bloqueoLista(OrdenReparacion $orden): ?string
-    {
-        if (! Correcciones::migrada()) {
-            return null; // base sin actualizar: rige la regla anterior (pruebas)
-        }
-        $ronda = self::ronda($orden);
-        $controles = $ronda === null ? collect() : OrdenControlCalidad::query()->where('orden_id', $orden->id)->where('historial_id', $ronda)->orderBy('id')->get();
-        if ($controles->isEmpty()) {
-            return 'Completá el checklist de control de calidad.';
-        }
-        if ($controles->last()->resultado !== 'aprobado') {
-            return 'El último control de calidad tiene observaciones: corregí y volvé a controlar.';
-        }
-
-        return null;
-    }
-
     /** @return array<string, mixed> */
     public static function paraMostrar(OrdenReparacion $orden): array
     {

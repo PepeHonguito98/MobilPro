@@ -18,6 +18,7 @@ import { Link, useForm } from '@inertiajs/react';
 import type { ComponentProps, FormEvent, ReactNode } from 'react';
 import { route } from 'ziggy-js';
 import { useState } from 'react';
+import { inputClase } from '@/components/clientes/ui';
 import SelectorDispositivos from '@/components/inventario/SelectorDispositivos';
 import SelectorMarca from '@/components/inventario/SelectorMarca';
 import SelectorModelo from '@/components/inventario/SelectorModelo';
@@ -73,9 +74,6 @@ function categoriaInicial(categorias: Record<string, string> | null): string {
 
 /** Sugerencias del campo color (se puede escribir otro). Negro no aparece: es el valor por defecto. */
 const COLORES = ['Blanco', 'Azul', 'Dorado', 'Plata', 'Rojo', 'Verde', 'Violeta', 'Rosa', 'Gris'];
-
-const inputClase =
-    'h-10 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm text-gray-700 shadow-theme-xs focus:border-brand-300 focus:ring-3 focus:ring-brand-500/10 focus:outline-none';
 
 /** Etiqueta + control + mensaje de error de validación. */
 function Campo({ label, error, children }: { label: string; error?: string; children: ReactNode }) {

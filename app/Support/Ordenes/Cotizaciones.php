@@ -97,27 +97,35 @@ final class Cotizaciones
     public static function marcar(OrdenCotizacion $cotizacion, string $estado, ?User $usuario = null): void
     {
         $validos = ['enviada' => ['borrador'], 'pendiente' => ['borrador', 'enviada']];
-        if (! isset($validos[$estado]) || ! in_array($cotizacion->estado, $validos[$estado], true)) {
+        if (! isset($validos[$estado])) {
             throw ValidationException::withMessages(['cotizacion' => 'Ese cambio no corresponde al estado de la cotización.']);
         }
-        if ($cotizacion->detalles()->doesntExist()) {
-            throw ValidationException::withMessages(['cotizacion' => 'La cotización no tiene conceptos.']);
-        }
-        // Correcciones funcionales: cotizar exige modelo confirmado, diagnóstico e importe.
-        if (($orden = $cotizacion->orden()->first()) !== null && ($faltan = Finalizacion::pendientesCotizar($orden, $cotizacion)) !== []) {
-            throw ValidationException::withMessages(['cotizacion' => 'Para cotizar falta: '.implode(' ', $faltan)]);
-        }
-        DB::transaction(function () use ($cotizacion, $estado, $usuario) {
-            $cotizacion->update(['estado' => $estado]);
-            $orden = $cotizacion->orden()->first();
+        DB::transaction(function () use ($cotizacion, $estado, $usuario, $validos) {
+            // Mismo orden de bloqueo que guardarBorrador (orden y luego cotización). El estado se
+            // valida sobre la fila bloqueada: el objeto del llamador puede estar desactualizado.
+            OrdenReparacion::query()->whereKey($cotizacion->orden_id)->lockForUpdate()->first(['id']);
+            $fila = OrdenCotizacion::query()->lockForUpdate()->findOrFail($cotizacion->id);
+            if (! in_array($fila->estado, $validos[$estado], true)) {
+                throw ValidationException::withMessages(['cotizacion' => 'Ese cambio no corresponde al estado de la cotización.']);
+            }
+            if ($fila->detalles()->doesntExist()) {
+                throw ValidationException::withMessages(['cotizacion' => 'La cotización no tiene conceptos.']);
+            }
+            // Correcciones funcionales: cotizar exige modelo confirmado, diagnóstico e importe.
+            if (($orden = $fila->orden()->first()) !== null && ($faltan = Finalizacion::pendientesCotizar($orden, $fila)) !== []) {
+                throw ValidationException::withMessages(['cotizacion' => 'Para cotizar falta: '.implode(' ', $faltan)]);
+            }
+            $fila->update(['estado' => $estado]);
             $actual = $orden?->estado;
             $puede = $actual !== null && $actual !== 'esperando_aprobacion' && in_array('esperando_aprobacion', array_merge(
                 OrdenReparacion::TRANSICIONES[$actual] ?? [], FlujoOrden::TRANSICIONES_SISTEMA[$actual] ?? []), true);
-            $quien = $usuario ?? $cotizacion->usuario()->first();
+            $quien = $usuario ?? $fila->usuario()->first();
             if ($puede && $quien !== null) {
                 FlujoOrden::cambiar($orden, 'esperando_aprobacion', 'Cotización '.($estado === 'enviada' ? 'enviada al cliente' : 'pendiente de aprobación'), $quien, sistema: true);
             }
         });
+        // El llamador puede seguir usando su objeto: se deja al día con la fila.
+        $cotizacion->refresh();
     }
 
     /**

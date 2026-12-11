@@ -7,7 +7,7 @@
  */
 import { Link, router, useForm, usePage } from '@inertiajs/react';
 import { CheckCircle2, MessageCircle, PackageCheck, PackageX, Play, Wrench } from 'lucide-react';
-import type { FormEvent, ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { useState } from 'react';
 import { route } from 'ziggy-js';
 import { Campo, Modal, botonPrimario, botonSecundario, inputClase } from '@/components/clientes/ui';

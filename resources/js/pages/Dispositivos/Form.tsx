@@ -9,6 +9,7 @@ import { Link, useForm, usePage } from '@inertiajs/react';
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { route } from 'ziggy-js';
+import { inputClase } from '@/components/clientes/ui';
 import AdminLayout from '@/layouts/AdminLayout';
 
 type Props = {
@@ -28,9 +29,6 @@ type Props = {
     /** P01 v3: tipos de equipo, incluidos los ocultos en recepción. */
     tipos?: { clave: string; nombre: string }[];
 };
-
-const inputClase =
-    'h-10 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm text-gray-700 shadow-theme-xs focus:border-brand-300 focus:ring-3 focus:ring-brand-500/10 focus:outline-none';
 
 export default function Form({ dispositivo, marcas, tipos = [] }: Props) {
     const { flash } = usePage().props;

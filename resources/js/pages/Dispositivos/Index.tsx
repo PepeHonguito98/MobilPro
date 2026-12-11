@@ -31,6 +31,7 @@
 import { Link, router, usePage } from '@inertiajs/react';
 import { useEffect, useRef, useState } from 'react';
 import { route } from 'ziggy-js';
+import { inputFiltro } from '@/components/clientes/ui';
 import CalendarioAnios from '@/components/dispositivos/CalendarioAnios';
 import type { Calendario, ValorDesde } from '@/components/dispositivos/CalendarioAnios';
 import MenuDispositivos from '@/components/dispositivos/MenuDispositivos';
@@ -137,9 +138,6 @@ const COLUMNAS_TABLA: { clave: string; titulo: string; derecha?: boolean }[] = [
     { clave: 'acciones', titulo: 'Acciones', derecha: true },
 ];
 
-const inputClase =
-    'h-10 rounded-lg border border-gray-300 bg-white px-3 text-sm text-gray-700 shadow-theme-xs focus:border-brand-300 focus:ring-3 focus:ring-brand-500/10 focus:outline-none';
-
 export default function Index({ dispositivos, marcas, calendario, filtros, conteo, preferencias, tipos = [] }: Props) {
     const { flash } = usePage().props;
     const puede = usePuede();
@@ -230,7 +228,7 @@ export default function Index({ dispositivos, marcas, calendario, filtros, conte
                                 onChange={(e) => setBuscar(e.target.value)}
                                 placeholder="Buscar modelo o código técnico…"
                                 aria-label="Buscar dispositivo"
-                                className={`${inputClase} w-full`}
+                                className={`${inputFiltro} w-full`}
                             />
                         }
                     >
@@ -247,7 +245,7 @@ export default function Index({ dispositivos, marcas, calendario, filtros, conte
                                     value={filtros.marca}
                                     onChange={(e) => aplicar({ marca: e.target.value })}
                                     aria-label="Filtrar por marca"
-                                    className={inputClase}
+                                    className={inputFiltro}
                                 >
                                     <option value="">Todas las marcas</option>
                                     {marcas.map((m) => (
@@ -291,7 +289,7 @@ export default function Index({ dispositivos, marcas, calendario, filtros, conte
                                 <select
                                     value={filtros.orden}
                                     onChange={(e) => aplicar({ orden: e.target.value as Filtros['orden'] })}
-                                    className={inputClase}
+                                    className={inputFiltro}
                                     aria-label="Ordenar"
                                 >
                                     <option value="">Orden: marca y modelo</option>
@@ -443,7 +441,7 @@ export default function Index({ dispositivos, marcas, calendario, filtros, conte
                         <select
                             value={filtros.por_pagina}
                             onChange={(e) => aplicar({ por_pagina: Number(e.target.value) })}
-                            className={`${inputClase} h-9`}
+                            className={`${inputFiltro} h-9`}
                         >
                             {[10, 25, 50, 100].map((n) => (
                                 <option key={n} value={n}>

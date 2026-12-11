@@ -62,10 +62,4 @@ class OrdenCotizacion extends Model
     {
         return $this->belongsTo(User::class, 'user_id');
     }
-
-    /** Aún esperando la respuesta del cliente. */
-    public function esperandoRespuesta(): bool
-    {
-        return in_array($this->estado, ['enviada', 'pendiente'], true);
-    }
 }

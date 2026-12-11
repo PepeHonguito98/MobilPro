@@ -72,12 +72,4 @@ final class Requisitos
     {
         return $this->faltan;
     }
-
-    /** Lee la lista de un error (para pruebas y para quien la reenvía). @return array{accion: string, faltan: list<array<string, mixed>>}|null */
-    public static function deError(ValidationException $e): ?array
-    {
-        $texto = $e->errors()[self::CLAVE][0] ?? null;
-
-        return is_string($texto) ? json_decode($texto, true) : null;
-    }
 }

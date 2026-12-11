@@ -371,3 +371,11 @@ test('una entrega sin cargo no queda pendiente de asiento (no se resincroniza en
     expect(Contabilidad::sincronizar($this->admin)['creados'])->toBe(0)
         ->and(Contabilidad::pendientesDeSincronizar())->toBe(0);
 });
+
+test('Dinero::desdeEntrada normaliza importes y devuelve null ante valores no escalares', function () {
+    expect(Dinero::desdeEntrada('20000,5'))->toBe('20000.50')
+        ->and(Dinero::desdeEntrada(20000))->toBe('20000.00')
+        ->and(Dinero::desdeEntrada(null))->toBeNull()
+        ->and(Dinero::desdeEntrada('abc'))->toBeNull()
+        ->and(Dinero::desdeEntrada(['20000']))->toBeNull();
+});

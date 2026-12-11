@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Panel\Ventas;
 use App\Http\Controllers\Controller;
 use App\Models\ArticuloInventario;
 use App\Models\EquipoVenta;
+use App\Support\Catalogo\Normalizador;
 use App\Support\Clientes\Dinero;
 use App\Support\Esquema\P01Complemento;
 use App\Support\Inventario\Stock;
@@ -39,7 +40,7 @@ class ProductoBusquedaController extends Controller
         if (mb_strlen($texto) < 2) {
             return response()->json([]);
         }
-        $like = '%'.mb_strtolower($texto).'%';
+        $like = Normalizador::contiene($texto);
         // Etapa 16B: el técnico busca repuestos sin recibir precios.
         $precios = DatosEconomicos::verPrecios($request->user());
 
@@ -47,10 +48,10 @@ class ProductoBusquedaController extends Controller
             ->where('activo', true)
             ->when($categoria !== null, fn ($q) => $q->where('categoria', $categoria))
             ->where(fn (Builder $q) => $q
-                ->whereRaw('LOWER(modelo) LIKE ?', [$like])
-                ->orWhereRaw('LOWER(codigo) LIKE ?', [$like])
-                ->orWhereRaw("LOWER(COALESCE(marca, '') || ' ' || COALESCE(modelo, '')) LIKE ?", [$like])
-                ->orWhereHas('marcaCatalogo', fn ($m) => $m->whereRaw('LOWER(nombre) LIKE ?', [$like]))
+                ->whereRaw('LOWER(modelo) LIKE ? ESCAPE \'!\'', [$like])
+                ->orWhereRaw('LOWER(codigo) LIKE ? ESCAPE \'!\'', [$like])
+                ->orWhereRaw("LOWER(COALESCE(marca, '') || ' ' || COALESCE(modelo, '')) LIKE ? ESCAPE '!'", [$like])
+                ->orWhereHas('marcaCatalogo', fn ($m) => $m->whereRaw('LOWER(nombre) LIKE ? ESCAPE \'!\'', [$like]))
                 ->orWhereHas('dispositivos', fn ($d) => $d->buscar($texto)))
             ->with('marcaCatalogo', 'dispositivos.marca')
             ->orderByDesc('stock')->orderBy('id')->limit(25)->get()

@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Panel\Proveedores;
 
 use App\Http\Controllers\Controller;
 use App\Models\Proveedor;
+use App\Support\Catalogo\Normalizador;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Attributes\Controllers\Middleware;
@@ -31,7 +32,7 @@ class ProveedorController extends Controller
         return Inertia::render('Proveedores/Index', [
             'proveedores' => Proveedor::query()
                 ->withCount('articulos')
-                ->when($filtros['buscar'] !== '', fn ($q) => $q->whereRaw('LOWER(nombre) LIKE ?', ['%'.mb_strtolower($filtros['buscar']).'%']))
+                ->when($filtros['buscar'] !== '', fn ($q) => $q->whereRaw('LOWER(nombre) LIKE ? ESCAPE \'!\'', [Normalizador::contiene($filtros['buscar'])]))
                 ->orderBy('nombre')
                 ->orderBy('id')
                 ->paginate($filtros['por_pagina'])

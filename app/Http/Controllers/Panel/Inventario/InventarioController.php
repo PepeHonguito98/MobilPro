@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Panel\Inventario;
 use App\Http\Controllers\Controller;
 use App\Models\ArticuloInventario;
 use App\Models\Marca;
+use App\Support\Catalogo\Normalizador;
 use App\Support\Demo\FotosDemo;
 use App\Support\Esquema\P01Complemento;
 use App\Support\Inventario\ClasificacionInventario;
@@ -89,18 +90,18 @@ class InventarioController extends Controller
             // compatibilidad, color, calidad y (para los pendientes) el texto original.
             // Sin distinguir mayúsculas.
             ->when($filtros['buscar'] !== '', function ($q) use ($filtros) {
-                $texto = '%'.mb_strtolower($filtros['buscar']).'%';
+                $texto = Normalizador::contiene($filtros['buscar']);
                 $q->where(fn ($q) => $q
-                    ->whereHas('marcaCatalogo', fn ($m) => $m->whereRaw('LOWER(nombre) LIKE ?', [$texto]))
-                    ->orWhereRaw('LOWER(marca) LIKE ?', [$texto])
-                    ->orWhereRaw('LOWER(modelo) LIKE ?', [$texto])
-                    ->orWhereRaw('LOWER(color) LIKE ?', [$texto])
-                    ->orWhereRaw('LOWER(calidad) LIKE ?', [$texto])
+                    ->whereHas('marcaCatalogo', fn ($m) => $m->whereRaw('LOWER(nombre) LIKE ? ESCAPE \'!\'', [$texto]))
+                    ->orWhereRaw('LOWER(marca) LIKE ? ESCAPE \'!\'', [$texto])
+                    ->orWhereRaw('LOWER(modelo) LIKE ? ESCAPE \'!\'', [$texto])
+                    ->orWhereRaw('LOWER(color) LIKE ? ESCAPE \'!\'', [$texto])
+                    ->orWhereRaw('LOWER(calidad) LIKE ? ESCAPE \'!\'', [$texto])
                     ->orWhereHas('dispositivos', fn ($d) => $d->buscar($filtros['buscar']))
                     // Marca + modelo comercial juntos ("samsung a20"), en el catálogo o en el texto original.
                     ->orWhereHas('dispositivos', fn ($d) => $d->whereHas('marca', fn ($m) => $m
-                        ->whereRaw("LOWER(marcas.nombre || ' ' || dispositivos.modelo) LIKE ?", [$texto])))
-                    ->orWhereRaw("LOWER(COALESCE(marca, '') || ' ' || COALESCE(modelo, '')) LIKE ?", [$texto]));
+                        ->whereRaw("LOWER(marcas.nombre || ' ' || dispositivos.modelo) LIKE ? ESCAPE '!'", [$texto])))
+                    ->orWhereRaw("LOWER(COALESCE(marca, '') || ' ' || COALESCE(modelo, '')) LIKE ? ESCAPE '!'", [$texto]));
             })
             ->when($filtros['compatibilidad'] === 'sin', fn ($q) => $q->doesntHave('dispositivos'))
             ->when($filtros['categoria'] !== '', fn ($q) => $q->where('categoria', $filtros['categoria']))
@@ -187,17 +188,17 @@ class InventarioController extends Controller
      */
     private function relevancia($q, string $buscar): void
     {
-        $like = '%'.mb_strtolower(trim($buscar)).'%';
+        $like = Normalizador::contiene(trim($buscar));
         $compatibles = 'SELECT 1 FROM articulo_dispositivo ad JOIN dispositivos d ON d.id = ad.dispositivo_id';
         $deEste = 'ad.articulo_inventario_id = articulos_inventario.id';
 
         $q->orderByRaw(
             "CASE
-                WHEN EXISTS ({$compatibles} WHERE {$deEste} AND LOWER(d.modelo) LIKE ?) THEN 0
-                WHEN EXISTS ({$compatibles} JOIN marcas m ON m.id = d.marca_id WHERE {$deEste} AND LOWER(m.nombre || ' ' || d.modelo) LIKE ?)
-                    OR LOWER(COALESCE(articulos_inventario.modelo, '')) LIKE ?
-                    OR LOWER(COALESCE(articulos_inventario.marca, '') || ' ' || COALESCE(articulos_inventario.modelo, '')) LIKE ? THEN 1
-                WHEN EXISTS ({$compatibles} JOIN dispositivo_codigos c ON c.dispositivo_id = d.id WHERE {$deEste} AND LOWER(c.codigo) LIKE ?) THEN 2
+                WHEN EXISTS ({$compatibles} WHERE {$deEste} AND LOWER(d.modelo) LIKE ? ESCAPE '!') THEN 0
+                WHEN EXISTS ({$compatibles} JOIN marcas m ON m.id = d.marca_id WHERE {$deEste} AND LOWER(m.nombre || ' ' || d.modelo) LIKE ? ESCAPE '!')
+                    OR LOWER(COALESCE(articulos_inventario.modelo, '')) LIKE ? ESCAPE '!'
+                    OR LOWER(COALESCE(articulos_inventario.marca, '') || ' ' || COALESCE(articulos_inventario.modelo, '')) LIKE ? ESCAPE '!' THEN 1
+                WHEN EXISTS ({$compatibles} JOIN dispositivo_codigos c ON c.dispositivo_id = d.id WHERE {$deEste} AND LOWER(c.codigo) LIKE ? ESCAPE '!') THEN 2
                 ELSE 3
             END",
             [$like, $like, $like, $like, $like],

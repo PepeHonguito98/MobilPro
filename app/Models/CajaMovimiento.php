@@ -29,11 +29,6 @@ class CajaMovimiento extends Model
         return $this->belongsTo(User::class, 'user_id');
     }
 
-    public function autorizador(): BelongsTo
-    {
-        return $this->belongsTo(User::class, 'autorizado_por');
-    }
-
     public function origen(): MorphTo
     {
         return $this->morphTo()->withoutGlobalScopes([Papelera::ALCANCE]);

@@ -32,6 +32,7 @@
         <env name="SESSION_DRIVER" value="array"/>
         <!-- El simulador de personas está retirado; sus pruebas siguen cubriendo el código conservado. -->
         <env name="SIMULACION_PERSONAS" value="true"/>
+        <env name="RESETEO_PERMITIR_BASE_REAL" value="false"/>
         <env name="PULSE_ENABLED" value="false"/>
         <env name="TELESCOPE_ENABLED" value="false"/>
         <env name="NIGHTWATCH_ENABLED" value="false"/>

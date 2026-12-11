@@ -8,11 +8,11 @@
  */
 import { useEffect, useState } from 'react';
 import { route } from 'ziggy-js';
-import { tokenCsrf } from '@/lib/http';
+import { inputClase as inputBase } from '@/components/clientes/ui';
+import { enviarJson as enviar } from '@/lib/http';
 import type { DispositivoOpcion } from '@/types/inventario';
 
-export const inputClase =
-    'h-10 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm text-gray-700 shadow-theme-xs focus:border-brand-300 focus:ring-3 focus:ring-brand-500/10 focus:outline-none disabled:bg-gray-50 disabled:text-gray-400';
+export const inputClase = `${inputBase} disabled:bg-gray-50 disabled:text-gray-400`;
 
 /** Etapa 15: `tipo` filtra por tipo de equipo y `detalle` agrega variante 4G/5G y código técnico. */
 export function useBusquedaDispositivos(texto: string, marcaId?: number | null, extra?: { tipo?: string; detalle?: boolean }) {
@@ -75,28 +75,12 @@ export function useBusquedaDispositivos(texto: string, marcaId?: number | null, 
  * (cliente, marca, modelo) respondía 419 con el mensaje genérico «No se pudo guardar».
  */
 export async function enviarJson<T>(url: string, datos: object): Promise<{ ok: boolean; status: number; cuerpo: T }> {
-    let respuesta: Response;
     try {
-        respuesta = await fetch(url, {
-            method: 'POST',
-            credentials: 'same-origin',
-            headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest', ...tokenCsrf() },
-            body: JSON.stringify(datos),
-        });
+        const { ok, status, datos: cuerpo } = await enviar<T>(url, 'POST', datos);
+        return { ok, status, cuerpo: ok ? cuerpo : { ...cuerpo, status } };
     } catch {
         return { ok: false, status: 0, cuerpo: { message: 'No hay conexión con el servidor. Revisá la red y volvé a intentar.' } as T };
     }
-    let cuerpo = {} as T;
-    try {
-        cuerpo = (await respuesta.json()) as T;
-    } catch {
-        // respuesta sin JSON (por ejemplo, una página de error)
-    }
-    if (!respuesta.ok) {
-        cuerpo = { ...(cuerpo as object), status: respuesta.status } as T;
-    }
-
-    return { ok: respuesta.ok, status: respuesta.status, cuerpo };
 }
 
 /** Respuesta de las altas rápidas: `creado: false` = ya existía y se usa el existente. */

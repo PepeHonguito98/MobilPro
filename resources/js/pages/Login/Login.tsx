@@ -11,12 +11,7 @@ import { Head, Link, useForm, usePage } from '@inertiajs/react';
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { route } from 'ziggy-js';
-
-const inputClase =
-    'h-11 w-full rounded-lg border bg-transparent px-4 py-2.5 text-sm text-gray-800 shadow-theme-xs placeholder:text-gray-400 focus:ring-3 focus:outline-hidden';
-
-const inputNormal = 'border-gray-300 focus:border-brand-300 focus:ring-brand-500/10';
-const inputConError = 'border-red-300 focus:border-red-300 focus:ring-red-500/10';
+import { inputClase, inputConError, inputNormal } from '@/components/auth/ui';
 
 export default function Login() {
     const { flash } = usePage().props;

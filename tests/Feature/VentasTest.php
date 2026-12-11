@@ -191,3 +191,18 @@ test('panel, punto de venta, ficha y buscador de productos responden', function 
     auth()->logout();
     $this->get(route('panel.ventas.index'))->assertRedirect(route('login'));
 });
+
+test('los errores de línea usan el índice original, no el posterior a agrupar y ordenar', function () {
+    $pagos = [['medio' => 'efectivo', 'importe' => '515000']];
+
+    // Equipo sin stock en la posición 0; el artículo (que se bloquea primero) va en la 1.
+    vtVender(['lineas' => [vtLinea($this->sinStock), vtLinea($this->modulo)], 'pagos' => $pagos])
+        ->assertSessionHasErrors('lineas.0')->assertSessionDoesntHaveErrors('lineas.1');
+
+    // Artículo inactivo en la posición 1; ordenado quedaría primero.
+    $this->modulo->update(['activo' => false]);
+    vtVender(['lineas' => [vtLinea($this->equipo), vtLinea($this->modulo)], 'pagos' => $pagos])
+        ->assertSessionHasErrors('lineas.1')->assertSessionDoesntHaveErrors('lineas.0');
+
+    expect(Venta::count())->toBe(0);
+});

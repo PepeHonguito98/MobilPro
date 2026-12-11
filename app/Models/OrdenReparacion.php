@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Support\Avatar\Papelera;
 use App\Support\Catalogo\IdentidadEquipo;
+use App\Support\Catalogo\Normalizador;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
 use Illuminate\Database\Eloquent\Builder;
@@ -92,10 +93,6 @@ class OrdenReparacion extends Model
 
     /** Estados desde los que se puede entregar el equipo. */
     public const ENTREGABLES = ['listo_para_retirar', 'sin_reparacion', 'cancelado'];
-
-    /** Estados "abiertos" (el equipo sigue en el taller). */
-    public const ABIERTOS = ['recibido', 'pendiente_diagnostico', 'en_diagnostico', 'esperando_aprobacion', 'esperando_repuesto',
-        'pendiente_reparacion', 'en_reparacion', 'en_control_calidad', 'listo_para_retirar', 'sin_reparacion', 'cancelado'];
 
     public const TIPOS_DISPOSITIVO = ['celular' => 'Celular', 'tablet' => 'Tablet', 'reloj' => 'Reloj inteligente', 'otro' => 'Otro'];
 
@@ -396,20 +393,20 @@ class OrdenReparacion extends Model
         if ($texto === '') {
             return $q;
         }
-        $like = '%'.mb_strtolower($texto).'%';
+        $like = Normalizador::contiene($texto);
         $digitos = preg_replace('/\D/', '', $texto);
 
         return $q->where(function (Builder $q) use ($texto, $like, $digitos) {
-            $q->whereRaw('LOWER(ordenes_reparacion.numero) LIKE ?', [$like])
+            $q->whereRaw('LOWER(ordenes_reparacion.numero) LIKE ? ESCAPE \'!\'', [$like])
                 // Etapa 16B: también por el número anterior a la renumeración (OR-2026-000001).
-                ->orWhereRaw('LOWER(COALESCE(ordenes_reparacion.numero_anterior, \'\')) LIKE ?', [$like])
+                ->orWhereRaw('LOWER(COALESCE(ordenes_reparacion.numero_anterior, \'\')) LIKE ? ESCAPE \'!\'', [$like])
                 ->orWhereHas('cliente', fn ($c) => $c->withTrashed()->buscar($texto))
                 // Modelo: el del catálogo (con marca y códigos) o el que se anotó al recibir.
                 ->orWhereHas('dispositivo', fn ($d) => $d->buscar($texto))
-                ->orWhereLike('ordenes_reparacion.equipo_snapshot->modelo', $like)
-                ->orWhereRaw('LOWER(COALESCE(ordenes_reparacion.codigo_tecnico, \'\')) LIKE ?', [$like])
-                ->orWhereRaw('LOWER(COALESCE(ordenes_reparacion.serie, \'\')) LIKE ?', [$like])
-                ->orWhereRaw('LOWER(COALESCE(ordenes_reparacion.equipo_no_catalogado, \'\')) LIKE ?', [$like]);
+                ->orWhereRaw('LOWER('.$q->getQuery()->getGrammar()->wrap('ordenes_reparacion.equipo_snapshot->modelo').") LIKE ? ESCAPE '!'", [$like])
+                ->orWhereRaw('LOWER(COALESCE(ordenes_reparacion.codigo_tecnico, \'\')) LIKE ? ESCAPE \'!\'', [$like])
+                ->orWhereRaw('LOWER(COALESCE(ordenes_reparacion.serie, \'\')) LIKE ? ESCAPE \'!\'', [$like])
+                ->orWhereRaw('LOWER(COALESCE(ordenes_reparacion.equipo_no_catalogado, \'\')) LIKE ? ESCAPE \'!\'', [$like]);
             if (strlen($digitos) >= 4) {
                 $q->orWhere('ordenes_reparacion.imei1', 'like', "%{$digitos}%")
                     ->orWhere('ordenes_reparacion.imei2', 'like', "%{$digitos}%");

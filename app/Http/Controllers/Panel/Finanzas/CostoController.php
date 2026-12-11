@@ -8,6 +8,7 @@ use App\Models\CostoHistorial;
 use App\Models\EquipoVenta;
 use App\Models\OrdenCosto;
 use App\Models\OrdenReparacion;
+use App\Support\Catalogo\Normalizador;
 use App\Support\Clientes\Dinero;
 use App\Support\Estadisticas\Periodo;
 use App\Support\Finanzas\Costos;
@@ -113,10 +114,10 @@ class CostoController extends Controller
     /** @return list<array<string, mixed>> */
     private static function items(string $texto): array
     {
-        $like = '%'.mb_strtolower($texto).'%';
+        $like = Normalizador::contiene($texto);
         $articulos = ArticuloInventario::query()->with('marcaCatalogo')
-            ->where(fn (Builder $q) => $q->whereRaw('LOWER(modelo) LIKE ?', [$like])->orWhereRaw('LOWER(codigo) LIKE ?', [$like])
-                ->orWhereRaw("LOWER(COALESCE(marca, '') || ' ' || COALESCE(modelo, '')) LIKE ?", [$like]))
+            ->where(fn (Builder $q) => $q->whereRaw('LOWER(modelo) LIKE ? ESCAPE \'!\'', [$like])->orWhereRaw('LOWER(codigo) LIKE ? ESCAPE \'!\'', [$like])
+                ->orWhereRaw("LOWER(COALESCE(marca, '') || ' ' || COALESCE(modelo, '')) LIKE ? ESCAPE '!'", [$like]))
             ->orderBy('id')->limit(20)->get();
         $equipos = EquipoVenta::query()->whereHas('dispositivo', fn ($d) => $d->buscar($texto))->with('dispositivo.marca')->orderBy('id')->limit(10)->get();
         $costosA = Costos::actuales('articulo', $articulos->pluck('id')->all());

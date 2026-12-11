@@ -201,17 +201,6 @@ final class GeneradorDemo
         return $limpio($nombre).'.'.$limpio($apellido).$n;
     }
 
-    /**
-     * Etapa 16B: tipo de cliente de una orden de demostración, asignado explícitamente (no se
-     * toma de la categoría del cliente ni de un valor predeterminado): uno de cada cinco
-     * clientes, mayorista. Fijo por cliente y sin usar el azar, así no cambia el resto de los
-     * datos generados.
-     */
-    public static function categoriaOrden(int $clienteId): string
-    {
-        return $clienteId % 5 === 0 ? 'mayorista' : 'minorista';
-    }
-
     /** Tipo de trabajo (de la lista configurable) que corresponde a una plantilla. */
     public static function tipoTrabajo(string $nombre): ?TipoTrabajo
     {
