@@ -4,8 +4,9 @@
  * Cada línea se muestra como quedó registrada: las «Otro» con la descripción escrita al vender.
  * No es una factura fiscal.
  */
-import { Head, usePage } from '@inertiajs/react';
+import { Head } from '@inertiajs/react';
 import { MarcaDemo } from '@/components/entorno/Entorno';
+import { useEstiloLogo } from '@/components/marca/LogoMarca';
 import { Printer } from 'lucide-react';
 import { moneda } from '@/types/clientes';
 
@@ -149,10 +150,4 @@ export default function Comprobante({ taller, logo, venta }: Props) {
             </article>
         </div>
     );
-}
-
-/** P02: tamaño del logo de comprobantes elegido en Ajustes → Apariencia (base 48 px de alto). */
-function useEstiloLogo() {
-    const escala = (usePage().props.apariencia?.logos?.comprobante?.tamano ?? 100) / 100;
-    return { height: Math.round(48 * escala), maxWidth: Math.min(Math.round(220 * escala), 300) };
 }

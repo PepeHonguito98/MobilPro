@@ -14,6 +14,8 @@
  *
  * Nunca se ofrece una hora pasada. El backend vuelve a validar que no sea pasada.
  */
+import { fechaIso } from '@/lib/fecha';
+
 export type Franja = { apertura: string; cierre: string };
 export type Horarios = {
     configurado: boolean;
@@ -27,7 +29,6 @@ export type Horarios = {
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
-export const fechaIso = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 export const fechaHoraIso = (d: Date) => `${fechaIso(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 
 /** 1 = lunes … 7 = domingo, como en Ajustes. */

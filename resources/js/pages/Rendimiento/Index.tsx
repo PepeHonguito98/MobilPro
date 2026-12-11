@@ -12,6 +12,7 @@ import { route } from 'ziggy-js';
 import { inputClase } from '@/components/clientes/ui';
 import { BarrasSerie, Cifra, Panel, Tabla, etiquetaFecha } from '@/components/graficos/Graficos';
 import AdminLayout from '@/layouts/AdminLayout';
+import { fechaIso } from '@/lib/fecha';
 import { SoloAvanzado } from '@/lib/modo';
 import { duracion } from '@/lib/reloj';
 import { moneda } from '@/types/clientes';
@@ -67,7 +68,6 @@ const METRICAS = {
 } as const;
 type Metrica = keyof typeof METRICAS;
 
-const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 export default function Index({ filtros, anterior, actual, tecnicos, vendedores, agrupaciones, demo }: Props) {
     const [metrica, setMetrica] = useState<Metrica>('ventas');
@@ -76,7 +76,7 @@ export default function Index({ filtros, anterior, actual, tecnicos, vendedores,
     const aplicar = (c: Partial<Props['filtros']>) =>
         router.get(route('panel.rendimiento'), { ...filtros, ...c }, { preserveScroll: true, replace: true });
     const hoy = new Date();
-    const atajo = (desde: Date, hasta: Date = hoy) => aplicar({ desde: iso(desde), hasta: iso(hasta) });
+    const atajo = (desde: Date, hasta: Date = hoy) => aplicar({ desde: fechaIso(desde), hasta: fechaIso(hasta) });
     const lunes = new Date(hoy);
     lunes.setDate(hoy.getDate() - ((hoy.getDay() + 6) % 7));
 

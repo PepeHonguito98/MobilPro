@@ -15,6 +15,7 @@ import { inputClase } from '@/components/clientes/ui';
 import EconomiaPeriodo from '@/components/finanzas/EconomiaPeriodo';
 import Filtros from '@/components/ui/Filtros';
 import AdminLayout from '@/layouts/AdminLayout';
+import { fechaIso } from '@/lib/fecha';
 import { usePuede } from '@/lib/permisos';
 import { moneda } from '@/types/clientes';
 import type { EconomiaPeriodo as EconomiaDatos } from '@/types/finanzas';
@@ -63,9 +64,8 @@ export default function Index({ filtros, demo, ventas, ventas_por_dia, economia,
     const puedeEditar = usePuede()('inventario.editar');
     const enlaceModulo = (id: number, nombre: string) =>
         puedeEditar ? route('panel.inventario.edit', id) : route('panel.inventario', { buscar: nombre });
-    const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    const inicioMes = iso(new Date(hoy.getFullYear(), hoy.getMonth(), 1));
-    const porDefecto = filtros.desde === inicioMes && filtros.hasta === iso(hoy);
+    const inicioMes = fechaIso(new Date(hoy.getFullYear(), hoy.getMonth(), 1));
+    const porDefecto = filtros.desde === inicioMes && filtros.hasta === fechaIso(hoy);
 
     const aplicar = (cambios: Partial<Props['filtros']>) =>
         router.get(route('panel.analisis'), { ...filtros, ...cambios }, { preserveState: true, preserveScroll: true, replace: true });
@@ -73,7 +73,7 @@ export default function Index({ filtros, demo, ventas, ventas_por_dia, economia,
     const rango = (dias: number) => {
         const d = new Date(hoy);
         d.setDate(d.getDate() - (dias - 1));
-        aplicar({ desde: iso(d), hasta: iso(hoy) });
+        aplicar({ desde: fechaIso(d), hasta: fechaIso(hoy) });
     };
 
     return (
@@ -95,7 +95,7 @@ export default function Index({ filtros, demo, ventas, ventas_por_dia, economia,
                     </h2>
                     <p className="text-xs text-gray-500">Las fechas son las de cada operación (hora de Argentina).</p>
                 </div>
-                <Filtros activos={porDefecto ? 0 : 1} onLimpiar={() => aplicar({ desde: inicioMes, hasta: iso(hoy) })}>
+                <Filtros activos={porDefecto ? 0 : 1} onLimpiar={() => aplicar({ desde: inicioMes, hasta: fechaIso(hoy) })}>
                     <div className="flex flex-col gap-3">
                         <div className="flex flex-wrap gap-2">
                             {[
@@ -114,7 +114,7 @@ export default function Index({ filtros, demo, ventas, ventas_por_dia, economia,
                             ))}
                             <button
                                 type="button"
-                                onClick={() => aplicar({ desde: inicioMes, hasta: iso(hoy) })}
+                                onClick={() => aplicar({ desde: inicioMes, hasta: fechaIso(hoy) })}
                                 className="rounded-full border border-gray-300 bg-white px-3 py-1 text-sm text-gray-700 hover:bg-gray-100"
                             >
                                 Este mes

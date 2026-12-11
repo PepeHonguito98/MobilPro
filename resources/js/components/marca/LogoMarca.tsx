@@ -1,3 +1,4 @@
+import { usePage } from '@inertiajs/react';
 import type { LogoMarca as Logo, TipoLogo } from '@/types/ajustes';
 
 /**
@@ -10,6 +11,13 @@ export const TAMANO_BASE: Record<TipoLogo, { alto: number; ancho: number; anchoM
     compacto: { alto: 36, ancho: 36, anchoMaximo: 48 },
     comprobante: { alto: 48, ancho: 220, anchoMaximo: 300 },
 };
+
+/** P02: tamaño del logo de comprobantes elegido en Ajustes → Apariencia. */
+export function useEstiloLogo() {
+    const base = TAMANO_BASE.comprobante;
+    const escala = (usePage().props.apariencia?.logos?.comprobante?.tamano ?? 100) / 100;
+    return { height: Math.round(base.alto * escala), maxWidth: Math.min(Math.round(base.ancho * escala), base.anchoMaximo) };
+}
 
 type Props = {
     logo: Logo;

@@ -7,6 +7,7 @@ import { Link, router, useForm } from '@inertiajs/react';
 import { BookOpen, Calculator, FlaskConical, Landmark, PieChart, Receipt, Wallet } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { route } from 'ziggy-js';
+import { fechaIso } from '@/lib/fecha';
 import { botonPeligro, botonSecundario, Campo, inputClase, Modal } from '@/components/clientes/ui';
 import { areaClase } from '@/components/ordenes/comun';
 import { usePuede } from '@/lib/permisos';
@@ -50,7 +51,6 @@ export function PestanasFinanzas({ actual }: { actual: (typeof PESTANAS)[number]
     );
 }
 
-const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 /** Atajos de período y fechas desde/hasta; aplica con la ruta y los filtros actuales. */
 export function SelectorPeriodo({
@@ -74,12 +74,12 @@ export function SelectorPeriodo({
         <div className="mb-4 flex flex-col gap-3 rounded-2xl border border-gray-200 bg-white p-4 lg:flex-row lg:items-end lg:justify-between">
             <div className="flex flex-wrap gap-2">
                 {atajos.map(([t, d, h]) => {
-                    const activo = filtros.desde === iso(d) && filtros.hasta === iso(h);
+                    const activo = filtros.desde === fechaIso(d) && filtros.hasta === fechaIso(h);
                     return (
                         <button
                             key={t}
                             type="button"
-                            onClick={() => aplicar({ desde: iso(d), hasta: iso(h) })}
+                            onClick={() => aplicar({ desde: fechaIso(d), hasta: fechaIso(h) })}
                             aria-pressed={activo}
                             className={`rounded-full border px-3 py-1 text-sm ${
                                 activo ? 'border-brand-300 bg-brand-50 text-brand-700' : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-100'

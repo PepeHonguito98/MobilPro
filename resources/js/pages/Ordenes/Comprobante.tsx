@@ -5,8 +5,9 @@
  * Datos del taller y condiciones: config/taller.php (.env). Si no se cargaron
  * condiciones, no se imprime ninguna: el sistema no inventa textos legales.
  */
-import { Head, usePage } from '@inertiajs/react';
+import { Head } from '@inertiajs/react';
 import { MarcaDemo } from '@/components/entorno/Entorno';
+import { useEstiloLogo } from '@/components/marca/LogoMarca';
 import { Printer } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { moneda } from '@/types/clientes';
@@ -279,10 +280,4 @@ function Fila({ datos }: { datos: [string, string | null][] }) {
             ))}
         </p>
     );
-}
-
-/** P02: tamaño del logo de comprobantes elegido en Ajustes → Apariencia (base 48 px de alto). */
-function useEstiloLogo() {
-    const escala = (usePage().props.apariencia?.logos?.comprobante?.tamano ?? 100) / 100;
-    return { height: Math.round(48 * escala), maxWidth: Math.min(Math.round(220 * escala), 300) };
 }
