@@ -39,9 +39,7 @@ export default defineConfig({
     plugins: lazyPlugins(() => [
         laravel({
             input: [
-                "resources/css/app.css",
                 "resources/css/admin.css",
-                "resources/js/app.tsx",
                 "resources/js/inertia.tsx",
             ],
             refresh: true,
@@ -120,7 +118,7 @@ export default defineConfig({
         ],
         sortTailwindcss: {
             functions: ["clsx", "cn", "cva"],
-            stylesheet: "resources/css/app.css",
+            stylesheet: "resources/css/admin.css",
         },
     },
 });
