@@ -9,13 +9,13 @@
  *   almacenamiento + RAM): avisa cuál editar.
  */
 import { Link, useForm } from '@inertiajs/react';
-import type { ComponentProps, FormEvent, ReactNode } from 'react';
+import type { FormEvent } from 'react';
 import { useState } from 'react';
 import { route } from 'ziggy-js';
-import { inputClase } from '@/components/clientes/ui';
+import { Campo, inputClase } from '@/components/clientes/ui';
 import SelectorMarca from '@/components/inventario/SelectorMarca';
 import SelectorModelo from '@/components/inventario/SelectorModelo';
-import SeccionPlegable, { cargados } from '@/components/ui/Seccion';
+import Seccion, { cargados } from '@/components/ui/Seccion';
 import { FotoFicha } from '@/components/inventario/Unificado';
 import type { FotoDemo } from '@/components/inventario/Unificado';
 import AdminLayout from '@/layouts/AdminLayout';
@@ -54,22 +54,6 @@ type Props = {
 /** Capacidades habituales (se puede escribir otra). */
 const ALMACENAMIENTOS = [32, 64, 128, 256, 512, 1024];
 const RAMS = [2, 3, 4, 6, 8, 12, 16];
-
-function Campo({ label, ayuda, error, children }: { label: string; ayuda?: string; error?: string; children: ReactNode }) {
-    return (
-        <label className="block">
-            <span className="mb-1.5 block text-sm font-medium text-gray-700">{label}</span>
-            {children}
-            {ayuda && !error && <span className="mt-1 block text-xs text-gray-500">{ayuda}</span>}
-            {error && <span className="mt-1 block text-xs text-red-500">{error}</span>}
-        </label>
-    );
-}
-
-/** Sección plegable compartida (etapa 13). */
-function Seccion(props: ComponentProps<typeof SeccionPlegable>) {
-    return <SeccionPlegable {...props} />;
-}
 
 /** Número opcional: "" = sin informar. */
 const num = (v: number | null | undefined): string => (v === null || v === undefined ? '' : String(v));

@@ -69,7 +69,7 @@ export default function AdminLayout({ title, children }: Props) {
 
     return (
         <div className="min-h-screen">
-            {/* <title> del navegador: «título - nombre comercial de la identidad activa» (app.tsx). */}
+            {/* <title> del navegador: «MobilPro - título» (inertia.tsx). */}
             <Head title={title} />
             <BordeAvatar />
 

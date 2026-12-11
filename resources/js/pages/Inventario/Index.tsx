@@ -45,6 +45,7 @@ import VistaRegistros, { SelectorVista, useModoVista } from '@/components/ui/Vis
 import type { Registro } from '@/components/ui/VistaRegistros';
 import AdminLayout from '@/layouts/AdminLayout';
 import { usePuede } from '@/lib/permisos';
+import { moneda } from '@/types/clientes';
 import type { ArticuloListado } from '@/types/inventario';
 
 type Articulo = ArticuloListado;
@@ -94,11 +95,6 @@ const ESTADOS: Record<Estado, { texto: string; clase: string; punto: string }> =
 
 /** Vista anterior guardada en el equipo («compacta» → Lista, «tabla» → Detalles). */
 const CLAVE_VISTA_ANTERIOR = 'mobilpro.inventario.vista';
-
-const precioFormato = new Intl.NumberFormat('es-AR', {
-    style: 'currency',
-    currency: 'ARS',
-});
 
 /**
  * Ancho de cada columna en px (table-layout: fixed). "articulo" toma el espacio que
@@ -256,7 +252,7 @@ export default function Index({ articulos, marcas, filtros, columnas, categorias
         imagen: a.foto?.url ?? null,
         punto: { clase: ESTADOS[a.estado].punto, texto: `${ESTADOS[a.estado].texto} · stock ${a.stock}` },
         etiquetas: [{ texto: ESTADOS[a.estado].texto, clase: ESTADOS[a.estado].clase }, ...(a.calidad ? [{ texto: a.calidad }] : [])],
-        destacado: a.precio !== null ? precioFormato.format(a.precio) : undefined,
+        destacado: a.precio !== null ? moneda(a.precio) : undefined,
         datos: [
             { etiqueta: 'Stock', valor: a.stock },
             { etiqueta: 'Mínimo', valor: a.stock_minimo },
@@ -515,7 +511,7 @@ export default function Index({ articulos, marcas, filtros, columnas, categorias
                                             )}
                                             {ver('precio') && a.precio !== null && (
                                                 <td className="px-3 py-3 sm:px-4 text-right text-sm whitespace-nowrap text-gray-800 tabular-nums">
-                                                    {precioFormato.format(a.precio)}
+                                                    {moneda(a.precio)}
                                                 </td>
                                             )}
                                             {ver('stock') && (
@@ -591,7 +587,7 @@ export default function Index({ articulos, marcas, filtros, columnas, categorias
                 articulo={detalle}
                 volver={url}
                 onClose={() => setDetalle(null)}
-                precio={(v) => precioFormato.format(v)}
+                precio={moneda}
                 estados={ESTADOS}
             />
         </AdminLayout>

@@ -39,6 +39,7 @@ import type { ColumnaDisponible, VistaDispositivos } from '@/components/disposit
 import FiltrosPanel from '@/components/ui/Filtros';
 import AdminLayout from '@/layouts/AdminLayout';
 import { usePuede } from '@/lib/permisos';
+import { moneda } from '@/types/clientes';
 import type { Paginado } from '@/types/inventario';
 
 /** Una fila tal como la manda DispositivoController::index(). */
@@ -118,8 +119,6 @@ const PUNTOS: Record<EstadoStock, { texto: string; clase: string }> = {
     sin_stock: { texto: 'Sin stock', clase: 'bg-red-500' },
     sin_datos: { texto: 'Stock comercial sin cargar', clase: 'border-2 border-gray-300 bg-white' },
 };
-
-const precioFormato = new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS' });
 
 /** Vistas del selector de estado. Activo = usado por al menos un módulo del inventario. */
 const VISTAS: { valor: Filtros['estado']; etiqueta: string; clave: 'todos' | 'activos' | 'inactivos'; ayuda: string }[] = [
@@ -356,7 +355,7 @@ export default function Index({ dispositivos, marcas, calendario, filtros, conte
                                     <span
                                         className={`shrink-0 text-right text-sm whitespace-nowrap tabular-nums ${d.precio === null ? 'text-gray-400' : 'font-medium text-gray-800'}`}
                                     >
-                                        {d.precio === null ? 'A definir' : precioFormato.format(d.precio)}
+                                        {d.precio === null ? 'A definir' : moneda(d.precio)}
                                     </span>
                                 </li>
                             );

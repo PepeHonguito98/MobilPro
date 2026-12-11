@@ -2,6 +2,7 @@
  * Tipos del inventario comercial de equipos (EquipoVentaController).
  * Independiente de los módulos: nada de esto sale de articulos_inventario.
  */
+import { moneda } from '@/types/clientes';
 
 /** sin_cargar = stock todavía no informado (≠ sin_stock, que es 0 confirmado). */
 export type EstadoStockEquipo = 'disponible' | 'bajo' | 'sin_stock' | 'sin_cargar';
@@ -39,6 +40,6 @@ export const ESTADOS_STOCK_EQUIPO: Record<EstadoStockEquipo, { texto: string; pu
 };
 
 export const precioEquipo = (precio: number | null): string =>
-    precio === null ? 'A definir' : new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS' }).format(precio);
+    precio === null ? 'A definir' : moneda(precio);
 
 export const capacidad = (gb: number | null): string => (gb === null ? '—' : gb >= 1024 && gb % 1024 === 0 ? `${gb / 1024} TB` : `${gb} GB`);

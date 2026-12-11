@@ -91,7 +91,7 @@ export const ESTADOS_CUENTA: Record<EstadoCuenta, { texto: string; clase: string
 const formato = new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS' });
 
 /** "15000.50" → "$ 15.000,50" (solo para mostrar). */
-export const moneda = (importe: string): string => formato.format(Number(importe));
+export const moneda = (importe: string | number): string => formato.format(Number(importe));
 
 /** Texto del saldo: "$ 15.000 a favor", "Debe $ 20.000" o "$ 0". */
 export const textoSaldo = (c: Cuenta): string =>

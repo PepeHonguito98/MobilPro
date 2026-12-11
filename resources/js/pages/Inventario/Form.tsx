@@ -15,14 +15,14 @@
  * cartel de éxito. Los enlaces "Volver" y "Cancelar" también la usan.
  */
 import { Link, useForm } from '@inertiajs/react';
-import type { ComponentProps, FormEvent, ReactNode } from 'react';
+import type { FormEvent } from 'react';
 import { route } from 'ziggy-js';
 import { useState } from 'react';
-import { inputClase } from '@/components/clientes/ui';
+import { Campo, inputClase } from '@/components/clientes/ui';
 import SelectorDispositivos from '@/components/inventario/SelectorDispositivos';
 import SelectorMarca from '@/components/inventario/SelectorMarca';
 import SelectorModelo from '@/components/inventario/SelectorModelo';
-import SeccionPlegable, { hayError } from '@/components/ui/Seccion';
+import Seccion, { hayError } from '@/components/ui/Seccion';
 import { FotoFicha } from '@/components/inventario/Unificado';
 import type { FotoDemo } from '@/components/inventario/Unificado';
 import AdminLayout from '@/layouts/AdminLayout';
@@ -74,22 +74,6 @@ function categoriaInicial(categorias: Record<string, string> | null): string {
 
 /** Sugerencias del campo color (se puede escribir otro). Negro no aparece: es el valor por defecto. */
 const COLORES = ['Blanco', 'Azul', 'Dorado', 'Plata', 'Rojo', 'Verde', 'Violeta', 'Rosa', 'Gris'];
-
-/** Etiqueta + control + mensaje de error de validación. */
-function Campo({ label, error, children }: { label: string; error?: string; children: ReactNode }) {
-    return (
-        <label className="block">
-            <span className="mb-1.5 block text-sm font-medium text-gray-700">{label}</span>
-            {children}
-            {error && <span className="mt-1 block text-xs text-red-500">{error}</span>}
-        </label>
-    );
-}
-
-/** Sección plegable compartida (etapa 13). */
-function Seccion(props: ComponentProps<typeof SeccionPlegable>) {
-    return <SeccionPlegable {...props} />;
-}
 
 export default function Form({
     articulo,
