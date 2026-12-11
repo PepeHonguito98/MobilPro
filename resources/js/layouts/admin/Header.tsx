@@ -14,7 +14,6 @@
 import { MenuIcon, XIcon } from '@/icons';
 import { BotonTema } from '@/lib/temaOscuro';
 import { IndicadorAvatar } from '@/components/avatar/Avatar';
-import { EtiquetaEntorno } from '@/components/entorno/Entorno';
 import BotonEnVivo from './BotonEnVivo';
 import Campanita from './Campanita';
 import RelojNegocio from './RelojNegocio';
@@ -44,7 +43,6 @@ export default function Header({ title, mobileOpen, onToggleSidebar }: Props) {
 
             <div className="flex shrink-0 items-center gap-1.5 sm:gap-3">
                 <IndicadorAvatar />
-                <EtiquetaEntorno />
                 <RelojNegocio />
                 <BotonTema />
                 <BotonEnVivo />

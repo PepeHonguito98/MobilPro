@@ -36,22 +36,6 @@ export function MarcaDemo() {
     return <p className="mx-auto mb-3 max-w-3xl border-2 border-fuchsia-700 p-1 text-center font-bold text-fuchsia-700">DEMO · DATOS FICTICIOS · SIN VALIDEZ</p>;
 }
 
-/** En la barra superior, para quien puede cambiar de entorno. */
-export function EtiquetaEntorno() {
-    const { entorno } = usePage().props;
-    if (!entorno?.puede_cambiar) return null;
-    const demo = entorno.clave === 'demo';
-    return (
-        <Link
-            href={route('panel.ajustes.preferencias')}
-            title="Entorno de trabajo"
-            className={`rounded-full px-2.5 py-1 text-xs font-bold ${demo ? 'bg-fuchsia-700 text-white' : 'bg-green-100 text-green-800'}`}
-        >
-            {demo ? 'DEMO' : 'PRODUCCIÓN'}
-        </Link>
-    );
-}
-
 const OPCIONES = [
     { clave: 'produccion', titulo: 'PRODUCCIÓN', texto: 'Los datos reales del negocio.', icono: Database, elegida: 'border-green-600 bg-green-50 text-green-900' },
     { clave: 'demo', titulo: 'DEMO', texto: 'Datos ficticios para probar sin riesgo.', icono: FlaskConical, elegida: 'border-fuchsia-700 bg-fuchsia-50 text-fuchsia-900' },
