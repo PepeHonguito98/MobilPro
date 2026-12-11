@@ -190,7 +190,7 @@ function Mensaje({ id, error, ayuda }: { id: string; error?: string; ayuda?: Rea
     ) : null;
 }
 
-function IconoOjo() {
+export function IconoOjo() {
     return (
         <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true">
             <path
@@ -203,7 +203,7 @@ function IconoOjo() {
     );
 }
 
-function IconoOjoTachado() {
+export function IconoOjoTachado() {
     return (
         <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true">
             <path
