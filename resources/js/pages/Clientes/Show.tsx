@@ -16,7 +16,7 @@ import ModalContacto from '@/components/clientes/ModalContacto';
 import ModalMovimiento from '@/components/clientes/ModalMovimiento';
 import type { TipoManual } from '@/components/clientes/ModalMovimiento';
 import ModalReversion from '@/components/clientes/ModalReversion';
-import { AvisoExito, ModalConfirmar, botonPrimario, botonSecundario, inputClase } from '@/components/clientes/ui';
+import { AvisoExito, Dato, ModalConfirmar, botonPrimario, botonSecundario, inputClase } from '@/components/clientes/ui';
 import PestanasCliente from '@/components/clientes/HistorialComercial';
 import type { HistorialCliente } from '@/components/clientes/HistorialComercial';
 import FiltrosPanel from '@/components/ui/Filtros';
@@ -71,15 +71,6 @@ function Seccion({ titulo, accion, children, id }: { titulo: string; accion?: Re
             </div>
             <div className="p-5">{children}</div>
         </section>
-    );
-}
-
-function Dato({ etiqueta, children }: { etiqueta: string; children: ReactNode }) {
-    return (
-        <div className="min-w-0">
-            <dt className="text-xs text-gray-500">{etiqueta}</dt>
-            <dd className="text-sm font-medium break-words text-gray-800">{children}</dd>
-        </div>
     );
 }
 

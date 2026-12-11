@@ -133,3 +133,13 @@ export function ModalConfirmar({
         </Modal>
     );
 }
+
+/** Etiqueta y valor de una ficha (va dentro de un <dl>). */
+export function Dato({ etiqueta, children }: { etiqueta: string; children: ReactNode }) {
+    return (
+        <div className="min-w-0">
+            <dt className="text-xs text-gray-500">{etiqueta}</dt>
+            <dd className="text-sm font-medium break-words text-gray-800">{children}</dd>
+        </div>
+    );
+}

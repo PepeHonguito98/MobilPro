@@ -11,6 +11,7 @@ import { Dialog, DialogBackdrop, DialogPanel, DialogTitle } from '@headlessui/re
 import { Link } from '@inertiajs/react';
 import type { ReactNode } from 'react';
 import { route } from 'ziggy-js';
+import { Dato } from '@/components/clientes/ui';
 import { usePuede } from '@/lib/permisos';
 import type { ArticuloListado } from '@/types/inventario';
 import { FotoFicha } from '@/components/inventario/Unificado';
@@ -30,15 +31,6 @@ function Seccion({ titulo, children }: { titulo: string; children: ReactNode }) 
             <h3 className="mb-2 text-xs font-semibold tracking-wide text-gray-500 uppercase">{titulo}</h3>
             {children}
         </section>
-    );
-}
-
-function Dato({ etiqueta, children }: { etiqueta: string; children: ReactNode }) {
-    return (
-        <div className="min-w-0">
-            <dt className="text-xs text-gray-500">{etiqueta}</dt>
-            <dd className="text-sm font-medium break-words text-gray-800">{children}</dd>
-        </div>
     );
 }
 

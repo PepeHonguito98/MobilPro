@@ -4,8 +4,8 @@
  */
 import { Dialog, DialogBackdrop, DialogPanel, DialogTitle } from '@headlessui/react';
 import { Link } from '@inertiajs/react';
-import type { ReactNode } from 'react';
 import { route } from 'ziggy-js';
+import { Dato } from '@/components/clientes/ui';
 import { usePuede } from '@/lib/permisos';
 import { ESTADOS_STOCK_EQUIPO, capacidad, precioEquipo } from '@/types/equipos';
 import type { EquipoListado } from '@/types/equipos';
@@ -16,15 +16,6 @@ type Props = {
     volver: string;
     onClose: () => void;
 };
-
-function Dato({ etiqueta, children }: { etiqueta: string; children: ReactNode }) {
-    return (
-        <div className="min-w-0">
-            <dt className="text-xs text-gray-500">{etiqueta}</dt>
-            <dd className="text-sm font-medium break-words text-gray-800">{children}</dd>
-        </div>
-    );
-}
 
 const sinDato = <span className="font-normal text-gray-400">Sin informar</span>;
 
