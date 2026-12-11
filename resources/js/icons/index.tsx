@@ -15,6 +15,5 @@ export { LayoutGridIcon } from './layout-grid';
 export { LockIcon } from './lock';
 export { LogOutIcon } from './log-out';
 export { MenuIcon } from './menu';
-export { PieChartIcon } from './pie-chart';
 export { UserCircleIcon } from './user-circle';
 export { XIcon } from './x';
