@@ -5,6 +5,7 @@ namespace App\Models;
 // use Illuminate\Contracts\Auth\MustVerifyEmail;
 use App\Notifications\ForgotPasswordEmail;
 use App\Notifications\VerifyEmail;
+use App\Support\Demo\Entorno;
 use App\Support\Permisos\Permisos;
 use Database\Factories\UserFactory;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
@@ -104,13 +105,12 @@ class User extends Authenticatable implements MustVerifyEmail
     }
 
     /**
-     * Modo simulación activado por este usuario (se guarda en sus preferencias). Etapa 16A:
-     * solo cuenta si además tiene la capacidad "simulacion.usar" (una preferencia vieja de
-     * alguien sin el permiso no lo pasa a la base demo).
+     * Entorno DEMO elegido por este usuario (se guarda en sus preferencias). Solo cuenta si es
+     * Programador: una preferencia vieja de otra persona no la pasa a la base demo.
      */
     public function enSimulacion(): bool
     {
-        return (bool) ($this->preferencias['simulacion'] ?? false) && $this->tieneCapacidad('simulacion.usar');
+        return (bool) ($this->preferencias['simulacion'] ?? false) && Entorno::puedeCambiar($this);
     }
 
     public function budgets()

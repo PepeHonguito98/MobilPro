@@ -138,9 +138,9 @@ final class Conciliacion
             [$pref, $id] = array_pad(explode(':', (string) $l->origen_clave, 2), 2, null);
             $k = match (true) {
                 $l->origen_clave === null => 'asientos_manuales',
-                in_array($pref, ['venta', 'venta_anulada'], true) => $conceptoVenta((int) $id),
+                in_array($pref, ['venta', 'venta_anulada', 'avatar_venta', 'avatar_venta_anulada'], true) => $conceptoVenta((int) $id),
                 $pref === 'venta_devolucion' => $conceptoVenta($ventaDeDevolucion[(int) $id] ?? 0),
-                $pref === 'entrega' => 'ordenes',
+                in_array($pref, ['entrega', 'avatar_orden'], true) => 'ordenes',
                 $pref === 'caja' => $conceptoCaja($caja->get((int) $id)),
                 $pref === 'cc_manual' => 'cuenta_corriente',
                 default => 'otros',

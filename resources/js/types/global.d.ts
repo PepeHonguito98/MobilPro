@@ -18,6 +18,12 @@ declare module '@inertiajs/core' {
             // Etapa 13 (HandleInertiaRequests::share)
             apariencia: Apariencia;
             simulacion: EstadoSimulacion;
+            // Entorno de trabajo elegido (solo el Programador puede cambiarlo).
+            entorno: { clave: 'produccion' | 'demo'; puede_cambiar: boolean };
+            // MODO AVATAR (exclusivo del Programador); activo = encendido y con la base actualizada.
+            avatar: { puede: boolean; encendido: boolean; activo: boolean };
+            // Simulador de personas, retirado (config/simulacion.php).
+            simulador: boolean;
             // Etapa 16A: capacidades efectivas y rol (solo para mostrar u ocultar; Laravel controla cada acción).
             capacidades: Capacidad[];
             rol: RolActual | null;

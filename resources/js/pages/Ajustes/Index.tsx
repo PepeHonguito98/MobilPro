@@ -133,11 +133,11 @@ export default function Index({
                 <MediosPagoAjustes medios={medios_pago} puede={puede_negocio} recargos={recargos_disponibles} base={medios_base} />
                 <TelefonosAjustes reglas={telefonos} puede={puede_negocio} />
                 <AjustesAvanzados negocio={negocio} puede={puede_negocio} />
-                <Seccion titulo="Datos de demostración y simulación" abierta={false} resumen={demo_disponible ? 'Preparada' : 'Sin preparar'}>
+                <Seccion titulo="Entorno DEMO" abierta={false} resumen={demo_disponible ? 'Preparada' : 'Sin preparar'}>
                     <div className="space-y-2 text-sm text-gray-700">
                         <p>
-                            La simulación trabaja sobre una base de datos aparte (<code>mobilpro_demo</code>): nunca mezcla datos de demostración con
-                            los reales. Cada usuario la activa o desactiva para sí mismo en <strong>Preferencias</strong>.
+                            El entorno DEMO trabaja sobre una base de datos aparte (<code>mobilpro_demo</code>): nunca mezcla datos ficticios con los
+                            reales. El Programador lo elige en <strong>Preferencias</strong>.
                         </p>
                         <p>Para prepararla, cargarla, verificarla o eliminarla se usan comandos (ver docs/comandos.md):</p>
                         <pre className="overflow-x-auto rounded-lg bg-gray-100 px-3 py-2 text-xs">
@@ -306,7 +306,7 @@ function MediosPagoAjustes({
         >
             {base === 'demo' && (
                 <p className="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">
-                    Simulación activa: estos son los medios de pago y recargos de la base demo. Los de la base real no se modifican.
+                    Entorno DEMO: estos son los medios de pago y recargos de la base demo. Los de la base real no se modifican.
                 </p>
             )}
             <ul className="divide-y divide-gray-100 rounded-lg border border-gray-200">

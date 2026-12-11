@@ -84,7 +84,7 @@ export default function Index({ filtros, demo, ventas, ventas_por_dia, economia,
                     role="note"
                 >
                     <FlaskConical className="mt-0.5 size-4 shrink-0" aria-hidden />
-                    <p>Estos números son de la base de demostración (modo simulación), no del negocio real.</p>
+                    <p>Estos números son de la base de demostración (entorno DEMO), no del negocio real.</p>
                 </div>
             )}
 

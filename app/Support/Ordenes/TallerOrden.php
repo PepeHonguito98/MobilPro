@@ -7,8 +7,10 @@ use App\Models\OrdenReparacion;
 use App\Models\OrdenRepuesto;
 use App\Models\Proveedor;
 use App\Models\User;
+use App\Support\Avatar\Importes;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
+use App\Support\Demo\ModoDemo;
 use App\Support\Esquema\P01Complemento;
 use App\Support\Finanzas\Caja;
 use App\Support\Finanzas\Costos;
@@ -152,7 +154,8 @@ final class TallerOrden
     {
         foreach ($archivos as $archivo) {
             /** @var UploadedFile $archivo */
-            $ruta = $archivo->store("ordenes/{$orden->id}", 'local');
+            // Las fotos de la demo van aparte: el mismo id es otra orden en cada base.
+            $ruta = $archivo->store((ModoDemo::activo() ? 'demo/' : '')."ordenes/{$orden->id}", 'local');
             $orden->adjuntos()->create([
                 'ruta' => $ruta,
                 'nombre_original' => mb_substr($archivo->getClientOriginalName(), 0, 255),
@@ -226,6 +229,13 @@ final class TallerOrden
             if (($reingreso = Reingresos::abierto($orden)) !== null) {
                 Reingresos::cerrar($reingreso, $orden, $datos, $usuario);
                 FlujoOrden::marcarEntregada($orden, $usuario, 'Retiró: '.$datos['retirado_por'].' (cierre del '.mb_strtolower(Reingresos::PREFIJO)." N.º {$reingreso->numero})");
+
+                return;
+            }
+            // MODO AVATAR: la orden ya se había entregado y se reabrió; la entrega original se conserva.
+            if ($orden->entrega()->exists()) {
+                FlujoOrden::marcarEntregada($orden, $usuario, 'Retiró: '.$datos['retirado_por'].' (se conserva la entrega original)');
+                Importes::reconocerEntrega($orden, $usuario);
 
                 return;
             }

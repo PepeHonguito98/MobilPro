@@ -7,6 +7,7 @@ use App\Models\ClienteMovimiento;
 use App\Models\InventarioMovimiento;
 use App\Models\OrdenReparacion;
 use App\Models\Venta;
+use App\Support\Avatar\Papelera;
 use App\Support\Esquema\Correcciones;
 use App\Support\Esquema\Etapa22;
 use Illuminate\Console\Attributes\Description;
@@ -42,7 +43,7 @@ class RetirarDemoCommand extends Command
         $ordenes = [];
         $conservar = [];
         foreach (DB::table('datos_demo')->where('tipo', 'orden')->orderBy('ref')->get() as $d) {
-            $o = OrdenReparacion::find($d->registro_id);
+            $o = OrdenReparacion::withoutGlobalScope(Papelera::ALCANCE)->find($d->registro_id);
             if ($o === null) {
                 $ordenes[] = [$d, null];
 
@@ -68,8 +69,8 @@ class RetirarDemoCommand extends Command
             }
             $motivo = match (true) {
                 ClienteMovimiento::where('cliente_id', $c->id)->exists() => 'tiene movimientos de cuenta corriente',
-                Venta::where('cliente_id', $c->id)->exists() => 'tiene ventas',
-                OrdenReparacion::where('cliente_id', $c->id)->whereNotIn('id', $idsOrdenesDemo)->exists() => 'tiene órdenes que no se quitan',
+                Venta::withoutGlobalScope(Papelera::ALCANCE)->where('cliente_id', $c->id)->exists() => 'tiene ventas',
+                OrdenReparacion::withoutGlobalScope(Papelera::ALCANCE)->where('cliente_id', $c->id)->whereNotIn('id', $idsOrdenesDemo)->exists() => 'tiene órdenes que no se quitan',
                 default => null,
             };
             if ($motivo) {

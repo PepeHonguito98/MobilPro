@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\Demo\Entorno;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Facades\Auth;
@@ -10,7 +11,7 @@ use LogicException;
 /**
  * Auditoría de operaciones sensibles (etapa 16A): quién, qué, valor anterior y nuevo,
  * motivo y desde qué IP. Solo se agregan filas; no se modifican ni se borran. Vive en la
- * base real (también cuando el usuario está en modo simulación).
+ * base real (lo hecho en el entorno DEMO lleva la marca «entorno»).
  *
  * Nunca se guardan contraseñas, tokens ni credenciales de equipos.
  */
@@ -31,6 +32,8 @@ class Auditoria extends Model
         // Reseteo selectivo de datos (Administración → Reseteo de datos) y registro público.
         'datos.reseteo' => 'Reseteó datos (clientes, órdenes o ventas)',
         'usuario.registro' => 'Se registró desde el formulario público',
+        'entorno.cambio' => 'Cambió el entorno de trabajo',
+        'avatar.modo' => 'Encendió o apagó el MODO AVATAR',
         'config.vistas' => 'Cambió las vistas por rol',
         'config.notificaciones' => 'Cambió las notificaciones por rol',
     ];
@@ -64,6 +67,10 @@ class Auditoria extends Model
     public static function registrar(string $accion, Model $entidad, ?array $antes = null, ?array $despues = null, ?string $motivo = null, ?User $actor = null): self
     {
         $actor ??= Auth::user();
+        // Vive en la real, así que lo hecho en DEMO queda identificado.
+        if (Entorno::actual() === Entorno::DEMO) {
+            $despues = ($despues ?? []) + ['entorno' => Entorno::DEMO];
+        }
 
         return self::query()->create([
             'actor_id' => $actor?->id,

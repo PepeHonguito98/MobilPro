@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Panel\Operaciones;
 use App\Http\Controllers\Controller;
 use App\Models\ArticuloInventario;
 use App\Models\OrdenReparacion;
+use App\Support\Avatar\Papelera;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
 use App\Support\Demo\ModoDemo;
@@ -113,11 +114,11 @@ class AnalisisController extends Controller
             ->whereBetween('orden_entregas.fecha', [$this->utc($ini), $this->utc($fin)])->get(['orden_entregas.fecha', 'ordenes_reparacion.fecha_ingreso']);
         $dias = $entregas->map(fn ($e) => Carbon::parse($e->fecha_ingreso, CuentaCorriente::ZONA)->diffInHours(Carbon::parse($e->fecha, 'UTC')) / 24);
 
-        $abiertas = DB::table('ordenes_reparacion')->whereNotIn('estado', ['entregado', 'cancelado', 'abandonada'])
+        $abiertas = DB::table('ordenes_reparacion')->tap(Papelera::sin('ordenes_reparacion'))->whereNotIn('estado', ['entregado', 'cancelado', 'abandonada'])
             ->selectRaw('estado, COUNT(*) as cantidad')->groupBy('estado')->pluck('cantidad', 'estado');
 
         return [
-            'ingresadas' => DB::table('ordenes_reparacion')->whereBetween('fecha_ingreso', [$ini, $fin])->count(),
+            'ingresadas' => DB::table('ordenes_reparacion')->tap(Papelera::sin('ordenes_reparacion'))->whereBetween('fecha_ingreso', [$ini, $fin])->count(),
             'entregadas' => $entregas->count(),
             'dias_promedio' => $dias->isEmpty() ? null : round($dias->avg(), 1),
             'abiertas' => collect(OrdenReparacion::ESTADOS)

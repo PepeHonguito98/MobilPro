@@ -93,8 +93,8 @@ final class ReseteoDatos
 
     /** Prefijos de origen_clave de los asientos automáticos de cada conjunto (Contabilidad::sincronizar). */
     private const ASIENTOS = [
-        'ventas' => ['venta:', 'cmv_venta:', 'venta_anulada:', 'cmv_anulada:', 'venta_devolucion:', 'cmv_devolucion:', 'cmv_devolucion_detalle:', 'correccion_cmv_devolucion_detalle:'],
-        'ordenes' => ['entrega:', 'cmv_orden:'],
+        'ventas' => ['venta:', 'cmv_venta:', 'venta_anulada:', 'cmv_anulada:', 'venta_devolucion:', 'cmv_devolucion:', 'cmv_devolucion_detalle:', 'correccion_cmv_devolucion_detalle:', 'avatar_venta:', 'avatar_venta_anulada:'],
+        'ordenes' => ['entrega:', 'cmv_orden:', 'avatar_orden:'],
         'clientes' => [],
     ];
 
@@ -119,14 +119,14 @@ final class ReseteoDatos
         $base = (string) DB::connection()->getDatabaseName();
         $bloqueo = null;
         if (! $demo && ! config('reseteo.permitir_base_real')) {
-            $bloqueo = 'Estás trabajando sobre la BASE REAL. El reseteo está bloqueado: activá el modo simulación para resetear la base demo. (Para habilitarlo en la real hace falta RESETEO_PERMITIR_BASE_REAL=true en el .env.)';
-        } elseif ($demo && self::motorActivo()) {
+            $bloqueo = 'Estás trabajando sobre la BASE REAL. El reseteo está bloqueado: pasá al entorno DEMO (Preferencias) para resetear la base demo. (Para habilitarlo en la real hace falta RESETEO_PERMITIR_BASE_REAL=true en el .env.)';
+        } elseif ($demo && config('simulacion.habilitada') && self::motorActivo()) {
             $bloqueo = 'La simulación está corriendo o en pausa sobre la base demo. Detenela antes de resetear.';
         }
 
         return [
             'tipo' => $demo ? 'demo' : 'real',
-            'nombre' => $demo ? 'Demostración / simulación' : 'Base real (datos del negocio)',
+            'nombre' => $demo ? 'DEMO (datos ficticios)' : 'Base real (datos del negocio)',
             'base' => basename($base),
             'app_env' => (string) app()->environment(),
             'permitido' => $bloqueo === null,

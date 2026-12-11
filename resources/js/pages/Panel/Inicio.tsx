@@ -72,7 +72,7 @@ export default function Inicio({ fecha, panel, demo }: Props) {
                 </p>
                 {demo && (
                     <p className="mt-3 flex items-center gap-2 text-sm text-amber-800">
-                        <FlaskConical className="size-4" aria-hidden /> Estás en modo simulación: los datos son de demostración.
+                        <FlaskConical className="size-4" aria-hidden /> Estás en el entorno DEMO: los datos son ficticios.
                     </p>
                 )}
                 {/* Etapa 16A: una cuenta sin rol no tiene acceso a nada. */}

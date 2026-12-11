@@ -8,6 +8,7 @@ use App\Models\OrdenSolicitud;
 use App\Models\User;
 use App\Support\Actividad\CentroOperaciones;
 use App\Support\Actividad\Presencia;
+use App\Support\Avatar\Papelera;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
 use App\Support\Estadisticas\Rendimiento;
@@ -103,7 +104,7 @@ final class PanelInicio
             $b['mis_ordenes'] = self::recibidas($u);
             [$ini, $fin] = Indicadores::limites($hoy, $hoy);
             $b['hoy'] = [
-                'recibidas' => DB::table('ordenes_reparacion')->where('recibido_por', $u->id)->whereBetween('fecha_ingreso', [$ini, $fin])->count(),
+                'recibidas' => DB::table('ordenes_reparacion')->tap(Papelera::sin('ordenes_reparacion'))->where('recibido_por', $u->id)->whereBetween('fecha_ingreso', [$ini, $fin])->count(),
                 'entregas' => DB::table('orden_entregas')->where('entregado_por', $u->id)->whereBetween('fecha', [Indicadores::utc($ini), Indicadores::utc($fin)])->count(),
                 'listas' => OrdenReparacion::query()->where('estado', 'listo_para_retirar')->count(),
             ];
@@ -182,13 +183,13 @@ final class PanelInicio
             }
         }
         if ($puede('ordenes.pactar')) {
-            $sol = OrdenSolicitud::query()->where('estado', 'pendiente')->count();
+            $sol = OrdenSolicitud::query()->operables()->where('estado', 'pendiente')->count();
             if ($sol > 0) {
                 $a[] = ['nivel' => 'alerta', 'texto' => "{$sol} ".($sol === 1 ? 'solicitud de cambio pendiente' : 'solicitudes de cambio pendientes'), 'ruta' => 'panel.pactadas', 'params' => []];
             }
         }
         if ($puede('ordenes.solicitar_cambio')) {
-            $acl = OrdenSolicitud::query()->where('user_id', $u->id)->where('estado', 'aclaracion')->count();
+            $acl = OrdenSolicitud::query()->operables()->where('user_id', $u->id)->where('estado', 'aclaracion')->count();
             if ($acl > 0) {
                 $a[] = ['nivel' => 'alerta', 'texto' => "Te piden una aclaración en {$acl} ".($acl === 1 ? 'solicitud' : 'solicitudes'), 'ruta' => 'panel.pactadas', 'params' => []];
             }
@@ -235,7 +236,7 @@ final class PanelInicio
             'cantidad' => (clone $q)->count(),
             'total' => Dinero::normalizar((string) ((clone $q)->sum('total') ?: '0')),
             'cobrado' => Indicadores::caja($ini, $fin, $u->id)['neto'],
-            'ultimas' => DB::table('ventas')->where('user_id', $u->id)->orderByDesc('fecha')->orderByDesc('id')->limit(5)->get(['id', 'numero', 'fecha', 'total', 'estado'])
+            'ultimas' => DB::table('ventas')->tap(Papelera::sin('ventas'))->where('user_id', $u->id)->orderByDesc('fecha')->orderByDesc('id')->limit(5)->get(['id', 'numero', 'fecha', 'total', 'estado'])
                 ->map(fn ($v) => ['id' => $v->id, 'numero' => $v->numero, 'fecha' => Carbon::parse($v->fecha)->format('d/m H:i'), 'total' => Dinero::normalizar((string) $v->total), 'estado' => $v->estado])->all(),
         ];
     }
@@ -262,7 +263,7 @@ final class PanelInicio
     private static function tareasVendedor(): array
     {
         $borradores = DB::table('orden_cotizaciones as c')->join('ordenes_reparacion as o', 'o.id', '=', 'c.orden_id')
-            ->where('c.estado', 'borrador')->whereNotIn('o.estado', ['entregado', 'cancelado', 'sin_reparacion', 'abandonada'])->count();
+            ->tap(Papelera::sin('o'))->where('c.estado', 'borrador')->whereNotIn('o.estado', ['entregado', 'cancelado', 'sin_reparacion', 'abandonada'])->count();
         $esperando = OrdenReparacion::query()->where('estado', 'esperando_aprobacion')
             ->whereDoesntHave('cotizaciones', fn ($q) => $q->where('estado', 'aprobada'))->count();
         $listas = OrdenReparacion::query()->where('estado', 'listo_para_retirar')->count();

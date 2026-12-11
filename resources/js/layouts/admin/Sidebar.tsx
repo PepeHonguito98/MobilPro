@@ -45,7 +45,8 @@ export default function Sidebar({ collapsed, mobileOpen, onNavigate }: Props) {
     const puede = usePuede();
     const rol = props.rol?.clave ?? null;
     const visible = (item: NavItem) =>
-        (!item.capacidad || puede(item.capacidad)) && (!item.soloRol || item.soloRol === rol);
+        (!item.capacidad || puede(item.capacidad)) && (!item.soloRol || item.soloRol === rol) &&
+        (!item.simulador || props.simulador);
     const navGrupos = todosGrupos
         .map((g) => ({ ...g, items: g.items.filter(visible) }))
         .filter((g) => g.items.length > 0);

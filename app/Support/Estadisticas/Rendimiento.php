@@ -3,6 +3,7 @@
 namespace App\Support\Estadisticas;
 
 use App\Models\User;
+use App\Support\Avatar\Papelera;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
 use App\Support\Finanzas\Caja;
@@ -47,7 +48,7 @@ final class Rendimiento
             ->whereNotNull('tecnico_id')->selectRaw('tecnico_id, accion, COUNT(*) AS n')->groupBy('tecnico_id', 'accion')->get();
         $fin_ = self::finalizadas($iniUtc, $finUtc);
         $tiempos = DB::table('orden_tiempos')->whereBetween('inicio', [$iniUtc, $finUtc])->get(['user_id', 'inicio', 'fin', 'segundos']);
-        $pend = DB::table('ordenes_reparacion')->whereIn('estado', Tecnicos::ESTADOS_TOMABLES)->whereNotNull('tecnico_id')
+        $pend = DB::table('ordenes_reparacion')->tap(Papelera::sin('ordenes_reparacion'))->whereIn('estado', Tecnicos::ESTADOS_TOMABLES)->whereNotNull('tecnico_id')
             ->selectRaw('tecnico_id, COUNT(*) AS n')->groupBy('tecnico_id')->pluck('n', 'tecnico_id');
 
         $ids = array_values(array_unique(array_merge($ids, $asig->pluck('tecnico_id')->all(), $fin_->pluck('tecnico')->filter()->all(), $tiempos->pluck('user_id')->all())));
@@ -83,7 +84,7 @@ final class Rendimiento
         $ventas = $solo(DB::table('ventas')->where('estado', '!=', 'anulada')->whereBetween('fecha', [$ini, $fin]), 'user_id')
             ->selectRaw('user_id, COUNT(*) AS n, SUM(total) AS total')->groupBy('user_id')->get()->keyBy('user_id');
         $cobros = self::cobradoPorUsuario($ini, $fin, $soloId);
-        $ordenes = $solo(DB::table('ordenes_reparacion')->whereBetween('fecha_ingreso', [$ini, $fin]), 'recibido_por')
+        $ordenes = $solo(DB::table('ordenes_reparacion')->tap(Papelera::sin('ordenes_reparacion'))->whereBetween('fecha_ingreso', [$ini, $fin]), 'recibido_por')
             ->selectRaw('recibido_por AS user_id, COUNT(*) AS n')->groupBy('recibido_por')->pluck('n', 'user_id');
         $aceptados = $solo(DB::table('orden_autorizaciones')->where('decision', 'aprobada')->whereBetween('fecha', [$ini, $fin]), 'user_id')
             ->selectRaw('user_id, COUNT(*) AS n')->groupBy('user_id')->pluck('n', 'user_id');
@@ -144,7 +145,7 @@ final class Rendimiento
             $k = $clave($local($m->fecha));
             $serie[$k]['cobrado'] = Dinero::sumar($serie[$k]['cobrado'], $m->efecto);
         }
-        foreach (DB::table('ordenes_reparacion')->whereBetween('fecha_ingreso', [$ini, $fin])->pluck('fecha_ingreso') as $f) {
+        foreach (DB::table('ordenes_reparacion')->tap(Papelera::sin('ordenes_reparacion'))->whereBetween('fecha_ingreso', [$ini, $fin])->pluck('fecha_ingreso') as $f) {
             $serie[$clave($local($f))]['ingresadas']++;
         }
         foreach (self::finalizadas($iniUtc, $finUtc) as $f) {

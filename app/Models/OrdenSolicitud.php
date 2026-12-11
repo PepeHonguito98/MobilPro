@@ -2,6 +2,9 @@
 
 namespace App\Models;
 
+use App\Support\Avatar\ModoAvatar;
+use App\Support\Avatar\Papelera;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -27,9 +30,17 @@ class OrdenSolicitud extends Model
         return ['resuelto_at' => 'datetime'];
     }
 
+    /** Sin las de órdenes en la papelera (MODO AVATAR): no se pueden resolver hasta recuperarlas. */
+    public function scopeOperables(Builder $q): void
+    {
+        if (ModoAvatar::migrada($this->getConnection()->getName())) {
+            $q->whereNotIn('orden_id', OrdenReparacion::query()->withoutGlobalScope(Papelera::ALCANCE)->whereNotNull('avatar_eliminada_at')->select('id'));
+        }
+    }
+
     public function orden(): BelongsTo
     {
-        return $this->belongsTo(OrdenReparacion::class, 'orden_id');
+        return $this->belongsTo(OrdenReparacion::class, 'orden_id')->withoutGlobalScope(Papelera::ALCANCE);
     }
 
     public function usuario(): BelongsTo

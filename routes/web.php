@@ -14,6 +14,7 @@ use App\Http\Controllers\Panel\Ajustes\MarcaController;
 use App\Http\Controllers\Panel\Ajustes\ModoVistaController;
 use App\Http\Controllers\Panel\Ajustes\PreferenciasController;
 use App\Http\Controllers\Panel\Ajustes\SonidoController;
+use App\Http\Controllers\Panel\Avatar\AvatarController;
 use App\Http\Controllers\Panel\Chat\ChatController;
 use App\Http\Controllers\Panel\Clientes\ClienteBusquedaController;
 use App\Http\Controllers\Panel\Clientes\ClienteContactoController;
@@ -325,6 +326,19 @@ Route::get('/panel/ajustes/preferencias', [PreferenciasController::class, 'index
 // Etapa 20: modo simple / avanzado (preferencia de presentación de cada usuario; no da permisos).
 Route::put('/panel/preferencias/modo', ModoVistaController::class)->name('panel.preferencias.modo');
 Route::put('/panel/preferencias/sonido', SonidoController::class)->name('panel.preferencias.sonido');
+// MODO AVATAR: exclusivo del Programador con el interruptor encendido (lo controla AvatarController en cada acción).
+Route::put('/panel/preferencias/avatar', [AvatarController::class, 'preferencia'])->name('panel.preferencias.avatar');
+Route::prefix('/panel/avatar')->name('panel.avatar.')->whereIn('modulo', ['orden', 'venta'])->whereNumber('id')->group(function () {
+    Route::get('/', [AvatarController::class, 'index'])->name('index');
+    Route::post('/deshacer/{intervencion}', [AvatarController::class, 'deshacer'])->whereNumber('intervencion')->name('deshacer');
+    Route::post('/orden/{id}/estado', [AvatarController::class, 'estado'])->name('estado');
+    Route::get('/{modulo}/{id}', [AvatarController::class, 'show'])->name('show');
+    Route::put('/{modulo}/{id}', [AvatarController::class, 'editar'])->name('editar');
+    Route::put('/{modulo}/{id}/importe', [AvatarController::class, 'importe'])->name('importe');
+    Route::post('/{modulo}/{id}/revertir', [AvatarController::class, 'revertir'])->name('revertir');
+    Route::post('/{modulo}/{id}/restaurar', [AvatarController::class, 'restaurar'])->name('restaurar');
+    Route::delete('/{modulo}/{id}', [AvatarController::class, 'eliminar'])->name('eliminar');
+});
 Route::put('/panel/ajustes/simulacion', [PreferenciasController::class, 'simulacion'])->can('simulacion.usar')->name('panel.ajustes.simulacion');
 Route::get('/panel/marca/logo/{tipo}', [MarcaController::class, 'logo'])->name('panel.marca.logo');
 Route::get('/panel/simulacion', [SimulacionController::class, 'estado'])->can('simulacion.usar')->name('panel.simulacion.estado');

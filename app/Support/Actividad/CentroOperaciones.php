@@ -111,7 +111,7 @@ final class CentroOperaciones
      */
     public static function actoresSimulacion(): array
     {
-        if (! ModoDemo::activo()) {
+        if (! ModoDemo::activo() || ! config('simulacion.personas')) {
             return [];
         }
         // Etapa R0: «conectado» solo si el motor está funcionando de verdad (proceso vivo y latiendo).

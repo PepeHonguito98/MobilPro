@@ -6,6 +6,7 @@
  * condiciones, no se imprime ninguna: el sistema no inventa textos legales.
  */
 import { Head, usePage } from '@inertiajs/react';
+import { MarcaDemo } from '@/components/entorno/Entorno';
 import { Printer } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { moneda } from '@/types/clientes';
@@ -65,6 +66,7 @@ export default function Comprobante({ tipo, taller, condiciones, terminos_url, o
 
     return (
         <div className="min-h-screen bg-gray-100 py-6 print:bg-white print:py-0">
+            <MarcaDemo />
             <Head title={`${titulo} ${orden.numero}`} />
             <div className="mx-auto mb-4 flex max-w-3xl justify-end gap-2 px-4 print:hidden">
                 <button

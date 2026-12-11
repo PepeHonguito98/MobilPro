@@ -3,7 +3,9 @@
 namespace App\Http\Middleware;
 
 use App\Support\Ajustes\Apariencia;
+use App\Support\Avatar\ModoAvatar;
 use App\Support\Clientes\CuentaCorriente;
+use App\Support\Demo\Entorno;
 use App\Support\Demo\ModoDemo;
 use App\Support\Ordenes\Cronometro;
 use App\Support\Permisos\Permisos;
@@ -63,6 +65,12 @@ class HandleInertiaRequests extends Middleware
                 'activa' => ModoDemo::activo(),
                 'solicitada' => (bool) $user?->enSimulacion(),
             ],
+            // Entorno de trabajo elegido (PRODUCCIÓN o DEMO) y si la persona puede cambiarlo (Programador).
+            'entorno' => fn () => ['clave' => Entorno::de($user), 'puede_cambiar' => Entorno::puedeCambiar($user)],
+            // MODO AVATAR: facultad del Programador (encendido = su preferencia; activo = además la base está actualizada).
+            'avatar' => fn () => ['puede' => ModoAvatar::puede($user), 'encendido' => ModoAvatar::encendido($user), 'activo' => ModoAvatar::activo($user)],
+            // Simulador de personas, retirado de la interfaz (config/simulacion.php).
+            'simulador' => (bool) config('simulacion.personas'),
             // Etapa 16A: capacidades efectivas (rol + permisos individuales) y rol. Sirven
             // solo para mostrar u ocultar; Laravel vuelve a controlar cada acción.
             // Con una vista de trabajo elegida se muestra solo lo de ese rol; los permisos no cambian.

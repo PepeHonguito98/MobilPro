@@ -365,7 +365,7 @@ class OrdenAccionController extends Controller
         self::pertenece($adjunto, $orden);
         abort_unless(Storage::disk('local')->exists($adjunto->ruta), 404);
 
-        return Storage::disk('local')->response($adjunto->ruta, $adjunto->nombre_original, ['Cache-Control' => 'private, max-age=3600']);
+        return Storage::disk('local')->response($adjunto->ruta, $adjunto->nombre_original, ['Cache-Control' => 'private, no-cache']);
     }
 
     public function pago(Request $request, OrdenReparacion $orden): RedirectResponse

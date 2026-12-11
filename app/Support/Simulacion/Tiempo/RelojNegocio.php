@@ -79,7 +79,7 @@ final class RelojNegocio
     /** Instante del reloj virtual de la corrida activa, si se trabaja sobre la base demo. */
     private static function instanteCorrida(): ?\DateTimeInterface
     {
-        if (ModoDemo::activo() && Schema::hasTable('simulacion_reloj')) {
+        if (config('simulacion.personas') && ModoDemo::activo() && Schema::hasTable('simulacion_reloj')) {
             $reloj = SimulacionReloj::query()->first();
             if ($reloj?->instante !== null && $reloj->corrida_id !== null) {
                 return $reloj->instante;

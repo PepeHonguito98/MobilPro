@@ -55,6 +55,8 @@ export type NavItem = {
     inertia: boolean;
     capacidad?: string | string[];
     soloRol?: string;
+    /** Solo con el simulador de personas habilitado (config/simulacion.php). */
+    simulador?: boolean;
     /** P01: otras rutas (y sus subpáginas) en las que la opción se marca como activa. */
     activoEn?: string[];
 };
@@ -273,13 +275,13 @@ export const adminItems: NavItem[] = [
         capacidad: "usuarios.administrar",
     },
     {
-        // R11: entrada estable al Centro de simulación. El panel flotante solo aparece con la
-        // simulación activa; desde acá se llega siempre y el Centro explica cómo activarla.
+        // Simulador de personas, retirado: la entrada solo aparece si se lo habilita (config/simulacion.php).
         label: "Centro de simulación",
         route: "panel.simulacion.centro",
         icon: <FlaskConical className="size-5" />,
         inertia: true,
         capacidad: "simulacion.usar",
+        simulador: true,
     },
     {
         label: "Reseteo de datos",

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\Avatar\Papelera;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasOne;
@@ -94,7 +95,7 @@ class ClienteMovimiento extends Model
     /** Operación de origen (futuras ventas, reparaciones…). NULL = registro manual. */
     public function origen(): MorphTo
     {
-        return $this->morphTo();
+        return $this->morphTo()->withoutGlobalScopes([Papelera::ALCANCE]);
     }
 
     public static function textoTipo(string $tipo): string

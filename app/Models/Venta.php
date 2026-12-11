@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\Avatar\Papelera;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -21,6 +22,12 @@ class Venta extends Model
     public const MEDIOS_PAGO = ['efectivo' => 'Efectivo', 'transferencia' => 'Transferencia', 'tarjeta' => 'Tarjeta', 'otro' => 'Otro'];
 
     protected $guarded = ['id'];
+
+    protected static function booted(): void
+    {
+        // MODO AVATAR: lo que está en la papelera no se ve ni se opera.
+        static::addGlobalScope(Papelera::ALCANCE, Papelera::alcance());
+    }
 
     protected function casts(): array
     {

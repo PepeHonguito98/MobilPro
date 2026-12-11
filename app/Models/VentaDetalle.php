@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\Avatar\Papelera;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -21,7 +22,7 @@ class VentaDetalle extends Model
 
     public function venta(): BelongsTo
     {
-        return $this->belongsTo(Venta::class);
+        return $this->belongsTo(Venta::class)->withoutGlobalScope(Papelera::ALCANCE);
     }
 
     /** El artículo (articulos_inventario) o el equipo (equipos_venta) vendido; null en una línea «Otro». */

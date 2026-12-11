@@ -1,0 +1,256 @@
+<?php
+
+namespace App\Http\Controllers\Panel\Avatar;
+
+use App\Http\Controllers\Controller;
+use App\Models\Auditoria;
+use App\Models\AvatarIntervencion;
+use App\Models\ClienteMovimiento;
+use App\Models\OrdenCotizacion;
+use App\Models\OrdenReparacion;
+use App\Models\Venta;
+use App\Support\Avatar\Edicion;
+use App\Support\Avatar\Importes;
+use App\Support\Avatar\Intervencion;
+use App\Support\Avatar\ModoAvatar;
+use App\Support\Avatar\Papelera;
+use App\Support\Clientes\CuentaCorriente;
+use App\Support\Clientes\Dinero;
+use App\Support\Demo\Entorno;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Routing\Attributes\Controllers\Middleware;
+use Illuminate\Support\Carbon;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
+use Inertia\Inertia;
+use Inertia\Response;
+
+/**
+ * MODO AVATAR (/panel/avatar): intervención extraordinaria de órdenes y ventas, exclusiva del
+ * Programador con el interruptor encendido. Cada acción vuelve a controlarlo.
+ */
+#[Middleware('auth')]
+#[Middleware('verified')]
+class AvatarController extends Controller
+{
+    /** Interruptor global (preferencia del Programador; vive siempre en la base real). */
+    public function preferencia(Request $request): RedirectResponse
+    {
+        $usuario = $request->user();
+        abort_unless(ModoAvatar::puede($usuario), 403, 'El MODO AVATAR es exclusivo del Programador.');
+        $activo = (bool) $request->validate(['activo' => ['required', 'boolean']])['activo'];
+        $anterior = ModoAvatar::encendido($usuario);
+        if ($anterior !== $activo) {
+            $usuario->forceFill(['preferencias' => array_merge((array) $usuario->preferencias, ['avatar' => $activo])])->save();
+            Auditoria::registrar('avatar.modo', $usuario, ['activo' => $anterior], ['activo' => $activo, 'entorno_elegido' => Entorno::de($usuario)]);
+        }
+
+        return back()->with('success', $activo ? 'MODO AVATAR encendido.' : 'MODO AVATAR apagado.');
+    }
+
+    /** Papelera e historial de intervenciones de este entorno. */
+    public function index(Request $request): Response
+    {
+        $this->exigir($request);
+        $papelera = collect(ModoAvatar::MODULOS)->flatMap(fn ($clase, $modulo) => $clase::query()->withoutGlobalScope(Papelera::ALCANCE)
+            ->whereNotNull('avatar_eliminada_at')->with('cliente')->orderByDesc('avatar_eliminada_at')->limit(200)->get()
+            ->map(fn ($b) => ['modulo' => $modulo, 'id' => $b->id, 'numero' => $b->numero, 'cliente' => $b->cliente?->nombreCompleto(),
+                'orden_fecha' => (string) $b->avatar_eliminada_at, 'eliminada' => self::hora($b->avatar_eliminada_at)]))
+            ->sortByDesc('orden_fecha')->values();
+
+        return Inertia::render('Avatar/Index', [
+            'papelera' => $papelera,
+            'intervenciones' => AvatarIntervencion::query()->orderByDesc('id')->paginate(50)->through(fn ($x) => self::fila($x)),
+        ]);
+    }
+
+    public function show(Request $request, string $modulo, int $id): Response
+    {
+        $this->exigir($request);
+        $base = ModoAvatar::base($modulo, $id);
+        $orden = $base instanceof OrdenReparacion;
+        $movimientos = ClienteMovimiento::query()->where('origen_type', $base->getMorphClass())->where('origen_id', $base->id)
+            ->with(['cliente', 'reversion:id,movimiento_revertido_id'])->orderBy('id')->get();
+        $reversibles = Importes::reversibles($base)->pluck('id')->flip();
+
+        return Inertia::render('Avatar/Registro', [
+            'registro' => [
+                'modulo' => $modulo, 'id' => $base->id, 'numero' => $base->numero, 'cliente' => $base->cliente?->nombreCompleto(),
+                'detalle' => $orden ? $base->nombreEquipo() : null, 'estado' => $base->estado,
+                'estado_texto' => $orden ? (OrdenReparacion::ESTADOS[$base->estado] ?? $base->estado) : (Venta::ESTADOS[$base->estado] ?? $base->estado),
+                'eliminada' => $base->avatar_eliminada_at ? self::hora($base->avatar_eliminada_at) : null,
+                'entregada' => $orden && $base->entrega()->exists(),
+            ],
+            'grupos' => Edicion::campos($base),
+            'estados' => $orden ? OrdenReparacion::ESTADOS : null,
+            'importes' => $this->importes($base),
+            'bloqueo_importes' => $orden ? null : Importes::bloqueoVenta($base),
+            'movimientos' => $movimientos->map(fn ($m) => [
+                'id' => $m->id, 'fecha' => $m->fecha->format('d/m/Y H:i'), 'tipo' => ClienteMovimiento::textoTipo($m->tipo), 'concepto' => $m->concepto,
+                'cliente' => $m->cliente?->nombreCompleto(), 'importe' => Dinero::normalizar($m->getRawOriginal('importe')), 'signo' => $m->signo,
+                'revertido' => $m->reversion !== null, 'reversible' => isset($reversibles[$m->id]),
+            ])->values(),
+            'dependencias' => Papelera::dependencias($base),
+            'historial' => AvatarIntervencion::query()->where('modulo', $modulo)->where('modulo_id', $base->id)->where('referencia', $base->numero)
+                ->orderByDesc('id')->limit(200)->get()->map(fn ($x) => self::fila($x) + Edicion::situacion($x, $base))->values(),
+        ]);
+    }
+
+    public function editar(Request $request, string $modulo, int $id): RedirectResponse
+    {
+        $this->exigir($request);
+        $datos = $request->validate([
+            'motivo' => ['required', 'string', 'max:500'],
+            'cambios' => ['required', 'array', 'min:1', 'max:200'],
+            'cambios.*.entidad' => ['required', 'string', 'max:30'],
+            'cambios.*.id' => ['required', 'integer'],
+            'cambios.*.campo' => ['required', 'string', 'max:80'],
+            'cambios.*.valor' => ['nullable'],
+            'cambios.*.previo' => ['nullable'],
+        ]);
+        $cambios = array_map(fn ($c) => array_intersect_key($c, array_flip(['entidad', 'id', 'campo', 'valor', 'previo'])) + ['valor' => null], $datos['cambios']);
+        $n = Edicion::aplicar($this->base($modulo, $id), $cambios, $this->intervencion($request));
+
+        return back()->with('success', $n === 1 ? 'Se guardó 1 cambio.' : "Se guardaron {$n} cambios.");
+    }
+
+    public function estado(Request $request, int $id): RedirectResponse
+    {
+        $this->exigir($request);
+        $datos = $request->validate([
+            'motivo' => ['required', 'string', 'max:450'],
+            'estado' => ['required', 'string', Rule::in(array_keys(OrdenReparacion::ESTADOS))],
+            'retirado_por' => ['nullable', 'string', 'max:150'],
+        ]);
+        Edicion::estado($this->base('orden', $id), $datos['estado'], $this->intervencion($request), $datos['retirado_por'] ?? null);
+
+        return back()->with('success', 'Estado cambiado.');
+    }
+
+    public function importe(Request $request, string $modulo, int $id): RedirectResponse
+    {
+        $this->exigir($request);
+        $datos = $request->validate([
+            'motivo' => ['required', 'string', 'max:450'],
+            'documento' => ['required', 'integer'],
+            'lineas' => ['required', 'array', 'max:200'],
+            'lineas.*' => ['nullable', 'string', 'max:20'],
+            'descuento' => ['nullable', 'string', 'max:20'],
+        ]);
+        $base = $this->base($modulo, $id);
+        $doc = $base instanceof Venta ? $base : OrdenCotizacion::query()->where('orden_id', $base->id)->findOrFail($datos['documento']);
+        Importes::cambiar($base, $doc, $datos['lineas'], $datos['descuento'] ?? '0', $this->intervencion($request));
+
+        return back()->with('success', 'Importe corregido.');
+    }
+
+    /** Reversión de UN movimiento: exige la palabra de confirmación. */
+    public function revertir(Request $request, string $modulo, int $id): RedirectResponse
+    {
+        $this->exigir($request);
+        $datos = $request->validate([
+            'motivo' => ['required', 'string', 'max:450'],
+            'movimiento' => ['required', 'integer'],
+            'confirmacion' => ['required', 'string', Rule::in(['REVERTIR'])],
+        ], ['confirmacion.in' => 'Escribí REVERTIR para confirmar.', 'confirmacion.required' => 'Escribí REVERTIR para confirmar.']);
+        Importes::revertir($this->base($modulo, $id), $datos['movimiento'], $this->intervencion($request));
+
+        return back()->with('success', 'Movimiento revertido.');
+    }
+
+    public function eliminar(Request $request, string $modulo, int $id): RedirectResponse
+    {
+        $this->exigir($request);
+        $base = $this->base($modulo, $id);
+        $datos = $request->validate(['motivo' => ['required', 'string', 'max:500'], 'confirmacion' => ['required', 'string']]);
+        if (trim($datos['confirmacion']) !== $base->numero) {
+            throw ValidationException::withMessages(['confirmacion' => "Escribí {$base->numero} para confirmar."]);
+        }
+        Papelera::eliminar($base, $this->intervencion($request));
+
+        return redirect()->route('panel.avatar.index')->with('success', "{$base->numero} quedó en la papelera. No se revirtió ningún movimiento.");
+    }
+
+    public function restaurar(Request $request, string $modulo, int $id): RedirectResponse
+    {
+        $this->exigir($request);
+        $datos = $request->validate(['motivo' => ['required', 'string', 'max:500']]);
+        $base = ModoAvatar::base($modulo, $id);
+        Papelera::restaurar($base, $this->intervencion($request));
+
+        return back()->with('success', "{$base->numero} se recuperó de la papelera.");
+    }
+
+    public function deshacer(Request $request, int $intervencion): RedirectResponse
+    {
+        $this->exigir($request);
+        $datos = $request->validate(['motivo' => ['required', 'string', 'max:450'], 'forzar' => ['boolean']]);
+        $x = AvatarIntervencion::query()->findOrFail($intervencion);
+        Edicion::deshacer($x, $this->intervencion($request, $x->id), (bool) ($datos['forzar'] ?? false));
+
+        return back()->with('success', 'Se recuperó el valor anterior.');
+    }
+
+    private function exigir(Request $request): void
+    {
+        abort_unless(ModoAvatar::activo($request->user()), 403, 'El MODO AVATAR está apagado o no tenés acceso.');
+    }
+
+    /** Motivo y confirmaciones del pedido (el motivo ya está validado). */
+    private function intervencion(Request $request, ?int $recuperaId = null): Intervencion
+    {
+        return new Intervencion($request->user(), (string) $request->input('motivo'), $recuperaId, $request->boolean('confirma_saldo'), $request->boolean('confirma_cargo'));
+    }
+
+    /** Solo lo que no está en la papelera. */
+    private function base(string $modulo, int $id): OrdenReparacion|Venta
+    {
+        $base = ModoAvatar::base($modulo, $id);
+        abort_if($base->avatar_eliminada_at !== null, 404);
+
+        return $base;
+    }
+
+    /** @return list<array<string, mixed>> */
+    private function importes(OrdenReparacion|Venta $base): array
+    {
+        $docs = $base instanceof Venta ? collect([$base]) : $base->cotizaciones()->whereNotIn('estado', ['reemplazada', 'rechazada'])->get();
+
+        return $docs->map(fn ($d) => [
+            'id' => $d->id,
+            'titulo' => $d instanceof Venta ? 'Venta' : "Presupuesto v{$d->version} · ".(OrdenCotizacion::ESTADOS[$d->estado] ?? $d->estado),
+            'descuento' => Dinero::normalizar($d->getRawOriginal('descuento')),
+            'total' => Dinero::normalizar($d->getRawOriginal('total')),
+            'lineas' => $d->detalles()->get()->map(fn ($l) => ['id' => $l->id, 'descripcion' => $l->descripcion, 'cantidad' => (string) +$l->cantidad,
+                'precio' => Dinero::normalizar($l->getRawOriginal('precio_unitario'))])->values(),
+        ])->values()->all();
+    }
+
+    private static function hora(mixed $fecha): string
+    {
+        return Carbon::parse($fecha, 'UTC')->setTimezone(CuentaCorriente::ZONA)->format('d/m/Y H:i');
+    }
+
+    /** @return array<string, mixed> */
+    private static function fila(AvatarIntervencion $x): array
+    {
+        $texto = fn (?array $v) => match (true) {
+            $v === null => null,
+            isset($v['total']) => Dinero::formatear($v['total']),
+            isset($v['importe']) => Dinero::formatear($v['importe']),
+            array_key_exists('valor', $v) => $v['texto'] ?? null,
+            default => null,
+        };
+
+        return [
+            'id' => $x->id, 'fecha' => self::hora($x->created_at), 'usuario' => $x->usuario, 'entorno' => $x->entorno, 'modulo' => $x->modulo, 'modulo_id' => $x->modulo_id,
+            'referencia' => $x->referencia, 'operacion' => AvatarIntervencion::OPERACIONES[$x->operacion] ?? $x->operacion,
+            'campo' => match ($x->operacion) {
+                'editar' => Edicion::etiquetaDe($x->entidad, $x->campo), 'reversion' => $x->campo, default => null
+            },
+            'anterior' => $texto($x->anterior), 'nuevo' => $x->operacion === 'reversion' ? 'Revertido' : $texto($x->nuevo),
+            'motivo' => $x->motivo, 'recupera_id' => $x->recupera_id,
+        ];
+    }
+}

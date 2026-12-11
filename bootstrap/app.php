@@ -6,6 +6,7 @@ use App\Http\Middleware\HandleInertiaRequests;
 use App\Http\Middleware\SincronizarContabilidad;
 use App\Http\Middleware\Subscribed;
 use App\Support\Actividad\RegistroActividad;
+use App\Support\Demo\EscrituraBloqueada;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -49,6 +50,8 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
+        // Rechazo previsto del entorno DEMO (ya se le avisa a la persona), no un error.
+        $exceptions->dontReport(EscrituraBloqueada::class);
         // Credenciales de equipos y contraseñas: nunca se guardan en la sesión como "old input".
         $exceptions->dontFlash(['credencial_valor', 'password', 'password_confirmation', 'current_password']);
         // Etapa 14: un error inesperado en el panel aparece en el centro de eventos (sin

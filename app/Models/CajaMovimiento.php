@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\Avatar\Papelera;
 use App\Support\Finanzas\Caja;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -35,7 +36,7 @@ class CajaMovimiento extends Model
 
     public function origen(): MorphTo
     {
-        return $this->morphTo();
+        return $this->morphTo()->withoutGlobalScopes([Papelera::ALCANCE]);
     }
 
     public function revertido(): BelongsTo

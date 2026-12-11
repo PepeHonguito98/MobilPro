@@ -8,8 +8,13 @@
  */
 return [
 
+    // Simulación de personas (motor, empleados y clientes virtuales, Centro de simulación):
+    // RETIRADA. El entorno DEMO es solo la base de demostración. Con false sus pantallas no
+    // existen, el motor no arranca y la demo usa la hora real. El código se conserva.
+    'personas' => (bool) env('SIMULACION_PERSONAS', false),
+
     // Interruptor general: con false el motor no arranca y el panel no puede iniciarlo.
-    'habilitada' => (bool) env('SIMULACION_HABILITADA', true),
+    'habilitada' => env('SIMULACION_PERSONAS', false) && env('SIMULACION_HABILITADA', true),
 
     // Intervalo entre ciclos (milisegundos). El panel ofrece los permitidos; la consola
     // acepta cualquier valor dentro de los límites.

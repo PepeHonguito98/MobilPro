@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\Avatar\Papelera;
 use App\Support\Catalogo\IdentidadEquipo;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
@@ -144,6 +145,12 @@ class OrdenReparacion extends Model
     public const PRIORIDADES = ['urgente' => 'Urgente', 'alta' => 'Alta', 'normal' => 'Normal', 'baja' => 'Baja'];
 
     protected $guarded = ['id', 'numero', 'estado'];
+
+    protected static function booted(): void
+    {
+        // MODO AVATAR: lo que está en la papelera no se ve ni se opera.
+        static::addGlobalScope(Papelera::ALCANCE, Papelera::alcance());
+    }
 
     protected function casts(): array
     {

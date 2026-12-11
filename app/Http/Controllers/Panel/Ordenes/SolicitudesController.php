@@ -33,7 +33,7 @@ class SolicitudesController extends Controller
         $ambito = $migrada && in_array($request->query('ambito'), ['dato', 'pacto'], true) ? (string) $request->query('ambito') : '';
         $todas = VistaPreviaRol::muestra($u, 'ordenes.pactar') || VistaPreviaRol::muestra($u, 'solicitudes.resolver') || VistaPreviaRol::muestra($u, 'ordenes.supervisar');
 
-        $base = OrdenSolicitud::query()
+        $base = OrdenSolicitud::query()->operables()
             ->when(! $todas, fn ($q) => $q->where('user_id', $u->id))
             ->when($ambito !== '', fn ($q) => $q->where('ambito', $ambito));
         $conteos = [];

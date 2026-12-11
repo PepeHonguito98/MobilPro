@@ -8,7 +8,7 @@
  * - Historial: «Ver más» trae eventos anteriores con los mismos filtros.
  * - Las alertas (atención, advertencia, error) se pueden marcar como leídas.
  */
-import { Link } from '@inertiajs/react';
+import { Link, usePage } from '@inertiajs/react';
 import { CheckCheck, CircleAlert, CircleCheck, CircleDollarSign, CircleX, FlaskConical, Info, TriangleAlert, Users } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -130,6 +130,7 @@ function dia(iso: string): string {
 }
 
 export default function Index(props: Props) {
+    const { simulador } = usePage().props;
     const { demo, niveles, modulos } = props;
     const [eventos, setEventos] = useState<Evento[]>(props.eventos);
     const [presencia, setPresencia] = useState<Persona[]>(props.presencia);
@@ -251,7 +252,7 @@ export default function Index(props: Props) {
                 >
                     <FlaskConical className="mt-0.5 size-4 shrink-0" aria-hidden />
                     <p>
-                        Estás viendo la <strong>actividad de demostración</strong> (modo simulación). Nada de esto pasó en el negocio real. Las
+                        Estás viendo la <strong>actividad de demostración</strong> (entorno DEMO). Nada de esto pasó en el negocio real. Las
                         personas conectadas sí son reales.
                     </p>
                 </div>
@@ -293,7 +294,7 @@ export default function Index(props: Props) {
                         )}
                     </section>
 
-                    {demo && (
+                    {demo && simulador && (
                         <section className="rounded-2xl border border-amber-200 bg-white" aria-labelledby="titulo-actores">
                             <header className="flex items-center justify-between gap-2 border-b border-amber-100 px-4 py-3">
                                 <h2 id="titulo-actores" className="text-sm font-semibold text-gray-800">
@@ -527,7 +528,7 @@ function FilaPersona({ p, ahora }: { p: Persona; ahora: number }) {
                     <p className="mt-0.5 truncate text-xs text-gray-700" title={`${p.modulo} — ${p.haciendo}`}>
                         <span className="font-medium">{p.modulo}</span> — {p.haciendo}
                         {p.en_simulacion && (
-                            <span className="ml-1 rounded bg-amber-100 px-1 text-[10px] font-semibold text-amber-800">practicando en simulación</span>
+                            <span className="ml-1 rounded bg-amber-100 px-1 text-[10px] font-semibold text-amber-800">en DEMO</span>
                         )}
                     </p>
                 )}

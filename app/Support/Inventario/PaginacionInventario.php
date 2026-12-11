@@ -3,6 +3,7 @@
 namespace App\Support\Inventario;
 
 use App\Models\User;
+use App\Support\Demo\BarreraReal;
 
 /**
  * Cantidad de artículos por página del listado de inventario (/panel/inventario).
@@ -52,6 +53,7 @@ class PaginacionInventario
         $preferencias['inventario']['por_pagina'] = $porPagina;
 
         // forceFill: "preferencias" no es asignable en masa desde formularios de perfil.
-        $usuario->forceFill(['preferencias' => $preferencias])->save();
+        // Se guarda al abrir el listado, que en DEMO corre con la barrera puesta.
+        BarreraReal::salvo(fn () => $usuario->forceFill(['preferencias' => $preferencias])->save());
     }
 }

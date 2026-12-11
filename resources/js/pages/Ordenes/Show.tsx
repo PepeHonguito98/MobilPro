@@ -11,6 +11,7 @@ import { AlertTriangle, Printer } from 'lucide-react';
 import type { FormEvent } from 'react';
 import { useEffect, useState } from 'react';
 import { route } from 'ziggy-js';
+import { BotonAvatar } from '@/components/avatar/Avatar';
 import AccionesContacto from '@/components/clientes/AccionesContacto';
 import { AvisoExito, Modal, botonPrimario, botonSecundario, inputClase } from '@/components/clientes/ui';
 import CambioEstado from '@/components/ordenes/CambioEstado';
@@ -128,6 +129,7 @@ export default function Show({ orden, opciones, ahora, hoy, negocio }: Props) {
                 </p>
             )}
 
+            <BotonAvatar modulo="orden" id={orden.id} />
             {/* Resumen (sin el flujo simple; con P01 todo va en la cabecera unificada de abajo). */}
             {!p01 && (
                 <div className="mb-4 rounded-2xl border border-gray-200 bg-white p-5 md:p-6">

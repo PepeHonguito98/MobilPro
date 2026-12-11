@@ -19,14 +19,15 @@
  *
  * Etapa 13:
  * - Aplica los colores de Ajustes > Apariencia (así un cambio guardado se ve sin recargar).
- * - Con el modo simulación activado muestra el aviso fijo "SIMULACIÓN ACTIVA" y el botón
- *   flotante "Eventos de simulación".
+ * - En el entorno DEMO muestra siempre el aviso fijo y el marco (AvisoDemo).
  */
 import { Head, usePage } from '@inertiajs/react';
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import Requisitos from '@/components/Requisitos';
-import PanelSimulacion, { AvisoSimulacion } from '@/components/simulacion/PanelSimulacion';
+import { BordeAvatar } from '@/components/avatar/Avatar';
+import { AvisoDemo } from '@/components/entorno/Entorno';
+import PanelSimulacion from '@/components/simulacion/PanelSimulacion';
 import { aplicarTema } from '@/lib/tema';
 import { fijarNombreTitulo } from '@/lib/titulo';
 import Header from './admin/Header';
@@ -41,7 +42,12 @@ type Props = {
 export default function AdminLayout({ title, children }: Props) {
     const [collapsed, setCollapsed] = useState(false);
     const [mobileOpen, setMobileOpen] = useState(false);
-    const { apariencia, simulacion } = usePage().props;
+    const { component, props } = usePage();
+    const { apariencia, simulacion, simulador, flash } = props;
+    // Estas pantallas ya muestran su error.
+    const error = ['Dispositivos/Index', 'Reseteo/Index'].includes(component)
+        ? null
+        : ((flash as { error?: string | null } | undefined)?.error ?? null);
     // Antes de <Head>: el título de la pestaña lleva el nombre de la identidad activa.
     fijarNombreTitulo(apariencia?.nombre_comercial);
 
@@ -65,6 +71,7 @@ export default function AdminLayout({ title, children }: Props) {
         <div className="min-h-screen">
             {/* <title> del navegador: «título - nombre comercial de la identidad activa» (app.tsx). */}
             <Head title={title} />
+            <BordeAvatar />
 
             <Sidebar collapsed={collapsed} mobileOpen={mobileOpen} onNavigate={() => setMobileOpen(false)} />
 
@@ -76,14 +83,21 @@ export default function AdminLayout({ title, children }: Props) {
             <div className={`min-w-0 overflow-x-clip transition-all duration-300 ${collapsed ? 'lg:ml-[90px]' : 'lg:ml-[290px]'}`}>
                 {/* Aviso y barra superior quedan juntos fijos arriba al hacer scroll. */}
                 <div className="sticky top-0 z-30">
-                    {simulacion?.solicitada && <AvisoSimulacion activa={simulacion.activa} />}
+                    <AvisoDemo />
                     <Header title={title} mobileOpen={mobileOpen} onToggleSidebar={toggleSidebar} />
                 </div>
 
-                <main className="mx-auto w-full max-w-screen-2xl p-4 md:p-6">{children}</main>
+                <main className="mx-auto w-full max-w-screen-2xl p-4 md:p-6">
+                    {error && (
+                        <p role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+                            {error}
+                        </p>
+                    )}
+                    {children}
+                </main>
             </div>
 
-            {simulacion?.activa && <PanelSimulacion />}
+            {simulador && simulacion?.activa && <PanelSimulacion />}
 
             {/* P01c: una acción bloqueada muestra todo lo que falta y lleva a cada solución. */}
             <Requisitos />

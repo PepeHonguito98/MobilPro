@@ -10,6 +10,7 @@ use App\Models\OrdenReparacion;
 use App\Models\User;
 use App\Models\Venta;
 use App\Support\Actividad\RegistroActividad;
+use App\Support\Avatar\Papelera;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
 use App\Support\Inventario\Stock;
@@ -117,7 +118,7 @@ final class CargaDemo
         // 3. Órdenes.
         foreach (self::ORDENES as $i => [$estado, $dias, $atraso, $plantilla]) {
             $ref = sprintf('e13-orden-%02d', $i + 1);
-            if (self::existente('orden', $ref, fn ($id) => OrdenReparacion::find($id))) {
+            if (self::existente('orden', $ref, fn ($id) => OrdenReparacion::withoutGlobalScope(Papelera::ALCANCE)->find($id))) {
                 continue;
             }
             $dispositivo = $azar->dispositivoConModulos();
@@ -137,7 +138,7 @@ final class CargaDemo
         // 4. Ventas (descuentan stock de la copia demo).
         foreach (self::CLIENTES_VENTAS as $i => $nCliente) {
             $ref = sprintf('e13-venta-%02d', $i + 1);
-            if (self::existente('venta', $ref, fn ($id) => Venta::find($id))) {
+            if (self::existente('venta', $ref, fn ($id) => Venta::withoutGlobalScope(Papelera::ALCANCE)->find($id))) {
                 continue;
             }
             $venta = self::crearVenta($nCliente ? $clientes[$nCliente] : null, $i, $vendedor, $azar);

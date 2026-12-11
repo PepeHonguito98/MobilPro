@@ -10,6 +10,7 @@ import { useState } from 'react';
 import { route } from 'ziggy-js';
 import { AvisoExito, Campo, Modal, botonPeligro, botonPrimario, botonSecundario, inputClase } from '@/components/clientes/ui';
 import AsistenteDevolucion from '@/components/ventas/AsistenteDevolucion';
+import { BotonAvatar } from '@/components/avatar/Avatar';
 import AdminLayout from '@/layouts/AdminLayout';
 import { usePuede } from '@/lib/permisos';
 import { moneda } from '@/types/clientes';
@@ -54,6 +55,7 @@ export default function Show({
         <AdminLayout title={`Venta ${venta.numero}`}>
             <AvisoExito />
             <div className="mx-auto max-w-4xl space-y-4">
+                <BotonAvatar modulo="venta" id={venta.id} />
                 <div className="rounded-2xl border border-gray-200 bg-white p-5 md:p-6">
                     <Link href={route('panel.ventas.index')} className="text-sm text-gray-500 hover:text-gray-700">
                         ← Ventas

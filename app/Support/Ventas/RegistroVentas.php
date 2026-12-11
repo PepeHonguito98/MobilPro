@@ -262,16 +262,17 @@ final class RegistroVentas
             }
             if ($venta->cliente_id) {
                 $movimientos = ClienteMovimiento::query()->where('origen_type', 'venta')->where('origen_id', $venta->id)
-                    ->where('tipo', '!=', 'reversion')->whereDoesntHave('reversion')->orderBy('id')->get();
+                    ->where('tipo', '!=', 'reversion')->whereDoesntHave('reversion')->with('cliente')->orderBy('id')->get();
                 foreach ($movimientos as $m) {
-                    CuentaCorriente::revertir($venta->cliente, $m, "Anulación de la venta {$venta->numero}: {$motivo}", $usuario);
+                    // El del movimiento: el cliente de la venta pudo cambiar (MODO AVATAR).
+                    CuentaCorriente::revertir($m->cliente, $m, "Anulación de la venta {$venta->numero}: {$motivo}", $usuario);
                 }
                 // Etapa 22: la contrapartida de cada saldo aplicado (origen = el pago) también se revierte,
                 // así el saldo a favor vuelve a estar disponible y no se descuenta dos veces.
                 $contrapartidas = ClienteMovimiento::query()->where('origen_type', (new VentaPago)->getMorphClass())
                     ->whereIn('origen_id', $venta->pagos()->pluck('id'))->where('tipo', 'aplicacion')->whereDoesntHave('reversion')->get();
                 foreach ($contrapartidas as $m) {
-                    CuentaCorriente::revertir($venta->cliente, $m, "Anulación de la venta {$venta->numero}: {$motivo}", $usuario);
+                    CuentaCorriente::revertir($m->cliente, $m, "Anulación de la venta {$venta->numero}: {$motivo}", $usuario);
                 }
             }
             // Etapa 17A: lo cobrado se reintegra. Con cliente ya lo revirtió la cuenta corriente

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\Avatar\Papelera;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -18,7 +19,7 @@ class OrdenAsignacion extends Model
 
     public function orden(): BelongsTo
     {
-        return $this->belongsTo(OrdenReparacion::class, 'orden_id');
+        return $this->belongsTo(OrdenReparacion::class, 'orden_id')->withoutGlobalScope(Papelera::ALCANCE);
     }
 
     public function tecnico(): BelongsTo

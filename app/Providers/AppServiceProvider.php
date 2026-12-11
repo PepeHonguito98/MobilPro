@@ -20,15 +20,19 @@ use App\Observers\RegistroActividadObserver;
 use App\Observers\RegistroStockManual;
 use App\Support\Actividad\Presencia;
 use App\Support\Actividad\RegistroActividad;
+use App\Support\Demo\Entorno;
+use App\Support\Demo\ModoDemo;
 use App\Support\Permisos\Permisos;
 use Carbon\CarbonImmutable;
 use Illuminate\Auth\Events\Login;
 use Illuminate\Auth\Events\Logout;
 use Illuminate\Database\Eloquent\Relations\Relation;
+use Illuminate\Queue\Events\JobProcessing;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\Rules\Password;
@@ -54,6 +58,7 @@ class AppServiceProvider extends ServiceProvider
         $this->protegerCredenciales();
         $this->parametrosNumericos();
         $this->registrarPermisos();
+        $this->identificarEntornoDeTrabajos();
     }
 
     /**
@@ -126,6 +131,37 @@ class AppServiceProvider extends ServiceProvider
                 RegistroActividad::registrar('sesion', 'cierre_sesion', 'info', 'Cerró sesión', ['usuario' => $evento->user, 'solo_admin' => true]);
             }
         });
+    }
+
+    /**
+     * Cada trabajo en cola lleva el entorno en que se creó y se ejecuta en ese entorno, aunque
+     * lo tome un proceso que trabaja sobre la base real.
+     */
+    protected function identificarEntornoDeTrabajos(): void
+    {
+        Queue::createPayloadUsing(fn () => ['entorno' => Entorno::actual()]);
+
+        // Pila: un trabajo puede despachar otro en línea; cada uno deja todo como lo encontró.
+        $anteriores = [];
+        $colaInicial = config('queue.default');
+        Queue::before(function (JobProcessing $e) use (&$anteriores, $colaInicial) {
+            $anteriores[] = [DB::getDefaultConnection(), config('queue.default')];
+            $entorno = $e->job->payload()['entorno'] ?? null;
+            if ($entorno === Entorno::DEMO) {
+                ModoDemo::entrar();
+            } elseif ($entorno === Entorno::PRODUCCION && ModoDemo::activo()) {
+                ModoDemo::salir();
+                config(['queue.default' => $colaInicial]);
+            }
+        });
+        $volver = function () use (&$anteriores) {
+            if (($anterior = array_pop($anteriores)) !== null) {
+                DB::setDefaultConnection($anterior[0]);
+                config(['queue.default' => $anterior[1]]);
+            }
+        };
+        Queue::after($volver);
+        Queue::exceptionOccurred($volver);
     }
 
     /**

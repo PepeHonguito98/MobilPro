@@ -7,6 +7,7 @@ use App\Models\OrdenCotizacion;
 use App\Models\OrdenReparacion;
 use App\Models\User;
 use App\Support\Actividad\EventosNegocio;
+use App\Support\Avatar\Importes;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
 use Illuminate\Support\Facades\DB;
@@ -170,7 +171,11 @@ final class Cotizaciones
                 $anterior->update(['estado' => 'reemplazada']);
                 $cargoAnterior = $anterior->cargo_movimiento_id ? ClienteMovimiento::find($anterior->cargo_movimiento_id) : null;
                 if ($cargoAnterior && ! $cargoAnterior->reversion()->exists()) {
-                    CuentaCorriente::revertir($orden->cliente, $cargoAnterior, "Reemplazada por la cotización v{$cotizacion->version}", $usuario);
+                    // En la cuenta donde está: el cliente de la orden pudo cambiar (MODO AVATAR).
+                    CuentaCorriente::revertir($cargoAnterior->cliente, $cargoAnterior, "Reemplazada por la cotización v{$cotizacion->version}", $usuario);
+                    if ($cargoAnterior->cliente_id !== $orden->cliente_id) {
+                        Importes::trasladarSaldo($orden, $usuario);
+                    }
                 }
             }
         });

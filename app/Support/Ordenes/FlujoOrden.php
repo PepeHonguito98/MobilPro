@@ -67,9 +67,9 @@ final class FlujoOrden
         return $validas;
     }
 
-    public static function cambiar(OrdenReparacion $orden, string $nuevo, ?string $observacion, User $usuario, bool $excepcion = false, bool $sistema = false): void
+    public static function cambiar(OrdenReparacion $orden, string $nuevo, ?string $observacion, User $usuario, bool $excepcion = false, bool $sistema = false, bool $avatar = false): void
     {
-        DB::transaction(function () use ($orden, $nuevo, $observacion, $usuario, $excepcion, $sistema) {
+        DB::transaction(function () use ($orden, $nuevo, $observacion, $usuario, $excepcion, $sistema, $avatar) {
             $orden = OrdenReparacion::query()->lockForUpdate()->findOrFail($orden->id);
             $actual = $orden->estado;
 
@@ -79,7 +79,7 @@ final class FlujoOrden
             if ($nuevo === 'entregado') {
                 throw ValidationException::withMessages(['estado' => 'Para entregar el equipo, registrá la entrega.']);
             }
-            if ($actual === 'entregado') {
+            if ($actual === 'entregado' && ! $avatar) {
                 throw ValidationException::withMessages(['estado' => 'La orden ya fue entregada.']);
             }
 
@@ -185,8 +185,8 @@ final class FlujoOrden
      */
     public static function aceptarPrecioRecibido(OrdenReparacion $orden, User $usuario): void
     {
-        $precio = self::precioRecibido($orden);
-        if ($precio === null || $orden->cotizaciones()->whereIn('estado', ['aprobada', 'borrador', 'enviada', 'pendiente', 'rechazada'])->exists()) {
+        $precio = self::cargoPorAceptar($orden);
+        if ($precio === null) {
             return;
         }
         $texto = $orden->diagnosticos()->reorder()->orderByDesc('id')->value('diagnostico')
@@ -200,6 +200,14 @@ final class FlujoOrden
             'decision' => 'aprobada', 'fecha' => now(CuentaCorriente::ZONA)->format('Y-m-d\TH:i'),
             'medio' => 'presencial', 'observaciones' => 'Precio aceptado al recibir',
         ], $usuario);
+    }
+
+    /** Precio fijo que se cargaría al cliente al terminar la orden, o null si no corresponde. */
+    public static function cargoPorAceptar(OrdenReparacion $orden): ?string
+    {
+        $precio = self::precioRecibido($orden);
+
+        return $precio === null || $orden->cotizaciones()->whereIn('estado', ['aprobada', 'borrador', 'enviada', 'pendiente', 'rechazada'])->exists() ? null : $precio;
     }
 
     /** Estados a los que se puede pasar ahora (para los botones de la ficha). */

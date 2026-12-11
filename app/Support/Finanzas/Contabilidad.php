@@ -303,6 +303,8 @@ final class Contabilidad
         $dia = fn ($v) => substr((string) $v, 0, 10);
 
         $etapa22 = Etapa22::migrada();
+        // MODO AVATAR: diferencias de importe de cada venta («avatar_venta:{venta}:{azar}»).
+        $corregidas = collect(array_keys($hechos))->filter(fn ($k) => str_starts_with((string) $k, 'avatar_venta:'))->groupBy(fn ($k) => (int) explode(':', $k)[1]);
         // Ventas, su costo y su anulación.
         foreach (DB::table('ventas')->orderBy('id')->get(['id', 'numero', 'fecha', 'total', 'estado', 'anulada_at']) as $v) {
             $total = Dinero::normalizar((string) $v->total);
@@ -312,6 +314,19 @@ final class Contabilidad
             if ($v->estado === 'anulada') {
                 $fechaAn = $v->anulada_at ? $deUtc($v->anulada_at) : $dia($v->fecha);
                 foreach (["venta:{$v->id}" => "venta_anulada:{$v->id}", "cmv_venta:{$v->id}" => "cmv_anulada:{$v->id}"] as $orig => $clave) {
+                    if (isset($hechos[$clave])) {
+                        continue;
+                    }
+                    $o = Asiento::query()->where('origen_clave', $orig)->first();
+                    if ($o && ! self::periodoCerrado(substr($fechaAn, 0, 7)) && ! Asiento::query()->where('revierte_id', $o->id)->exists()) {
+                        self::revertir($o, "Venta {$v->numero} anulada", $usuario, $fechaAn, $clave);
+                        $hechos[$clave] = true;
+                        $res['creados']++;
+                    }
+                }
+                // MODO AVATAR: también las diferencias de importe que se le corrigieron.
+                foreach ($corregidas[$v->id] ?? [] as $orig) {
+                    $clave = str_replace('avatar_venta:', 'avatar_venta_anulada:', $orig);
                     if (isset($hechos[$clave])) {
                         continue;
                     }

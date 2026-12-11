@@ -52,7 +52,7 @@ class PactadasController extends Controller
             ]);
 
         $pactar = VistaPreviaRol::muestra($usuario, 'ordenes.pactar');
-        $solicitudes = OrdenSolicitud::query()->with(['orden:id,numero', 'usuario:id,name', 'resolvio:id,name'])
+        $solicitudes = OrdenSolicitud::query()->operables()->with(['orden:id,numero', 'usuario:id,name', 'resolvio:id,name'])
             ->when(! $pactar, fn ($q) => $q->where('user_id', $usuario->id))
             ->where(fn ($q) => $q->whereIn('estado', ['pendiente', 'aclaracion'])->orWhere('updated_at', '>=', now()->subDays(7)))
             ->orderByRaw("CASE estado WHEN 'pendiente' THEN 0 WHEN 'aclaracion' THEN 1 ELSE 2 END")->orderByDesc('id')->limit(50)->get()
