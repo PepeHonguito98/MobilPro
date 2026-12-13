@@ -5,12 +5,16 @@ namespace App\Support\Avatar;
 use App\Models\Asiento;
 use App\Models\ClienteMovimiento;
 use App\Models\OrdenCotizacion;
+use App\Models\OrdenPago;
 use App\Models\OrdenReparacion;
 use App\Models\User;
 use App\Models\Venta;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
+use App\Support\Esquema\Correcciones;
 use App\Support\Finanzas\Contabilidad;
+use App\Support\Impuestos\Desglose;
+use App\Support\Ordenes\PagosOrden;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Carbon;
@@ -90,6 +94,7 @@ final class Importes
         return match (true) {
             $venta->estado === 'anulada' => 'La venta está anulada: sus movimientos ya se revirtieron.',
             $venta->devoluciones()->exists() => 'La venta tiene devoluciones calculadas con estos precios.',
+            Desglose::tiene($venta) => 'La venta tiene su desglose impositivo (neto, impuesto y total) y el desglose no se modifica: anulala y registrá la venta de nuevo con el importe correcto.',
             $venta->cliente_id === null => 'La venta no tiene cliente: se cobró completa en el mostrador y no hay una cuenta corriente donde registrar la diferencia.',
             $venta->cargo_movimiento_id === null && Dinero::esPositivo(Dinero::normalizar($venta->getRawOriginal('total'))) => 'La venta se registró sin cliente y no tiene un cargo en la cuenta corriente para corregir.',
             default => null,
@@ -224,6 +229,61 @@ final class Importes
             CuentaCorriente::aplicacion($viejo, $importe, $aFavor ? -1 : 1, $concepto, $usuario, $base);
             CuentaCorriente::aplicacion($base->cliente, $importe, $aFavor ? 1 : -1, $concepto, $usuario, $base);
         }
+    }
+
+    /**
+     * Cobros de la orden que se pueden corregir: los que siguen vigentes (su movimiento de cuenta corriente no se revirtió).
+     *
+     * @return Collection<int, OrdenPago>
+     */
+    public static function cobrosCorregibles(OrdenReparacion $orden): Collection
+    {
+        if (! Correcciones::migrada()) {
+            return new Collection;
+        }
+
+        return OrdenPago::query()->where('orden_id', $orden->id)->whereNotExists(fn ($q) => $q->selectRaw('1')->from('cliente_movimientos as r')
+            ->whereColumn('r.movimiento_revertido_id', 'orden_pagos.cliente_movimiento_id'))->orderBy('fecha')->orderBy('id')->get();
+    }
+
+    /**
+     * Corrige el importe de un cobro de una orden (por ejemplo, un cobro de $1 que era de $28.000). El cobro original no se edita:
+     * se revierte (con su caja y su recargo) y se registra otro, con el mismo medio, por el importe nuevo y con fecha de hoy, todo
+     * en una sola transacción. El saldo y el estado de pago se recalculan solos desde la cuenta corriente. El importe nuevo no puede
+     * superar el saldo que queda al deshacer el original.
+     */
+    public static function corregirCobro(OrdenReparacion $base, int $pagoId, mixed $importeNuevo, Intervencion $i): OrdenPago
+    {
+        Correcciones::exigir();
+
+        return DB::transaction(function () use ($base, $pagoId, $importeNuevo, $i) {
+            $base = ModoAvatar::bloquear($base);
+            $pago = self::cobrosCorregibles($base)->firstWhere('id', $pagoId)
+                ?? throw ValidationException::withMessages(['pago' => 'Ese cobro no se puede corregir (no es de esta orden o ya fue revertido).']);
+            $nuevo = self::importe($importeNuevo);
+            $anterior = Dinero::normalizar($pago->getRawOriginal('importe'));
+            if (! Dinero::esPositivo($nuevo)) {
+                throw ValidationException::withMessages(['importe' => 'El importe del cobro tiene que ser mayor que cero. Para dejarlo sin cobro, revertí el movimiento.']);
+            }
+            if (Dinero::comparar($nuevo, $anterior) === 0) {
+                throw ValidationException::withMessages(['importe' => 'No hay cambios para guardar.']);
+            }
+            $motivo = "MODO AVATAR: corrección del cobro #{$pago->id}. {$i->motivo}";
+            foreach (array_filter([$pago->cliente_movimiento_id, $pago->recargo_movimiento_id]) as $movimientoId) {
+                $m = ClienteMovimiento::query()->with('cliente')->findOrFail($movimientoId);
+                CuentaCorriente::revertir($m->cliente, $m, $motivo, $i->usuario);
+            }
+            [$nuevoPago] = PagosOrden::registrar($base->fresh(), null, [['medio' => $pago->medio, 'importe' => $nuevo]], $i->usuario, null, "Corrige el cobro #{$pago->id} (MODO AVATAR)");
+            $base = $base->fresh();
+            if ($entrega = $base->entrega()->first()) {
+                $t = CuentaCorriente::totalesDeOrigen($base);
+                $entrega->update(['importe_pagado' => $t['pagado'], 'saldo_pendiente' => $t['pendiente']]);
+            }
+            ModoAvatar::registrar($base, 'cobro', 'importe', ['importe' => $anterior, 'medio' => $pago->medio, 'pago' => $pago->id], ['importe' => $nuevo, 'medio' => $pago->medio, 'pago' => $nuevoPago->id],
+                $i, $pago, 'pago');
+
+            return $nuevoPago;
+        });
     }
 
     /** Revierte UN movimiento de cuenta corriente de la operación (y su caja, si movió dinero), a pedido expreso. */

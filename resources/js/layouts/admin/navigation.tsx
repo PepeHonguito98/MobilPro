@@ -324,7 +324,7 @@ export const ajustesItems: NavItem[] = [
         route: "panel.ajustes",
         icon: <Settings className="size-5" />,
         inertia: true,
-        capacidad: ["ajustes.sistema", "ajustes.negocio"],
+        capacidad: ["ajustes.sistema", "ajustes.negocio", "ajustes.impuestos"],
     },
 ];
 

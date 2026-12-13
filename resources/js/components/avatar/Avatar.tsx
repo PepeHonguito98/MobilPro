@@ -110,7 +110,7 @@ export function FilaIntervencion({ x, conRegistro = true }: { x: Intervencion; c
             <p>
                 {conRegistro && (
                     <>
-                        <Link href={route('panel.avatar.show', [x.modulo, x.modulo_id])} className="font-mono font-semibold text-brand-700 hover:underline">
+                        <Link href={x.modulo === 'gasto' ? route('panel.finanzas.gastos') : route('panel.avatar.show', [x.modulo, x.modulo_id])} className="font-mono font-semibold text-brand-700 hover:underline">
                             {x.referencia}
                         </Link>{' '}
                     </>

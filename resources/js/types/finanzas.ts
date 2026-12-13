@@ -31,6 +31,8 @@ export type MovimientoCaja = {
     concepto: string;
     observaciones: string | null;
     usuario: string | null;
+    /** Etapa 1: cuenta financiera del movimiento (null = sin asignar). */
+    cuenta?: string | null;
     estado: 'vigente' | 'revertido' | 'reversion';
     historico: boolean;
     anulable: boolean;
@@ -49,6 +51,15 @@ export type GastoFila = {
     usuario: string | null;
     anulado: boolean;
     anulacion: string | null;
+    /** Solo con el MODO AVATAR activo. */
+    avatar: {
+        bloqueo: string | null;
+        recuperable: boolean;
+        categoria_id: string;
+        proveedor_id: string;
+        medio_clave: string;
+        fecha_edicion: string;
+    } | null;
 };
 
 export type CategoriaGasto = { id: number; nombre: string; activo: boolean };

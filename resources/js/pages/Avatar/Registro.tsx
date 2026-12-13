@@ -34,6 +34,7 @@ type Props = {
     importes: DocumentoAvatar[];
     bloqueo_importes: string | null;
     movimientos: MovimientoAvatar[];
+    cobros: { id: number; fecha: string; medio: string; importe: string; tipo: string }[];
     dependencias: { texto: string; cantidad: number; importe: string | null }[];
     historial: IntervencionDeFicha[];
 };
@@ -91,7 +92,7 @@ export default function Registro(props: Props) {
                 {pestaña === 'datos' && <Datos registro={registro} grupos={props.grupos} />}
                 {pestaña === 'estado' && props.estados && <Estado registro={registro} estados={props.estados} />}
                 {pestaña === 'importes' && <Importes {...props} />}
-                {pestaña === 'movimientos' && <Movimientos registro={registro} movimientos={props.movimientos} />}
+                {pestaña === 'movimientos' && <Movimientos registro={registro} movimientos={props.movimientos} cobros={props.cobros} />}
                 {pestaña === 'eliminar' && <Eliminar registro={registro} dependencias={props.dependencias} />}
                 {pestaña === 'historial' && <Historial historial={props.historial} />}
             </div>
@@ -381,8 +382,62 @@ function Importe({ registro, doc }: { registro: R; doc: DocumentoAvatar }) {
     );
 }
 
-function Movimientos({ registro, movimientos }: { registro: R; movimientos: MovimientoAvatar[] }) {
+function CorregirCobro({ registro, cobro }: { registro: R; cobro: Props['cobros'][number] }) {
+    const { data, setData, put, processing, errors, reset } = useForm({ pago: cobro.id, importe: cobro.importe, motivo: '' });
+    const enviar = (e: FormEvent) => {
+        e.preventDefault();
+        put(route('panel.avatar.cobro', [registro.modulo, registro.id]), { preserveScroll: true, onSuccess: () => reset('motivo') });
+    };
+    return (
+        <form onSubmit={enviar} className="space-y-2 rounded-lg border border-gray-200 p-3">
+            <p className="text-sm text-gray-700">
+                {cobro.fecha} · {cobro.tipo} · {cobro.medio} · cobrado <strong>{moneda(cobro.importe)}</strong>
+            </p>
+            <Campo label="Importe correcto del cobro">
+                <input inputMode="decimal" value={data.importe} onChange={(e) => setData('importe', soloImporte(e.target.value))} className={inputClase} />
+            </Campo>
+            <Motivo valor={data.motivo} onChange={(v) => setData('motivo', v)} error={errors.motivo} />
+            <OtrosErrores errores={errors as Record<string, string>} menos={['motivo']} />
+            <button type="submit" disabled={processing || data.motivo.trim() === '' || data.importe === cobro.importe} className={botonNeon}>
+                Corregir cobro
+            </button>
+        </form>
+    );
+}
+
+function Movimientos({ registro, movimientos, cobros }: { registro: R; movimientos: MovimientoAvatar[]; cobros: Props['cobros'] }) {
     const [elegido, setElegido] = useState<MovimientoAvatar | null>(null);
+    return (
+        <>
+            {cobros.length > 0 && (
+                <PanelNeon titulo="Cobros de la orden">
+                    <p className="mb-2 text-sm text-gray-600">
+                        Corregir un cobro revierte el original (con su caja) y registra otro por el importe nuevo, con el mismo medio y fecha de hoy. El saldo y el
+                        estado de pago se recalculan solos.
+                    </p>
+                    <div className="space-y-3">
+                        {cobros.map((c) => (
+                            <CorregirCobro key={`${c.id}-${c.importe}`} registro={registro} cobro={c} />
+                        ))}
+                    </div>
+                </PanelNeon>
+            )}
+            <MovimientosCuenta registro={registro} movimientos={movimientos} elegido={elegido} setElegido={setElegido} />
+        </>
+    );
+}
+
+function MovimientosCuenta({
+    registro,
+    movimientos,
+    elegido,
+    setElegido,
+}: {
+    registro: R;
+    movimientos: MovimientoAvatar[];
+    elegido: MovimientoAvatar | null;
+    setElegido: (m: MovimientoAvatar | null) => void;
+}) {
     return (
         <PanelNeon titulo="Movimientos en la cuenta corriente">
             {registro.modulo === 'venta' && (

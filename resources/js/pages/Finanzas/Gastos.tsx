@@ -5,18 +5,21 @@
  * por categoría del período, anulación con motivo (el dinero vuelve a la caja con una
  * reversión) y administración de categorías (cada una tiene su cuenta contable).
  */
-import { router, useForm } from '@inertiajs/react';
+import { router, useForm, usePage } from '@inertiajs/react';
 import { Paperclip, Plus, Settings2 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { route } from 'ziggy-js';
 import { AvisoExito, botonPrimario, botonSecundario, Campo, inputClase, Modal } from '@/components/clientes/ui';
 import { AvisoDemo, ModalMotivo, Opciones, Paginacion, PestanasFinanzas, SelectorPeriodo } from '@/components/finanzas/Comun';
+import DesgloseImpuesto, { eleccionIncompleta } from '@/components/finanzas/DesgloseImpuesto';
+import type { AlicuotaOpcion, ModoImporte } from '@/components/finanzas/DesgloseImpuesto';
 import { BarrasHorizontales, Panel } from '@/components/graficos/Graficos';
 import AdminLayout from '@/layouts/AdminLayout';
 import { usePuede } from '@/lib/permisos';
 import { moneda } from '@/types/clientes';
 import type { CategoriaGasto, GastoFila, Opcion } from '@/types/finanzas';
 import type { Paginado } from '@/types/inventario';
+import { centavos, importeDesdeEntrada } from '@/types/operaciones';
 import { soloImporte } from '@/lib/importe';
 
 type Filtro = { desde: string; hasta: string; categoria: string };
@@ -29,14 +32,18 @@ type Props = {
     proveedores: Opcion[];
     medios: Opcion[];
     ahora: string;
+    /** Etapa 3A: alícuotas activas (vacío = sin la función). */
+    alicuotas?: AlicuotaOpcion[];
     demo: boolean;
 };
 
-export default function Gastos({ filtros, gastos, total, por_categoria, categorias, proveedores, medios, ahora, demo }: Props) {
+export default function Gastos({ filtros, gastos, total, por_categoria, categorias, proveedores, medios, ahora, alicuotas = [], demo }: Props) {
     const puede = usePuede();
     const [alta, setAlta] = useState(false);
     const [verCategorias, setVerCategorias] = useState(false);
     const [anular, setAnular] = useState<GastoFila | null>(null);
+    const avatarActivo = Boolean(usePage().props.avatar?.activo);
+    const [intervenir, setIntervenir] = useState<{ gasto: GastoFila; accion: AccionAvatar } | null>(null);
     const aplicar = (c: Partial<Filtro> & { page?: number }) =>
         router.get(route('panel.finanzas.gastos'), { ...filtros, ...c }, { preserveScroll: true, replace: true });
     const activas = categorias.filter((c) => c.activo).map((c) => ({ valor: String(c.id), texto: c.nombre }));
@@ -113,7 +120,8 @@ export default function Gastos({ filtros, gastos, total, por_categoria, categori
                                             </a>
                                         )}
                                         <span className="text-sm font-semibold text-red-700 tabular-nums">−{moneda(g.importe)}</span>
-                                        {!g.anulado && puede('finanzas.anular') && (
+                                        {avatarActivo && g.avatar && <AccionesAvatar gasto={g} onAccion={(accion) => setIntervenir({ gasto: g, accion })} />}
+                                        {!avatarActivo && !g.anulado && puede('finanzas.anular') && (
                                             <button
                                                 type="button"
                                                 onClick={() => setAnular(g)}
@@ -131,8 +139,18 @@ export default function Gastos({ filtros, gastos, total, por_categoria, categori
                 </div>
             </div>
 
-            {alta && <ModalGasto categorias={activas} proveedores={proveedores} medios={medios} ahora={ahora} onClose={() => setAlta(false)} />}
+            {alta && <ModalGasto categorias={activas} proveedores={proveedores} medios={medios} ahora={ahora} alicuotas={alicuotas} onClose={() => setAlta(false)} />}
             {verCategorias && <ModalCategorias categorias={categorias} onClose={() => setVerCategorias(false)} />}
+            {intervenir && (
+                <ModalAvatarGasto
+                    {...intervenir}
+                    categorias={activas}
+                    proveedores={proveedores}
+                    medios={medios}
+                    ahora={ahora}
+                    onClose={() => setIntervenir(null)}
+                />
+            )}
             {anular && (
                 <ModalMotivo
                     abierto
@@ -152,13 +170,191 @@ export default function Gastos({ filtros, gastos, total, por_categoria, categori
     );
 }
 
-function ModalGasto({
+type AccionAvatar = 'editar' | 'anular' | 'recuperar' | 'historial';
+
+/** MODO AVATAR: corregir, anular, recuperar y ver el historial de un gasto. */
+function AccionesAvatar({ gasto, onAccion }: { gasto: GastoFila; onAccion: (a: AccionAvatar) => void }) {
+    const av = gasto.avatar;
+    if (!av) return null;
+    const enlace = 'text-xs font-medium text-sky-700 hover:underline';
+    return (
+        <span className="flex items-center gap-2" title={av.bloqueo ?? undefined}>
+            {!gasto.anulado && !av.bloqueo && (
+                <button type="button" className={enlace} onClick={() => onAccion('editar')}>
+                    Corregir
+                </button>
+            )}
+            {!gasto.anulado && (
+                <button type="button" className="text-xs font-medium text-red-700 hover:underline" onClick={() => onAccion('anular')}>
+                    Anular (Avatar)
+                </button>
+            )}
+            {gasto.anulado && av.recuperable && (
+                <button type="button" className={enlace} onClick={() => onAccion('recuperar')}>
+                    Recuperar
+                </button>
+            )}
+            <button type="button" className={enlace} onClick={() => onAccion('historial')}>
+                Historial
+            </button>
+        </span>
+    );
+}
+
+type FilaHistorial = { id: number; gasto: number; fecha: string; usuario: string; operacion: string; campo: string | null; anterior: string | null; nuevo: string | null; motivo: string };
+
+function ModalAvatarGasto({
+    gasto,
+    accion,
     categorias,
     proveedores,
     medios,
     ahora,
     onClose,
 }: {
+    gasto: GastoFila;
+    accion: AccionAvatar;
+    categorias: Opcion[];
+    proveedores: Opcion[];
+    medios: Opcion[];
+    ahora: string;
+    onClose: () => void;
+}) {
+    const av = gasto.avatar;
+    const form = useForm({
+        motivo: '',
+        fecha: av?.fecha_edicion ?? ahora,
+        categoria_id: av?.categoria_id ?? '',
+        proveedor_id: av?.proveedor_id ?? '',
+        descripcion: gasto.descripcion,
+        importe: gasto.importe,
+        medio: av?.medio_clave ?? '',
+        comprobante_numero: gasto.comprobante_numero ?? '',
+    });
+    const [historial, setHistorial] = useState<FilaHistorial[] | null>(null);
+    useEffect(() => {
+        if (accion !== 'historial') return;
+        fetch(route('panel.avatar.gasto.historial', gasto.id), { headers: { Accept: 'application/json' }, credentials: 'same-origin' })
+            .then((r) => (r.ok ? r.json() : { historial: [] }))
+            .then((r: { historial: FilaHistorial[] }) => setHistorial(r.historial));
+    }, [accion, gasto.id]);
+
+    const errores = Object.entries(form.errors).filter(([campo]) => campo !== 'motivo');
+    const enviar = () => {
+        const opciones = { preserveScroll: true, onSuccess: onClose };
+        if (accion === 'editar') form.put(route('panel.avatar.gasto.editar', gasto.id), opciones);
+        else form.post(route(accion === 'anular' ? 'panel.avatar.gasto.anular' : 'panel.avatar.gasto.recuperar', gasto.id), opciones);
+    };
+    const titulos = { editar: 'Corregir gasto', anular: 'Anular gasto', recuperar: 'Recuperar gasto', historial: 'Historial del gasto' };
+
+    return (
+        <Modal abierto titulo={`MODO AVATAR · ${titulos[accion]}`} onClose={onClose}>
+            <div className="space-y-3 text-sm text-gray-700">
+                <p>
+                    «{gasto.descripcion}» por {moneda(gasto.importe)}
+                    {gasto.anulado && ' (anulado)'}.
+                </p>
+                {accion === 'historial' ? (
+                    historial === null ? (
+                        <p className="text-gray-500">Cargando…</p>
+                    ) : historial.length === 0 ? (
+                        <p className="text-gray-500">Este gasto no tiene intervenciones del MODO AVATAR.</p>
+                    ) : (
+                        <ul className="divide-y divide-gray-100">
+                            {historial.map((h) => (
+                                <li key={h.id} className="py-2">
+                                    <p>
+                                        <strong>{h.operacion}</strong> · gasto #{h.gasto}
+                                        {h.campo && <> · {h.campo}</>}
+                                        {(h.anterior !== null || h.nuevo !== null) && (
+                                            <>
+                                                : <span className="text-gray-500 line-through">{h.anterior ?? 'vacío'}</span> → {h.nuevo ?? 'vacío'}
+                                            </>
+                                        )}
+                                    </p>
+                                    <p className="text-xs text-gray-500">
+                                        N.º {h.id} · {h.fecha} · {h.usuario} · Motivo: {h.motivo}
+                                    </p>
+                                </li>
+                            ))}
+                        </ul>
+                    )
+                ) : (
+                    <>
+                        {accion === 'editar' && (
+                            <>
+                                <p className="text-xs text-gray-600">
+                                    El gasto original se anula (su salida de caja se revierte) y se registra otro con estos datos: no se borra ni se pierde nada.
+                                </p>
+                                <div className="grid gap-3 sm:grid-cols-2">
+                                    <Campo label="Categoría">
+                                        <select value={form.data.categoria_id} onChange={(e) => form.setData('categoria_id', e.target.value)} className={inputClase}>
+                                            <Opciones opciones={categorias.some((c) => c.valor === form.data.categoria_id) ? categorias : [{ valor: form.data.categoria_id, texto: gasto.categoria ?? '—' }, ...categorias]} />
+                                        </select>
+                                    </Campo>
+                                    <Campo label="Importe">
+                                        <input inputMode="decimal" value={form.data.importe} onChange={(e) => form.setData('importe', soloImporte(e.target.value))} className={inputClase} />
+                                    </Campo>
+                                </div>
+                                <Campo label="Descripción">
+                                    <input value={form.data.descripcion} onChange={(e) => form.setData('descripcion', e.target.value)} className={inputClase} maxLength={255} />
+                                </Campo>
+                                <div className="grid gap-3 sm:grid-cols-2">
+                                    <Campo label="Pagado con">
+                                        <select value={form.data.medio} onChange={(e) => form.setData('medio', e.target.value)} className={inputClase}>
+                                            <Opciones opciones={medios} />
+                                        </select>
+                                    </Campo>
+                                    <Campo label="Fecha y hora">
+                                        <input type="datetime-local" value={form.data.fecha} max={ahora} onChange={(e) => form.setData('fecha', e.target.value)} className={inputClase} />
+                                    </Campo>
+                                    <Campo label="Proveedor (opcional)">
+                                        <select value={form.data.proveedor_id} onChange={(e) => form.setData('proveedor_id', e.target.value)} className={inputClase}>
+                                            <Opciones opciones={proveedores} vacia="Ninguno" />
+                                        </select>
+                                    </Campo>
+                                    <Campo label="N.º de comprobante (opcional)">
+                                        <input value={form.data.comprobante_numero} onChange={(e) => form.setData('comprobante_numero', e.target.value)} className={inputClase} maxLength={60} />
+                                    </Campo>
+                                </div>
+                            </>
+                        )}
+                        {accion === 'anular' && <p>El gasto queda anulado y el dinero vuelve a la caja con una reversión. Se puede recuperar.</p>}
+                        {accion === 'recuperar' && <p>Se registra un gasto igual al anulado y el dinero vuelve a salir de la caja. El anulado queda como está, enlazado al nuevo.</p>}
+                        <Campo label="Motivo (obligatorio)" error={form.errors.motivo}>
+                            <textarea value={form.data.motivo} onChange={(e) => form.setData('motivo', e.target.value)} rows={3} className={inputClase} />
+                        </Campo>
+                        {errores.map(([campo, mensaje]) => (
+                            <p key={campo} className="text-xs text-red-600">
+                                {mensaje}
+                            </p>
+                        ))}
+                    </>
+                )}
+                <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">
+                    <button type="button" onClick={onClose} className={botonSecundario}>
+                        {accion === 'historial' ? 'Cerrar' : 'Cancelar'}
+                    </button>
+                    {accion !== 'historial' && (
+                        <button type="button" onClick={enviar} disabled={form.processing || form.data.motivo.trim().length < 5} className={botonPrimario}>
+                            {form.processing ? 'Guardando…' : titulos[accion]}
+                        </button>
+                    )}
+                </div>
+            </div>
+        </Modal>
+    );
+}
+
+function ModalGasto({
+    categorias,
+    proveedores,
+    medios,
+    ahora,
+    alicuotas,
+    onClose,
+}: {
+    alicuotas: AlicuotaOpcion[];
     categorias: Opcion[];
     proveedores: Opcion[];
     medios: Opcion[];
@@ -174,6 +370,8 @@ function ModalGasto({
         medio: string;
         comprobante_numero: string;
         comprobante: File | null;
+        alicuota_id: string;
+        importe_modo: ModoImporte;
     }>({
         fecha: ahora,
         categoria_id: categorias[0]?.valor ?? '',
@@ -183,6 +381,8 @@ function ModalGasto({
         medio: medios[0]?.valor ?? '',
         comprobante_numero: '',
         comprobante: null,
+        alicuota_id: '',
+        importe_modo: '',
     });
     const enviar = () => form.post(route('panel.finanzas.gastos.store'), { preserveScroll: true, forceFormData: true, onSuccess: onClose });
     return (
@@ -204,6 +404,14 @@ function ModalGasto({
                         />
                     </Campo>
                 </div>
+                <DesgloseImpuesto
+                    alicuotas={alicuotas}
+                    valor={{ alicuota_id: form.data.alicuota_id, importe_modo: form.data.importe_modo }}
+                    onChange={(v) => form.setData((d) => ({ ...d, ...v }))}
+                    base={centavos(importeDesdeEntrada(form.data.importe) ?? '0')}
+                    errores={{ alicuota_id: form.errors.alicuota_id, importe_modo: form.errors.importe_modo }}
+                    nombreImporte="el importe del gasto"
+                />
                 <Campo label="Descripción" error={form.errors.descripcion}>
                     <input
                         value={form.data.descripcion}
@@ -253,7 +461,7 @@ function ModalGasto({
                     <button type="button" onClick={onClose} className={botonSecundario}>
                         Cancelar
                     </button>
-                    <button type="button" onClick={enviar} disabled={form.processing} className={botonPrimario}>
+                    <button type="button" onClick={enviar} disabled={form.processing || eleccionIncompleta({ alicuota_id: form.data.alicuota_id, importe_modo: form.data.importe_modo })} className={botonPrimario}>
                         {form.processing ? 'Guardando…' : 'Registrar gasto'}
                     </button>
                 </div>

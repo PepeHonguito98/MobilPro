@@ -4,16 +4,19 @@ namespace App\Http\Controllers\Panel\Finanzas;
 
 use App\Http\Controllers\Controller;
 use App\Models\CajaMovimiento;
+use App\Models\CuentaFinanciera;
 use App\Models\MedioPago;
 use App\Models\User;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
 use App\Support\Demo\ModoDemo;
+use App\Support\Esquema\Etapa1Tesoreria;
 use App\Support\Estadisticas\Periodo;
 use App\Support\Finanzas\Caja;
 use App\Support\Finanzas\Indicadores;
 use App\Support\Finanzas\Informes;
 use App\Support\Finanzas\Tesoreria;
+use App\Support\Tesoreria\Cuentas;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Attributes\Controllers\Middleware;
@@ -46,18 +49,23 @@ class CajaController extends Controller
             ->when($filtros['usuario'] !== '', fn ($w) => $w->where('user_id', (int) $filtros['usuario']));
         $totales = (clone $q)->selectRaw('SUM(CASE WHEN sentido > 0 THEN importe ELSE 0 END) AS entradas, SUM(CASE WHEN sentido < 0 THEN importe ELSE 0 END) AS salidas')->first();
 
+        $cuentas = Etapa1Tesoreria::migrada() ? CuentaFinanciera::query()->pluck('nombre', 'id') : collect();
+
         return Inertia::render('Finanzas/Caja', [
             'filtros' => $filtros,
             'movimientos' => $q->orderByDesc('fecha')->orderByDesc('id')->paginate(40)->withQueryString()->through(fn (CajaMovimiento $m) => [
                 'id' => $m->id, 'fecha' => $m->fecha->format('d/m/Y H:i'), 'tipo' => $m->tipo, 'tipo_texto' => $m->textoTipo(),
                 'sentido' => $m->sentido, 'importe' => Dinero::normalizar($m->getRawOriginal('importe')), 'medio' => MedioPago::nombre($m->medio),
                 'concepto' => $m->concepto, 'observaciones' => $m->observaciones, 'usuario' => $m->usuario?->name, 'estado' => $m->estado(),
+                'cuenta' => ($m->getAttributes()['cuenta_financiera_id'] ?? null) === null ? null : ($cuentas[$m->cuenta_financiera_id] ?? null),
                 'historico' => (bool) $m->historico, 'anulable' => in_array($m->tipo, Tesoreria::MANUALES, true) && $m->estado() === 'vigente',
             ]),
             'totales' => ['entradas' => Dinero::normalizar((string) ($totales->entradas ?? '0')), 'salidas' => Dinero::normalizar((string) ($totales->salidas ?? '0'))],
             'saldos' => Informes::saldosPorMedio(now(CuentaCorriente::ZONA)->format('Y-m-d H:i:s')),
             'opciones' => [
                 'medios' => collect(MedioPago::opciones())->map(fn ($t, $v) => ['valor' => $v, 'texto' => $t])->values(),
+                // Etapa 1: cuentas financieras activas (con su medio) para elegir en un ingreso o ajuste.
+                'cuentas' => collect(Cuentas::listar(true))->map(fn ($c) => ['valor' => (string) $c['id'], 'texto' => $c['nombre'], 'medio' => $c['medio']])->values(),
                 'tipos' => collect(Caja::TIPOS)->map(fn ($t, $v) => ['valor' => $v, 'texto' => $t['texto']])->values(),
                 'usuarios' => User::query()->whereIn('id', CajaMovimiento::query()->select('user_id')->distinct())->orderBy('name')->get(['id', 'name'])
                     ->map(fn ($u) => ['valor' => (string) $u->id, 'texto' => $u->name])->values(),
@@ -70,7 +78,8 @@ class CajaController extends Controller
     public function store(Request $request): RedirectResponse
     {
         $d = $request->validate([
-            'tipo' => ['required', Rule::in(Tesoreria::MANUALES)],
+            'tipo' => ['required', Rule::in(['ingreso', 'ajuste', 'transferencia'])],
+            'cuenta_financiera_id' => ['nullable', 'integer'],
             'importe' => ['required', 'string', 'max:20'],
             'medio' => ['required', 'string'],
             'medio_destino' => ['nullable', 'string'],

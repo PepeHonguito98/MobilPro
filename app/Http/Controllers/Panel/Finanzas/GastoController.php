@@ -8,12 +8,15 @@ use App\Models\Gasto;
 use App\Models\GastoCategoria;
 use App\Models\MedioPago;
 use App\Models\Proveedor;
+use App\Support\Avatar\Gastos;
+use App\Support\Avatar\ModoAvatar;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
 use App\Support\Demo\ModoDemo;
 use App\Support\Estadisticas\Periodo;
 use App\Support\Finanzas\Indicadores;
 use App\Support\Finanzas\Tesoreria;
+use App\Support\Impuestos\Desglose;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Attributes\Controllers\Middleware;
@@ -38,6 +41,7 @@ class GastoController extends Controller
             ->whereBetween('fecha', [$ini, $fin])->when($categoria > 0, fn ($w) => $w->where('categoria_id', $categoria));
         $porCategoria = (clone $q)->whereNull('anulado_at')->selectRaw('categoria_id, SUM(importe) AS total')->groupBy('categoria_id')->pluck('total', 'categoria_id');
         $categorias = GastoCategoria::query()->orderBy('orden')->orderBy('nombre')->get();
+        $avatar = ModoAvatar::activo($request->user());
 
         return Inertia::render('Finanzas/Gastos', [
             'filtros' => ['desde' => $desde->format('Y-m-d'), 'hasta' => $hasta->format('Y-m-d'), 'categoria' => $categoria > 0 ? (string) $categoria : ''],
@@ -46,6 +50,11 @@ class GastoController extends Controller
                 'descripcion' => $g->descripcion, 'importe' => Dinero::normalizar($g->getRawOriginal('importe')), 'medio' => MedioPago::nombre($g->medio),
                 'comprobante' => $g->comprobante !== null, 'comprobante_numero' => $g->comprobante_numero, 'usuario' => $g->usuario?->name,
                 'anulado' => $g->anulado_at !== null, 'anulacion' => $g->anulado_at ? "{$g->anuladoPor?->name}: {$g->anulacion_motivo}" : null,
+                // MODO AVATAR: lo que hace falta para corregir, anular o recuperar el gasto.
+                'avatar' => $avatar ? [
+                    'bloqueo' => Gastos::motivoBloqueo($g), 'recuperable' => Gastos::recuperable($g), 'categoria_id' => (string) $g->categoria_id, 'proveedor_id' => (string) ($g->proveedor_id ?? ''),
+                    'medio_clave' => $g->medio, 'fecha_edicion' => $g->fecha->format('Y-m-d\TH:i'),
+                ] : null,
             ]),
             'total' => Dinero::normalizar((string) ($porCategoria->sum() ?: '0')),
             'por_categoria' => $categorias->filter(fn ($c) => isset($porCategoria[$c->id]))
@@ -54,6 +63,7 @@ class GastoController extends Controller
             'proveedores' => Proveedor::query()->where('activo', true)->orderBy('nombre')->get(['id', 'nombre'])->map(fn ($p) => ['valor' => (string) $p->id, 'texto' => $p->nombre])->values(),
             'medios' => collect(MedioPago::opciones())->map(fn ($t, $v) => ['valor' => $v, 'texto' => $t])->values(),
             'ahora' => now(CuentaCorriente::ZONA)->format('Y-m-d\TH:i'),
+            'alicuotas' => Desglose::opciones(),
             'demo' => ModoDemo::activo(),
         ]);
     }
@@ -69,7 +79,7 @@ class GastoController extends Controller
             'medio' => ['required', 'string'],
             'comprobante_numero' => ['nullable', 'string', 'max:60'],
             'comprobante' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png,webp', 'max:5120'],
-        ]);
+        ] + Desglose::REGLAS);
         $d['importe'] = Dinero::desdeEntrada($d['importe']) ?? '0';
         Tesoreria::gasto($d, $request->file('comprobante'), $request->user());
 

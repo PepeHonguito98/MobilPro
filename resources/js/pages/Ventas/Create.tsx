@@ -11,6 +11,8 @@ import { Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { route } from 'ziggy-js';
 import { Campo, Modal, botonPrimario, botonSecundario, inputClase } from '@/components/clientes/ui';
+import DesgloseImpuesto, { SIN_IMPUESTO, calcularDesglose, eleccionIncompleta } from '@/components/finanzas/DesgloseImpuesto';
+import type { AlicuotaOpcion, EleccionImpuesto } from '@/components/finanzas/DesgloseImpuesto';
 import BuscadorCliente from '@/components/operaciones/BuscadorCliente';
 import BuscadorProducto from '@/components/operaciones/BuscadorProducto';
 import ExcedentePago, { excedenteValido, textoExcedente } from '@/components/operaciones/ExcedentePago';
@@ -28,6 +30,8 @@ type Props = {
     saldo_habilitado?: boolean;
     /** Complemento P01: categorías del inventario; null = base sin la migración (sin selector ni «Otro»). */
     categorias?: Record<string, string> | null;
+    /** Etapa 3A: alícuotas activas para discriminar neto, impuesto y total (vacío = sin la función). */
+    alicuotas?: AlicuotaOpcion[];
 };
 
 /** Complemento P01: además de artículos y equipos, la línea «Otro» (escrita a mano, sin inventario). */
@@ -38,10 +42,11 @@ type Item = { producto: LineaProducto; cantidad: number; precio: string };
 const OTRO = 'otro';
 const EQUIPOS = 'equipos';
 
-export default function Create({ medios, cliente: clienteInicial, saldo_habilitado = false, categorias = null }: Props) {
+export default function Create({ medios, cliente: clienteInicial, saldo_habilitado = false, categorias = null, alicuotas = [] }: Props) {
     const [cliente, setCliente] = useState<ClienteElegido | null>(clienteInicial);
     const [items, setItems] = useState<Item[]>([]);
     const [descuento, setDescuento] = useState('');
+    const [impuesto, setImpuesto] = useState<EleccionImpuesto>(SIN_IMPUESTO);
     const [pagos, setPagos] = useState<{ medio: string; importe: string }[]>([{ medio: 'efectivo', importe: '' }]);
     const [confirmando, setConfirmando] = useState(false);
     // Pago mayor que el total: vuelto o a cuenta del cliente (nunca se decide solo).
@@ -61,7 +66,10 @@ export default function Create({ medios, cliente: clienteInicial, saldo_habilita
     const precioItem = (i: Item) => i.producto.precio ?? importeDesdeEntrada(i.precio) ?? '0.00';
     const subtotal = items.reduce((s, i) => s + centavos(precioItem(i)) * i.cantidad, 0);
     const desc = centavos(importeDesdeEntrada(descuento) ?? '0');
-    const total = Math.max(subtotal - desc, 0);
+    const totalBase = Math.max(subtotal - desc, 0);
+    // Etapa 3A: con importe neto, el total de la venta suma el impuesto (la vista previa; el servidor vuelve a calcular).
+    const desglose = calcularDesglose(totalBase, alicuotas.find((a) => String(a.id) === impuesto.alicuota_id), impuesto.importe_modo);
+    const total = desglose?.total ?? totalBase;
     const pagado = pagos.reduce((s, p) => s + centavos(importeDesdeEntrada(p.importe) ?? '0'), 0);
     const falta = total - pagado;
     // Etapa 22: saldo a favor del cliente como medio de pago (el servidor vuelve a verificar el disponible).
@@ -129,6 +137,8 @@ export default function Create({ medios, cliente: clienteInicial, saldo_habilita
                 : { tipo: i.producto.tipo, id: i.producto.id, cantidad: i.cantidad, precio: i.producto.precio === null ? i.precio : null },
         ),
         descuento: descuento || '0',
+        alicuota_id: impuesto.alicuota_id === '' ? null : Number(impuesto.alicuota_id),
+        importe_modo: impuesto.alicuota_id === '' ? null : impuesto.importe_modo,
         pagos: pagos.filter((p) => p.importe.trim() !== ''),
         excedente: sobra > 0 ? destinoExcedente : null,
     }));
@@ -356,6 +366,14 @@ export default function Create({ medios, cliente: clienteInicial, saldo_habilita
                                 </Campo>
                             </>
                         )}
+                        <DesgloseImpuesto
+                            alicuotas={alicuotas}
+                            valor={impuesto}
+                            onChange={setImpuesto}
+                            base={totalBase}
+                            errores={{ alicuota_id: err.alicuota_id, importe_modo: err.importe_modo }}
+                            nombreImporte="el total de la venta"
+                        />
                         <p className="flex justify-between border-t border-gray-200 pt-2 text-lg font-semibold text-gray-800">
                             <span>Total</span>
                             <span>{moneda(desdeCentavos(total))}</span>
@@ -454,7 +472,8 @@ export default function Create({ medios, cliente: clienteInicial, saldo_habilita
                                 sinPrecio ||
                                 (falta < 0 && (sobra === 0 || !excedenteOk)) ||
                                 (!cliente && falta > 0) ||
-                                usadoSaldo > aFavor
+                                usadoSaldo > aFavor ||
+                                eleccionIncompleta(impuesto)
                             }
                             className={`${botonPrimario} w-full`}
                         >
@@ -483,6 +502,12 @@ export default function Create({ medios, cliente: clienteInicial, saldo_habilita
                         <p className="flex justify-between text-gray-600">
                             <span>Descuento ({data.descuento_motivo || 'sin motivo'})</span>
                             <span>− {moneda(desdeCentavos(desc))}</span>
+                        </p>
+                    )}
+                    {desglose && (
+                        <p className="flex justify-between text-gray-600">
+                            <span>Neto {moneda(desdeCentavos(desglose.neto))} + impuesto</span>
+                            <span>{moneda(desdeCentavos(desglose.impuesto))}</span>
                         </p>
                     )}
                     <p className="flex justify-between text-base font-semibold">

@@ -36,7 +36,9 @@ final class ReinicioDemo
         'simulacion_perfiles_cliente', 'simulacion_escenarios', 'simulacion_intervenciones',
         // Etapa 22: tipos de equipo y su catálogo de fallas son configuración (se siembran al
         // migrar y no se vuelven a crear): se conservan. Las fallas de cada orden sí se borran.
-        'tipos_equipo', 'fallas'];
+        'tipos_equipo', 'fallas',
+        // Etapa 3A: las alícuotas son configuración (sin valores precargados): se conservan. Los desgloses de cada comprobante sí se borran.
+        'alicuotas'];
 
     /** Nombres legibles de las tablas que se informan antes de reiniciar. */
     public const NOMBRES = [

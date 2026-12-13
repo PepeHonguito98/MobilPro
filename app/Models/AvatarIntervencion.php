@@ -20,6 +20,10 @@ class AvatarIntervencion extends Model
         'reversion' => 'Reversión',
         'eliminar' => 'Envío a la papelera',
         'restaurar' => 'Recuperación de la papelera',
+        'cobro' => 'Corrección de cobro',
+        'gasto_editar' => 'Modificación de gasto',
+        'gasto_anular' => 'Anulación de gasto',
+        'gasto_recuperar' => 'Recuperación de gasto',
     ];
 
     protected $table = 'avatar_intervenciones';

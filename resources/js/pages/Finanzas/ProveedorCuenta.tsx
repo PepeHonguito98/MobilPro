@@ -11,6 +11,8 @@ import { useState } from 'react';
 import { route } from 'ziggy-js';
 import { AvisoExito, botonPrimario, botonSecundario, Campo, inputClase, Modal } from '@/components/clientes/ui';
 import { AvisoGestion, ModalMotivo, Opciones, Paginacion, PestanasFinanzas } from '@/components/finanzas/Comun';
+import DesgloseImpuesto, { eleccionIncompleta } from '@/components/finanzas/DesgloseImpuesto';
+import type { AlicuotaOpcion, ModoImporte } from '@/components/finanzas/DesgloseImpuesto';
 import { Cifra } from '@/components/graficos/Graficos';
 import BuscadorProducto from '@/components/operaciones/BuscadorProducto';
 import AdminLayout from '@/layouts/AdminLayout';
@@ -18,6 +20,7 @@ import { usePuede } from '@/lib/permisos';
 import { moneda } from '@/types/clientes';
 import type { MovimientoProveedor, Opcion, SaldoProveedor } from '@/types/finanzas';
 import type { Paginado } from '@/types/inventario';
+import { centavos, importeDesdeEntrada } from '@/types/operaciones';
 import { soloImporte } from '@/lib/importe';
 
 type Props = {
@@ -25,9 +28,11 @@ type Props = {
     movimientos: Paginado<MovimientoProveedor>;
     opciones: { tipos: Opcion[]; comprobantes: Opcion[]; medios: Opcion[]; tipos_item: Opcion[] };
     ahora: string;
+    /** Etapa 3A: alícuotas activas (vacío = sin la función). */
+    alicuotas?: AlicuotaOpcion[];
 };
 
-export default function ProveedorCuenta({ proveedor, movimientos, opciones, ahora }: Props) {
+export default function ProveedorCuenta({ proveedor, movimientos, opciones, ahora, alicuotas = [] }: Props) {
     const puede = usePuede();
     const [alta, setAlta] = useState<string | null>(null);
     const [revertir, setRevertir] = useState<MovimientoProveedor | null>(null);
@@ -132,7 +137,7 @@ export default function ProveedorCuenta({ proveedor, movimientos, opciones, ahor
             <p className="mt-2 text-xs text-gray-500">«+» aumenta la deuda con el proveedor; «−» la reduce.</p>
 
             {alta && (
-                <ModalMovimiento proveedorId={proveedor.id} tipoInicial={alta} opciones={opciones} ahora={ahora} onClose={() => setAlta(null)} />
+                <ModalMovimiento proveedorId={proveedor.id} tipoInicial={alta} opciones={opciones} ahora={ahora} alicuotas={alicuotas} onClose={() => setAlta(null)} />
             )}
             {revertir && (
                 <ModalMotivo
@@ -161,8 +166,10 @@ function ModalMovimiento({
     tipoInicial,
     opciones,
     ahora,
+    alicuotas,
     onClose,
 }: {
+    alicuotas: AlicuotaOpcion[];
     proveedorId: number;
     tipoInicial: string;
     opciones: Props['opciones'];
@@ -179,6 +186,8 @@ function ModalMovimiento({
         importe: string;
         medio: string;
         lineas: Linea[];
+        alicuota_id: string;
+        importe_modo: ModoImporte;
     }>({
         tipo: tipoInicial,
         fecha: ahora,
@@ -189,7 +198,11 @@ function ModalMovimiento({
         importe: '',
         medio: opciones.medios[0]?.valor ?? '',
         lineas: [],
+        alicuota_id: '',
+        importe_modo: '',
     });
+    // El desglose se carga solo en las compras.
+    form.transform((d) => (d.tipo === 'compra' ? d : { ...d, alicuota_id: '', importe_modo: '' as ModoImporte }));
     const tipos = tipoInicial === 'compra' ? opciones.tipos.filter((t) => t.valor === 'compra') : opciones.tipos.filter((t) => t.valor !== 'compra');
     const totalLineas = form.data.lineas.reduce((a, l) => a + l.cantidad * Number(l.costo_unitario.replace(',', '.') || 0), 0);
     const enviar = () => form.post(route('panel.finanzas.proveedores.store', proveedorId), { preserveScroll: true, onSuccess: onClose });
@@ -217,6 +230,18 @@ function ModalMovimiento({
                             placeholder="0,00"
                         />
                     </Campo>
+                    {form.data.tipo === 'compra' && (
+                        <div className="sm:col-span-2">
+                            <DesgloseImpuesto
+                                alicuotas={alicuotas}
+                                valor={{ alicuota_id: form.data.alicuota_id, importe_modo: form.data.importe_modo }}
+                                onChange={(v) => form.setData((d) => ({ ...d, ...v }))}
+                                base={centavos(importeDesdeEntrada(form.data.importe) ?? '0')}
+                                errores={{ alicuota_id: form.errors.alicuota_id, importe_modo: form.errors.importe_modo }}
+                                nombreImporte="el importe de la compra"
+                            />
+                        </div>
+                    )}
                     <Campo label="Fecha" error={form.errors.fecha}>
                         <input
                             type="datetime-local"
@@ -350,7 +375,12 @@ function ModalMovimiento({
                     <button type="button" onClick={onClose} className={botonSecundario}>
                         Cancelar
                     </button>
-                    <button type="button" onClick={enviar} disabled={form.processing} className={botonPrimario}>
+                    <button
+                        type="button"
+                        onClick={enviar}
+                        disabled={form.processing || (form.data.tipo === 'compra' && eleccionIncompleta({ alicuota_id: form.data.alicuota_id, importe_modo: form.data.importe_modo }))}
+                        className={botonPrimario}
+                    >
                         {form.processing ? 'Guardando…' : 'Registrar'}
                     </button>
                 </div>

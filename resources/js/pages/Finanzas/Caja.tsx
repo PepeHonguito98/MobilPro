@@ -159,6 +159,7 @@ export default function Caja({ filtros, movimientos, totales, saldos, opciones, 
                                         </p>
                                         <p className="text-xs text-gray-500">
                                             {m.fecha} · {m.tipo_texto} · {m.medio}
+                                            {m.cuenta && ` · ${m.cuenta}`}
                                             {m.usuario && ` · ${m.usuario}`}
                                         </p>
                                         {m.observaciones && <p className="text-xs text-gray-600">{m.observaciones}</p>}

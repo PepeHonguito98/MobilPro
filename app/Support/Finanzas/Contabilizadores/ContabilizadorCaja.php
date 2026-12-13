@@ -1,0 +1,98 @@
+<?php
+
+namespace App\Support\Finanzas\Contabilizadores;
+
+use App\Support\Clientes\Dinero;
+use App\Support\Esquema\Etapa1Tesoreria;
+use App\Support\Finanzas\Contabilidad;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * Asientos de cada movimiento de caja (cobros, ingresos, gastos, pagos a proveedores,
+ * ajustes y transferencias entre medios). La contrapartida depende del tipo de movimiento.
+ * Una reversión de caja revierte el asiento del movimiento original.
+ */
+final class ContabilizadorCaja
+{
+    public static function ejecutar(ContextoSincronizacion $c): void
+    {
+        $tesoreria = Etapa1Tesoreria::migrada();
+        $acreditaciones = $tesoreria ? DB::table('acreditaciones')->get()->keyBy('operacion') : collect();
+        $socios = $tesoreria ? DB::table('movimientos_socios')->pluck('cuenta_contrapartida_id', 'caja_movimiento_id') : collect();
+        $gastos = DB::table('gastos as g')->join('gasto_categorias as cat', 'cat.id', '=', 'g.categoria_id')->pluck('cat.cuenta_id', 'g.id');
+        foreach (DB::table('caja_movimientos')->orderBy('id')->get() as $m) {
+            $imp = Dinero::normalizar((string) $m->importe);
+            $caja = $c->cuentaCaja($m);
+            $fecha = $c->dia($m->fecha);
+            $par = fn (int $contra) => $m->sentido > 0 ? [[$caja, $imp, '0'], [$contra, '0', $imp]] : [[$contra, $imp, '0'], [$caja, '0', $imp]];
+            switch ($m->tipo) {
+                case 'cobro_venta': case 'cobro_orden': case 'cobro_cuenta':
+                case 'devolucion_orden': case 'devolucion_cuenta': case 'reintegro_venta':
+                    $c->crear("caja:{$m->id}", $fecha, $m->concepto, $par(Contabilidad::cuenta('clientes')));
+                    break;
+                case 'ingreso':
+                    $c->crear("caja:{$m->id}", $fecha, $m->concepto, $par(Contabilidad::cuenta('otros_ingresos')));
+                    break;
+                case 'gasto':
+                    $cuenta = ($m->referencia_type === 'gasto' ? ($gastos[$m->referencia_id] ?? null) : null) ?? Contabilidad::cuenta('faltantes');
+                    $c->crear("caja:{$m->id}", $fecha, $m->concepto, $par((int) $cuenta));
+                    break;
+                case 'pago_proveedor': case 'cobro_proveedor':
+                    $c->crear("caja:{$m->id}", $fecha, $m->concepto, $par(Contabilidad::cuenta('proveedores')));
+                    break;
+                case 'ajuste':
+                    $c->crear("caja:{$m->id}", $fecha, $m->concepto, $par(Contabilidad::cuenta($m->sentido > 0 ? 'sobrantes' : 'faltantes')));
+                    break;
+                case 'transferencia':
+                    if ($m->operacion && $m->sentido > 0) {
+                        $filas = DB::table('caja_movimientos')->where('operacion', $m->operacion)->where('tipo', 'transferencia')->get();
+                        $c->crear("transferencia:{$m->operacion}", $fecha, $m->concepto, $filas->map(fn ($f) => [$c->cuentaCaja($f),
+                            $f->sentido > 0 ? Dinero::normalizar((string) $f->importe) : '0', $f->sentido < 0 ? Dinero::normalizar((string) $f->importe) : '0'])->all());
+                    }
+                    break;
+                case 'aporte': case 'retiro':
+                    // La contrapartida la eligió quien registró el movimiento (criterio del contador).
+                    if (isset($socios[$m->id])) {
+                        $c->crear("caja:{$m->id}", $fecha, $m->concepto, $par((int) $socios[$m->id]));
+                    }
+                    break;
+                case 'acreditacion':
+                    // Una sola fila de la operación genera el asiento: sale el bruto de la cuenta de origen y
+                    // entran el neto al destino, la comisión y las retenciones a las cuentas que se eligieron.
+                    $a = $m->operacion ? $acreditaciones->get($m->operacion) : null;
+                    if ($a && $m->sentido > 0) {
+                        $origen = DB::table('caja_movimientos')->where('operacion', $m->operacion)->where('sentido', -1)->where('tipo', 'acreditacion')->first();
+                        $lineas = [[$caja, Dinero::normalizar((string) $a->neto), '0']];
+                        if (Dinero::esPositivo(Dinero::normalizar((string) $a->comision))) {
+                            $lineas[] = [(int) $a->cuenta_comision_id, Dinero::normalizar((string) $a->comision), '0'];
+                        }
+                        if (Dinero::esPositivo(Dinero::normalizar((string) $a->retenciones))) {
+                            $lineas[] = [(int) $a->cuenta_retencion_id, Dinero::normalizar((string) $a->retenciones), '0'];
+                        }
+                        if ($origen) {
+                            $lineas[] = [$c->cuentaCaja($origen), '0', Dinero::normalizar((string) $a->bruto)];
+                            $c->crear("acreditacion:{$m->operacion}", $fecha, $m->concepto, $lineas);
+                        }
+                    }
+                    break;
+                case 'reversion':
+                    $orig = DB::table('caja_movimientos')->where('id', $m->revierte_id)->first();
+                    if ($orig && $orig->tipo === 'acreditacion') {
+                        // Se revierten las dos filas: el asiento se revierte una sola vez (ya hecho = se omite).
+                        $c->revertir("acreditacion:{$orig->operacion}", "acreditacion_rev:{$orig->operacion}", (string) ($m->observaciones ?? 'Reversión de acreditación'), $fecha);
+                    } elseif ($orig && $orig->tipo === 'transferencia') {
+                        // Se revierten las dos filas: un asiento con ambas reversiones, cuando estén las dos.
+                        $revs = DB::table('caja_movimientos as r')->join('caja_movimientos as o', 'o.id', '=', 'r.revierte_id')
+                            ->where('o.operacion', $orig->operacion)->where('r.tipo', 'reversion')->get(['r.*']);
+                        if ($revs->count() === 2) {
+                            $c->crear("transferencia_rev:{$orig->operacion}", $fecha, $m->concepto, $revs->map(fn ($f) => [$c->cuentaCaja($f),
+                                $f->sentido > 0 ? Dinero::normalizar((string) $f->importe) : '0', $f->sentido < 0 ? Dinero::normalizar((string) $f->importe) : '0'])->all());
+                        }
+                    } elseif ($orig) {
+                        $c->revertir("caja:{$orig->id}", "caja:{$m->id}", (string) ($m->observaciones ?? 'Reversión de caja'), $fecha);
+                    }
+                    break;
+            }
+        }
+    }
+}

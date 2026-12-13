@@ -1,0 +1,121 @@
+<?php
+
+namespace App\Support\Finanzas;
+
+use App\Models\CostoLaboral;
+use App\Models\Gasto;
+use App\Models\Personal;
+use App\Models\User;
+use App\Support\Actividad\RegistroActividad;
+use App\Support\Clientes\Dinero;
+use App\Support\Esquema\Etapa4Nomina;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
+
+/**
+ * Costo laboral de gestión (plan maestro económico, etapa 4). Registra lo que cuesta cada persona en
+ * cada período con los importes que carga una persona: NO calcula sueldos, aportes, cargas, aguinaldos ni
+ * ningún concepto legal, ni sugiere importes. Cada costo se paga como un gasto común (categoría y medio
+ * a elección), así que caja y contabilidad no cambian de circuito. Anular un costo anula su gasto.
+ */
+final class CostoLaboralGestion
+{
+    public static function crearPersona(string $nombre, ?string $puesto, ?int $userId, User $u): Personal
+    {
+        self::exigir();
+        $d = validator(['nombre' => $nombre, 'puesto' => $puesto, 'user_id' => $userId], [
+            'nombre' => ['required', 'string', 'min:2', 'max:120', Rule::unique('personal', 'nombre')], 'puesto' => ['nullable', 'string', 'max:80'],
+            'user_id' => ['nullable', 'integer', Rule::exists('users', 'id'), Rule::unique('personal', 'user_id')],
+        ], ['nombre.unique' => 'Ya existe una persona con ese nombre.', 'user_id.unique' => 'Ese usuario ya tiene su ficha.'])->validate();
+        $p = Personal::create(['nombre' => trim($d['nombre']), 'puesto' => $d['puesto'] ?? null, 'user_id' => $d['user_id'] ?? null, 'activo' => true]);
+        RegistroActividad::registrar('sistema', 'personal_creado', 'info', "Ficha de personal «{$p->nombre}» creada", ['usuario' => $u, 'solo_admin' => true]);
+
+        return $p;
+    }
+
+    public static function activar(Personal $p, bool $activo): void
+    {
+        $p->update(['activo' => $activo]);
+    }
+
+    /**
+     * @param  array{personal_id: int, periodo: string, concepto: string, importe: string, categoria_id: int, medio: string, fecha?: mixed, observaciones?: ?string}  $d
+     */
+    public static function registrar(array $d, User $u): CostoLaboral
+    {
+        self::exigir();
+        $v = validator($d, [
+            'personal_id' => ['required', 'integer'], 'periodo' => ['required', 'date_format:Y-m'], 'concepto' => ['required', 'string', 'min:3', 'max:80'],
+            'observaciones' => ['nullable', 'string', 'max:500'],
+        ], ['periodo.date_format' => 'El período es AAAA-MM.'])->validate();
+        $persona = Personal::query()->where('activo', true)->find((int) $v['personal_id']);
+        if ($persona === null) {
+            throw ValidationException::withMessages(['personal_id' => 'Elegí una persona activa.']);
+        }
+        $importe = Dinero::normalizar((string) ($d['importe'] ?? '0'));
+        if (! Dinero::esPositivo($importe)) {
+            throw ValidationException::withMessages(['importe' => 'El importe tiene que ser mayor que cero.']);
+        }
+
+        return DB::transaction(function () use ($v, $d, $persona, $importe, $u) {
+            $gasto = Tesoreria::gasto(['categoria_id' => $d['categoria_id'] ?? null, 'descripcion' => "Costo laboral {$v['periodo']}: {$persona->nombre} · {$v['concepto']}",
+                'importe' => $importe, 'medio' => $d['medio'] ?? null, 'fecha' => $d['fecha'] ?? null], null, $u);
+
+            return CostoLaboral::create(['personal_id' => $persona->id, 'periodo' => $v['periodo'], 'concepto' => trim($v['concepto']), 'importe' => $importe,
+                'gasto_id' => $gasto->id, 'observaciones' => $v['observaciones'] ?? null, 'user_id' => $u->id]);
+        });
+    }
+
+    public static function anular(CostoLaboral $c, string $motivo, User $u): void
+    {
+        DB::transaction(function () use ($c, $motivo, $u) {
+            $c = CostoLaboral::query()->lockForUpdate()->findOrFail($c->id);
+            if ($c->anulado_at !== null) {
+                throw ValidationException::withMessages(['motivo' => 'Este costo ya está anulado.']);
+            }
+            if ($c->gasto_id !== null && ($g = Gasto::query()->find($c->gasto_id)) && $g->anulado_at === null) {
+                Tesoreria::anularGasto($g, $motivo, $u);
+            }
+            $c->update(['anulado_at' => now(), 'anulacion_motivo' => mb_substr(trim($motivo), 0, 255)]);
+        });
+    }
+
+    /**
+     * Costo por persona en un rango de períodos (AAAA-MM), sin anulados.
+     *
+     * @return array{filas: list<array{id: int, nombre: string, puesto: ?string, total: string, periodos: array<string, string>}>, periodos: list<string>, total: string}
+     */
+    public static function resumen(string $desde, string $hasta): array
+    {
+        if (! Etapa4Nomina::migrada()) {
+            return ['filas' => [], 'periodos' => [], 'total' => '0.00'];
+        }
+        $costos = CostoLaboral::query()->whereNull('anulado_at')->whereBetween('periodo', [$desde, $hasta])->get(['personal_id', 'periodo', 'importe']);
+        $periodos = $costos->pluck('periodo')->unique()->sort()->values()->all();
+        $filas = [];
+        $total = '0.00';
+        foreach ($costos->groupBy('personal_id') as $id => $items) {
+            $p = Personal::query()->find($id);
+            $por = [];
+            $suma = '0.00';
+            foreach ($items as $c) {
+                $imp = Dinero::normalizar((string) $c->getRawOriginal('importe'));
+                $por[$c->periodo] = Dinero::sumar($por[$c->periodo] ?? '0.00', $imp);
+                $suma = Dinero::sumar($suma, $imp);
+            }
+            $filas[] = ['id' => (int) $id, 'nombre' => $p?->nombre ?? '—', 'puesto' => $p?->puesto, 'total' => $suma, 'periodos' => $por];
+            $total = Dinero::sumar($total, $suma);
+        }
+        usort($filas, fn ($a, $b) => strcmp($a['nombre'], $b['nombre']));
+
+        return ['filas' => $filas, 'periodos' => $periodos, 'total' => $total];
+    }
+
+    private static function exigir(): void
+    {
+        if (! Etapa4Nomina::migrada()) {
+            throw ValidationException::withMessages(['nombre' => 'Esta base todavía no tiene el costo laboral preparado.']);
+        }
+    }
+}

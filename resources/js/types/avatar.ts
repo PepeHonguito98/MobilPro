@@ -5,7 +5,7 @@ export type Intervencion = {
     fecha: string;
     usuario: string;
     entorno: string;
-    modulo: Modulo;
+    modulo: Modulo | 'gasto';
     modulo_id: number;
     referencia: string;
     operacion: string;

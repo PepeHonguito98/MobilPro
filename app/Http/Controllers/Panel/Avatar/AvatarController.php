@@ -6,10 +6,14 @@ use App\Http\Controllers\Controller;
 use App\Models\Auditoria;
 use App\Models\AvatarIntervencion;
 use App\Models\ClienteMovimiento;
+use App\Models\Gasto;
+use App\Models\MedioPago;
 use App\Models\OrdenCotizacion;
+use App\Models\OrdenPago;
 use App\Models\OrdenReparacion;
 use App\Models\Venta;
 use App\Support\Avatar\Edicion;
+use App\Support\Avatar\Gastos;
 use App\Support\Avatar\Importes;
 use App\Support\Avatar\Intervencion;
 use App\Support\Avatar\ModoAvatar;
@@ -17,6 +21,7 @@ use App\Support\Avatar\Papelera;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
 use App\Support\Demo\Entorno;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Attributes\Controllers\Middleware;
@@ -86,6 +91,8 @@ class AvatarController extends Controller
             'estados' => $orden ? OrdenReparacion::ESTADOS : null,
             'importes' => $this->importes($base),
             'bloqueo_importes' => $orden ? null : Importes::bloqueoVenta($base),
+            'cobros' => $orden ? Importes::cobrosCorregibles($base)->map(fn ($p) => ['id' => $p->id, 'fecha' => $p->fecha->setTimezone(CuentaCorriente::ZONA)->format('d/m/Y H:i'), 'medio' => MedioPago::nombre($p->medio),
+                'importe' => Dinero::normalizar($p->getRawOriginal('importe')), 'tipo' => OrdenPago::TIPOS[$p->tipo] ?? $p->tipo])->values() : [],
             'movimientos' => $movimientos->map(fn ($m) => [
                 'id' => $m->id, 'fecha' => $m->fecha->format('d/m/Y H:i'), 'tipo' => ClienteMovimiento::textoTipo($m->tipo), 'concepto' => $m->concepto,
                 'cliente' => $m->cliente?->nombreCompleto(), 'importe' => Dinero::normalizar($m->getRawOriginal('importe')), 'signo' => $m->signo,
@@ -143,6 +150,65 @@ class AvatarController extends Controller
         Importes::cambiar($base, $doc, $datos['lineas'], $datos['descuento'] ?? '0', $this->intervencion($request));
 
         return back()->with('success', 'Importe corregido.');
+    }
+
+    /** Corrige el importe de un cobro de una orden: revierte el original y registra otro (nada se edita ni se borra). */
+    public function cobro(Request $request, string $modulo, int $id): RedirectResponse
+    {
+        $this->exigir($request);
+        abort_unless($modulo === 'orden', 404);
+        $datos = $request->validate([
+            'motivo' => ['required', 'string', 'max:450'],
+            'pago' => ['required', 'integer'],
+            'importe' => ['required', 'string', 'max:20'],
+        ]);
+        Importes::corregirCobro($this->base($modulo, $id), $datos['pago'], $datos['importe'], $this->intervencion($request));
+
+        return back()->with('success', 'Cobro corregido: el saldo y el estado de pago se recalcularon.');
+    }
+
+    /** Corrige un gasto de la caja (revierte su salida y registra otra con los datos correctos). */
+    public function gastoEditar(Request $request, Gasto $gasto): RedirectResponse
+    {
+        $this->exigir($request);
+        $d = $request->validate([
+            'motivo' => ['required', 'string', 'max:450'],
+            'fecha' => ['nullable', 'date_format:Y-m-d\TH:i'],
+            'categoria_id' => ['required', 'integer'],
+            'proveedor_id' => ['nullable', 'integer', Rule::exists('proveedores', 'id')],
+            'descripcion' => ['required', 'string', 'min:3', 'max:255'],
+            'importe' => ['required', 'string', 'max:20'],
+            'medio' => ['required', 'string'],
+            'comprobante_numero' => ['nullable', 'string', 'max:60'],
+        ]);
+        $nuevo = Gastos::editar($gasto, $d, $this->intervencion($request));
+
+        return back()->with('success', "Gasto corregido: el original quedó anulado y se registró el gasto #{$nuevo->id}. La caja y la contabilidad quedaron al día.");
+    }
+
+    public function gastoAnular(Request $request, Gasto $gasto): RedirectResponse
+    {
+        $this->exigir($request);
+        $request->validate(['motivo' => ['required', 'string', 'max:450']]);
+        Gastos::anular($gasto, $this->intervencion($request));
+
+        return back()->with('success', 'Gasto anulado: el dinero volvió a la caja con una reversión. Se puede recuperar.');
+    }
+
+    public function gastoRecuperar(Request $request, Gasto $gasto): RedirectResponse
+    {
+        $this->exigir($request);
+        $request->validate(['motivo' => ['required', 'string', 'max:450']]);
+        $nuevo = Gastos::recuperar($gasto, $this->intervencion($request));
+
+        return back()->with('success', "Gasto recuperado: se registró el gasto #{$nuevo->id} y volvió a salir de la caja.");
+    }
+
+    public function gastoHistorial(Request $request, Gasto $gasto): JsonResponse
+    {
+        $this->exigir($request);
+
+        return response()->json(['historial' => Gastos::historial($gasto)->values()]);
     }
 
     /** Reversión de UN movimiento: exige la palabra de confirmación. */
@@ -240,6 +306,7 @@ class AvatarController extends Controller
             isset($v['total']) => Dinero::formatear($v['total']),
             isset($v['importe']) => Dinero::formatear($v['importe']),
             array_key_exists('valor', $v) => $v['texto'] ?? null,
+            isset($v['texto']) => $v['texto'],
             default => null,
         };
 
@@ -247,7 +314,7 @@ class AvatarController extends Controller
             'id' => $x->id, 'fecha' => self::hora($x->created_at), 'usuario' => $x->usuario, 'entorno' => $x->entorno, 'modulo' => $x->modulo, 'modulo_id' => $x->modulo_id,
             'referencia' => $x->referencia, 'operacion' => AvatarIntervencion::OPERACIONES[$x->operacion] ?? $x->operacion,
             'campo' => match ($x->operacion) {
-                'editar' => Edicion::etiquetaDe($x->entidad, $x->campo), 'reversion' => $x->campo, default => null
+                'editar' => Edicion::etiquetaDe($x->entidad, $x->campo), 'reversion', 'gasto_editar' => $x->campo, default => null
             },
             'anterior' => $texto($x->anterior), 'nuevo' => $x->operacion === 'reversion' ? 'Revertido' : $texto($x->nuevo),
             'motivo' => $x->motivo, 'recupera_id' => $x->recupera_id,

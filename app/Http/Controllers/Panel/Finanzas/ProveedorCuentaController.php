@@ -10,6 +10,7 @@ use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
 use App\Support\Finanzas\Costos;
 use App\Support\Finanzas\Tesoreria;
+use App\Support\Impuestos\Desglose;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Attributes\Controllers\Middleware;
@@ -68,6 +69,7 @@ class ProveedorCuentaController extends Controller
                 'tipos_item' => collect(Costos::TIPOS)->map(fn ($t, $v) => ['valor' => $v, 'texto' => $t])->values(),
             ],
             'ahora' => now(CuentaCorriente::ZONA)->format('Y-m-d\TH:i'),
+            'alicuotas' => Desglose::opciones(),
         ]);
     }
 
@@ -88,7 +90,7 @@ class ProveedorCuentaController extends Controller
             'lineas.*.descripcion' => ['nullable', 'string', 'max:120'],
             'lineas.*.cantidad' => ['required', 'integer', 'min:1', 'max:100000'],
             'lineas.*.costo_unitario' => ['required', 'string', 'max:20'],
-        ], ['medio.required_if' => 'Elegí con qué medio se pagó.']);
+        ] + Desglose::REGLAS, ['medio.required_if' => 'Elegí con qué medio se pagó.']);
         $d['importe'] = Dinero::desdeEntrada($d['importe']) ?? '0';
         Tesoreria::movimientoProveedor($proveedor, $d, $request->user());
 

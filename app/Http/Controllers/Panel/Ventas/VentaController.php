@@ -22,6 +22,7 @@ use App\Support\Clientes\Dinero;
 use App\Support\Clientes\Excedente;
 use App\Support\Esquema\Etapa22;
 use App\Support\Esquema\P01Complemento;
+use App\Support\Impuestos\Desglose;
 use App\Support\Permisos\VistaPreviaRol;
 use App\Support\Ventas\Devoluciones;
 use App\Support\Ventas\RegistroVentas;
@@ -111,6 +112,8 @@ class VentaController extends Controller
 
         return Inertia::render('Ventas/Create', [
             'medios' => MedioPago::opciones(),
+            // Etapa 3A: alícuotas activas para discriminar neto, impuesto y total (vacío en una base sin migrar).
+            'alicuotas' => Desglose::opciones(),
             // Etapa 22: el saldo a favor del cliente se puede usar como medio (sin caja) en bases migradas.
             'saldo_habilitado' => Etapa22::migrada(),
             // Complemento P01: categorías del inventario para el selector y la opción «Otro» (null sin la migración).
@@ -151,7 +154,7 @@ class VentaController extends Controller
             'excedente' => ['nullable', Rule::in(array_keys(Excedente::DESTINOS))],
             'pagos.*.importe' => ['required', 'regex:/^\d{1,12}\.\d{2}$/'],
             'observaciones' => ['nullable', 'string', 'max:2000'],
-        ], [
+        ] + Desglose::REGLAS, [
             'lineas.required' => 'Agregá al menos un producto.',
             'lineas.min' => 'Agregá al menos un producto.',
             'lineas.*.descripcion.required' => 'Escribí qué se vende en la línea «Otro».',
@@ -186,6 +189,8 @@ class VentaController extends Controller
             'venta' => self::fila($venta) + [
                 'subtotal' => Dinero::normalizar($venta->getRawOriginal('subtotal')),
                 'descuento' => Dinero::normalizar($venta->getRawOriginal('descuento')),
+                // Etapa 3A: desglose neto / impuesto / total, si se registró (vacío = no discriminado).
+                'desglose' => Desglose::deComprobante($venta),
                 'descuento_motivo' => $venta->descuento_motivo,
                 'descuento_autorizado_por' => $venta->descuento_autorizado_por,
                 'observaciones' => $venta->observaciones,

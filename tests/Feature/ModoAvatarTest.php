@@ -12,16 +12,19 @@ use App\Models\CajaMovimiento;
 use App\Models\Cliente;
 use App\Models\ClienteMovimiento;
 use App\Models\Dispositivo;
+use App\Models\OrdenPago;
 use App\Models\OrdenReparacion;
 use App\Models\User;
 use App\Models\Venta;
 use App\Support\Avatar\ModoAvatar;
 use App\Support\Clientes\CuentaCorriente;
+use App\Support\Clientes\Dinero;
 use App\Support\Demo\ModoDemo;
 use App\Support\Demo\PreparadorDemo;
 use App\Support\Finanzas\Conciliacion;
 use App\Support\Finanzas\Contabilidad;
 use App\Support\Ordenes\Cotizaciones;
+use App\Support\Ordenes\PagosOrden;
 use App\Support\Ventas\RegistroVentas;
 use Illuminate\Support\Facades\DB;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -404,6 +407,56 @@ test('revertir exige confirmación y revierte un solo movimiento con su caja', f
     avComo()->post($ruta, ['movimiento' => $v->cargo_movimiento_id, 'motivo' => 'x', 'confirmacion' => 'REVERTIR'])->assertSessionHasErrors('movimiento');
     avComo()->post(route('panel.avatar.revertir', ['venta', $v->id]), ['movimiento' => $v->cargo_movimiento_id, 'motivo' => 'x', 'confirmacion' => 'REVERTIR'])->assertSessionHasErrors('movimiento');
     avConcilia();
+});
+
+test('corregir un cobro de una orden entregada de $1 a $28.000 deja el saldo en cero', function () {
+    $o = e17Orden($this->admin);
+    e17CotizarYAprobar($o, $this->admin, '28000');
+    avComo()->post(route('panel.ordenes.pagos', $o), ['importe' => '1', 'medio' => 'efectivo'])->assertSessionHasNoErrors();
+    $o = avEntregar($o);
+    expect($o->entrega->saldo_pendiente)->toBe('27999.00');
+    $pago = OrdenPago::where('orden_id', $o->id)->sole();
+    $ruta = route('panel.avatar.cobro', ['orden', $o->id]);
+    $cajaAntes = CajaMovimiento::count();
+
+    avComo()->put($ruta, ['pago' => $pago->id, 'importe' => '28000', 'motivo' => ''])->assertSessionHasErrors('motivo');
+    avComo()->put($ruta, ['pago' => $pago->id, 'importe' => '0', 'motivo' => 'Error de tipeo'])->assertSessionHasErrors('importe');
+    avComo()->put($ruta, ['pago' => $pago->id, 'importe' => '1', 'motivo' => 'Error de tipeo'])->assertSessionHasErrors('importe');
+    avComo()->put($ruta, ['pago' => $pago->id, 'importe' => '30000', 'motivo' => 'Error de tipeo'])->assertSessionHasErrors('importe');
+    expect(CajaMovimiento::count())->toBe($cajaAntes)->and(OrdenPago::where('orden_id', $o->id)->count())->toBe(1);
+
+    avComo()->put($ruta, ['pago' => $pago->id, 'importe' => '28000', 'motivo' => 'Error de tipeo'])->assertSessionHasNoErrors();
+
+    $o = $o->fresh();
+    $resumen = PagosOrden::resumen($o);
+    expect($resumen['pagado'])->toBe('28000.00')->and($resumen['saldo'])->toBe('0.00')->and($resumen['historial'])->toHaveCount(1)
+        ->and($resumen['historial'][0]['importe'])->toBe('28000.00')
+        ->and(CuentaCorriente::totalesDeOrigen($o)['pendiente'])->toBe('0.00')
+        ->and($o->entrega->importe_pagado)->toBe('28000.00')->and($o->entrega->saldo_pendiente)->toBe('0.00');
+    // El cobro original no se tocó: sigue en el libro, revertido, con su caja revertida y otro cobro vigente.
+    expect(OrdenPago::where('orden_id', $o->id)->count())->toBe(2)->and(Dinero::normalizar($pago->fresh()->getRawOriginal('importe')))->toBe('1.00')
+        ->and(ClienteMovimiento::find($pago->cliente_movimiento_id)->reversion()->exists())->toBeTrue()
+        ->and(CajaMovimiento::where('tipo', 'reversion')->count())->toBe(1);
+    $x = AvatarIntervencion::where('operacion', 'cobro')->sole();
+    expect($x->motivo)->toBe('Error de tipeo')->and($x->anterior['importe'])->toBe('1.00')->and($x->nuevo['importe'])->toBe('28000.00')->and($x->referencia)->toBe($o->numero);
+    // El cobro ya revertido no se vuelve a corregir.
+    avComo()->put($ruta, ['pago' => $pago->id, 'importe' => '5', 'motivo' => 'Otra vez'])->assertSessionHasErrors('pago');
+    avConcilia();
+});
+
+test('corregir un cobro solo lo hace el Programador con el modo encendido y sobre su propia orden', function () {
+    $o = e17Orden($this->admin);
+    e17CotizarYAprobar($o, $this->admin, '10000');
+    avComo()->post(route('panel.ordenes.pagos', $o), ['importe' => '1', 'medio' => 'efectivo'])->assertSessionHasNoErrors();
+    $pago = OrdenPago::where('orden_id', $o->id)->sole();
+    $otra = e17Orden($this->admin);
+    $u = e17Usuario('vendedor');
+    avEncender($u);
+
+    avComo($u)->put(route('panel.avatar.cobro', ['orden', $o->id]), ['pago' => $pago->id, 'importe' => '10000', 'motivo' => 'x'])->assertForbidden();
+    avComo()->put(route('panel.avatar.cobro', ['orden', $otra->id]), ['pago' => $pago->id, 'importe' => '10000', 'motivo' => 'x'])->assertSessionHasErrors('pago');
+    avComo()->put(route('panel.avatar.cobro', ['venta', 1]), ['pago' => $pago->id, 'importe' => '10000', 'motivo' => 'x'])->assertNotFound();
+    expect(OrdenPago::where('orden_id', $o->id)->count())->toBe(1);
 });
 
 test('revertir el cargo de una orden entregada también corrige la contabilidad', function () {

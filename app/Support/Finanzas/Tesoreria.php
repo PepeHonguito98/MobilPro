@@ -3,6 +3,7 @@
 namespace App\Support\Finanzas;
 
 use App\Models\CajaMovimiento;
+use App\Models\CuentaFinanciera;
 use App\Models\Gasto;
 use App\Models\GastoCategoria;
 use App\Models\MedioPago;
@@ -12,6 +13,7 @@ use App\Models\User;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
 use App\Support\Demo\ModoDemo;
+use App\Support\Impuestos\Desglose;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -25,14 +27,17 @@ use Illuminate\Validation\ValidationException;
 final class Tesoreria
 {
     /** Tipos de caja que se registran y revierten desde la pantalla de Caja. */
-    public const MANUALES = ['ingreso', 'ajuste', 'transferencia'];
+    public const MANUALES = ['ingreso', 'ajuste', 'transferencia', 'acreditacion', 'aporte', 'retiro'];
+
+    /** Movimientos de dos filas con la misma operación (se anulan juntos). */
+    private const PARES = ['transferencia', 'acreditacion'];
 
     // ------------------------------------------------------------------ 19A Caja
 
     public static function ingreso(array $d, User $u): CajaMovimiento
     {
         return Caja::registrar(['tipo' => 'ingreso', 'importe' => $d['importe'], 'medio' => $d['medio'], 'concepto' => $d['concepto'],
-            'observaciones' => $d['observaciones'] ?? null, 'fecha' => $d['fecha'] ?? null], $u);
+            'observaciones' => $d['observaciones'] ?? null, 'fecha' => $d['fecha'] ?? null, 'cuenta_financiera_id' => $d['cuenta_financiera_id'] ?? null], $u);
     }
 
     /** Ajuste (sobrante +1 o faltante −1), siempre con motivo. */
@@ -43,23 +48,45 @@ final class Tesoreria
         }
 
         return Caja::registrar(['tipo' => 'ajuste', 'sentido' => (int) $d['sentido'] > 0 ? 1 : -1, 'importe' => $d['importe'], 'medio' => $d['medio'],
-            'concepto' => $d['concepto'], 'observaciones' => trim($d['observaciones']), 'fecha' => $d['fecha'] ?? null], $u);
+            'concepto' => $d['concepto'], 'observaciones' => trim($d['observaciones']), 'fecha' => $d['fecha'] ?? null,
+            'cuenta_financiera_id' => $d['cuenta_financiera_id'] ?? null], $u);
     }
 
-    /** Transferencia entre medios: dos filas con la misma operación (sale de uno, entra al otro). */
+    /**
+     * Transferencia: dos filas con la misma operación (sale de un lado, entra al otro). Entre medios
+     * (como siempre) o, con la tesorería migrada, entre dos cuentas financieras (cuenta_origen_id y
+     * cuenta_destino_id): cada fila usa el medio de su cuenta.
+     */
     public static function transferencia(array $d, User $u): string
     {
-        if (($d['medio'] ?? null) === ($d['medio_destino'] ?? null)) {
-            throw ValidationException::withMessages(['medio_destino' => 'Elegí un medio de destino distinto del de origen.']);
-        }
-        Caja::exigirMedio($d['medio_destino'] ?? null);
-
-        return DB::transaction(function () use ($d, $u) {
-            $op = Caja::nuevaOperacion();
+        $origen = $d['cuenta_origen_id'] ?? null;
+        $destino = $d['cuenta_destino_id'] ?? null;
+        if ($origen !== null || $destino !== null) {
+            if ($origen === null || $destino === null || (int) $origen === (int) $destino) {
+                throw ValidationException::withMessages(['cuenta_destino_id' => 'Elegí dos cuentas distintas: la de origen y la de destino.']);
+            }
+            $cuentas = CuentaFinanciera::query()->where('activa', true)->whereIn('id', [(int) $origen, (int) $destino])->get()->keyBy('id');
+            if ($cuentas->count() !== 2) {
+                throw ValidationException::withMessages(['cuenta_destino_id' => 'Elegí cuentas financieras activas.']);
+            }
+            $filas = [[-1, $cuentas[(int) $origen]], [1, $cuentas[(int) $destino]]];
+            $concepto = "Transferencia de {$cuentas[(int) $origen]->nombre} a {$cuentas[(int) $destino]->nombre}";
+        } else {
+            if (($d['medio'] ?? null) === ($d['medio_destino'] ?? null)) {
+                throw ValidationException::withMessages(['medio_destino' => 'Elegí un medio de destino distinto del de origen.']);
+            }
+            Caja::exigirMedio($d['medio_destino'] ?? null);
+            $filas = [[-1, null, $d['medio']], [1, null, $d['medio_destino']]];
             $concepto = 'Transferencia de '.MedioPago::nombre($d['medio']).' a '.MedioPago::nombre($d['medio_destino']);
-            foreach ([[-1, $d['medio']], [1, $d['medio_destino']]] as [$sentido, $medio]) {
-                Caja::registrar(['tipo' => 'transferencia', 'sentido' => $sentido, 'importe' => $d['importe'], 'medio' => $medio,
-                    'concepto' => $concepto, 'observaciones' => $d['observaciones'] ?? null, 'operacion' => $op, 'fecha' => $d['fecha'] ?? null], $u);
+        }
+
+        return DB::transaction(function () use ($d, $u, $filas, $concepto) {
+            $op = Caja::nuevaOperacion();
+            foreach ($filas as $fila) {
+                [$sentido, $cuenta] = $fila;
+                Caja::registrar(['tipo' => 'transferencia', 'sentido' => $sentido, 'importe' => $d['importe'], 'medio' => $cuenta?->medio ?? $fila[2],
+                    'concepto' => $concepto, 'observaciones' => $d['observaciones'] ?? null, 'operacion' => $op, 'fecha' => $d['fecha'] ?? null,
+                    'cuenta_financiera_id' => $cuenta?->id], $u);
             }
 
             return $op;
@@ -76,8 +103,8 @@ final class Tesoreria
             throw ValidationException::withMessages(['motivo' => 'Explicá por qué se anula.']);
         }
         DB::transaction(function () use ($m, $motivo, $u) {
-            $filas = $m->tipo === 'transferencia' && $m->operacion
-                ? CajaMovimiento::query()->where('operacion', $m->operacion)->where('tipo', 'transferencia')->get()
+            $filas = in_array($m->tipo, self::PARES, true) && $m->operacion
+                ? CajaMovimiento::query()->where('operacion', $m->operacion)->where('tipo', $m->tipo)->get()
                 : collect([$m]);
             foreach ($filas as $f) {
                 Caja::revertir($f, trim($motivo), $u);
@@ -98,10 +125,13 @@ final class Tesoreria
             throw ValidationException::withMessages(['importe' => 'El importe tiene que ser mayor que cero.']);
         }
         Caja::exigirMedio($d['medio'] ?? null);
+        // Etapa 3A: la alícuota se elige a mano en cada gasto; con importe neto, el total suma el impuesto.
+        $desglose = Desglose::plan($importe, $d['alicuota_id'] ?? null, $d['importe_modo'] ?? null);
+        $importe = $desglose['total'] ?? $importe;
         $ruta = $archivo ? self::guardarComprobante($archivo, 'gastos') : null;
 
         try {
-            return DB::transaction(function () use ($d, $u, $categoria, $importe, $ruta) {
+            return DB::transaction(function () use ($d, $u, $categoria, $importe, $ruta, $desglose) {
                 $g = Gasto::create([
                     'fecha' => CuentaCorriente::fecha($d['fecha'] ?? null), 'categoria_id' => $categoria->id, 'proveedor_id' => $d['proveedor_id'] ?? null,
                     'descripcion' => trim($d['descripcion']), 'importe' => $importe, 'medio' => $d['medio'], 'comprobante' => $ruta,
@@ -110,6 +140,9 @@ final class Tesoreria
                 $caja = Caja::registrar(['tipo' => 'gasto', 'importe' => $importe, 'medio' => $d['medio'], 'concepto' => "{$categoria->nombre}: {$g->descripcion}",
                     'referencia' => $g, 'fecha' => $g->fecha->format('Y-m-d H:i:s')], $u);
                 $g->forceFill(['caja_movimiento_id' => $caja->id])->save();
+                if ($desglose !== null) {
+                    Desglose::registrar($g, $desglose['lineas'], $desglose['total'], $u);
+                }
 
                 return $g;
             });
@@ -158,8 +191,14 @@ final class Tesoreria
         if ($tipo === 'pago') {
             Caja::exigirMedio($d['medio'] ?? null);
         }
+        // Etapa 3A: el desglose se carga en las compras, con la alícuota elegida a mano.
+        if ($tipo !== 'compra' && ($d['alicuota_id'] ?? null) !== null && ($d['alicuota_id'] ?? '') !== '') {
+            throw ValidationException::withMessages(['alicuota_id' => 'El desglose impositivo se carga solo en las compras.']);
+        }
+        $desglose = $tipo === 'compra' ? Desglose::plan($importe, $d['alicuota_id'] ?? null, $d['importe_modo'] ?? null) : null;
+        $importe = $desglose['total'] ?? $importe;
 
-        return DB::transaction(function () use ($p, $d, $u, $tipo, $importe) {
+        return DB::transaction(function () use ($p, $d, $u, $tipo, $importe, $desglose) {
             $lineas = $tipo === 'compra' ? self::lineasCompra($d['lineas'] ?? []) : null;
             $m = ProveedorMovimiento::create([
                 'proveedor_id' => $p->id, 'tipo' => $tipo, 'fecha' => CuentaCorriente::fecha($d['fecha'] ?? null),
@@ -176,6 +215,9 @@ final class Tesoreria
             }
             foreach ($lineas ?? [] as $l) {
                 Costos::registrar($l['tipo'], (int) $l['id'], $l['costo_unitario'], $u, 'compra', $m->id, "Compra a {$p->nombre}");
+            }
+            if ($desglose !== null) {
+                Desglose::registrar($m, $desglose['lineas'], $desglose['total'], $u);
             }
 
             return $m;

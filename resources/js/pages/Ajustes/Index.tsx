@@ -19,6 +19,8 @@ import { useState } from 'react';
 import { route } from 'ziggy-js';
 import { AvisoExito, Campo, botonPrimario, botonSecundario, inputClase } from '@/components/clientes/ui';
 import Seccion from '@/components/ui/Seccion';
+import AlicuotasAjustes from '@/components/ajustes/Alicuotas';
+import type { AlicuotaAjuste } from '@/components/ajustes/Alicuotas';
 import IdentidadVisual from '@/components/ajustes/IdentidadVisual';
 import TiposEquipoAjustes from '@/components/ajustes/TiposEquipo';
 import type { TipoEquipoAjuste } from '@/components/ajustes/TiposEquipo';
@@ -69,6 +71,10 @@ type Props = {
     puede_sistema: boolean;
     puede_negocio: boolean;
     puede_usuarios: boolean;
+    /** Etapa 3A: alícuotas del desglose impositivo. */
+    puede_impuestos?: boolean;
+    alicuotas_disponible?: boolean;
+    alicuotas?: AlicuotaAjuste[];
     apariencia: AparienciaAjustes;
     tipos_trabajo: TipoTrabajo[];
     grupos_trabajo: Record<string, string>;
@@ -89,6 +95,9 @@ export default function Index({
     puede_sistema,
     puede_negocio,
     puede_usuarios,
+    puede_impuestos = false,
+    alicuotas_disponible = false,
+    alicuotas = [],
     apariencia,
     tipos_trabajo,
     grupos_trabajo,
@@ -131,6 +140,9 @@ export default function Index({
                     puede={puede_negocio}
                 />
                 <MediosPagoAjustes medios={medios_pago} puede={puede_negocio} recargos={recargos_disponibles} base={medios_base} />
+                {(puede_impuestos || alicuotas.length > 0) && (
+                    <AlicuotasAjustes alicuotas={alicuotas} disponible={alicuotas_disponible} puede={puede_impuestos} />
+                )}
                 <TelefonosAjustes reglas={telefonos} puede={puede_negocio} />
                 <AjustesAvanzados negocio={negocio} puede={puede_negocio} />
                 <Seccion titulo="Entorno DEMO" abierta={false} resumen={demo_disponible ? 'Preparada' : 'Sin preparar'}>

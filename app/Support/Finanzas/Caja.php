@@ -8,6 +8,8 @@ use App\Models\MedioPago;
 use App\Models\User;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
+use App\Support\Esquema\Etapa1Tesoreria;
+use App\Support\Tesoreria\Cuentas;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -34,7 +36,14 @@ final class Caja
         'gasto' => ['texto' => 'Gasto', 'sentido' => -1],
         'pago_proveedor' => ['texto' => 'Pago a proveedor', 'sentido' => -1],
         'cobro_proveedor' => ['texto' => 'Reintegro de proveedor', 'sentido' => 1],
-        'transferencia' => ['texto' => 'Transferencia entre medios', 'sentido' => null],
+        'transferencia' => ['texto' => 'Transferencia entre cuentas o medios', 'sentido' => null],
+        // Etapa 1: tesorería. La acreditación pasa dinero de una cuenta a otra con comisión y retenciones;
+        // aportes y retiros son del propietario (la contrapartida contable se elige a mano).
+        'acreditacion' => ['texto' => 'Acreditación entre cuentas', 'sentido' => null],
+        // Hito H: saldo inicial de una cuenta financiera (lo genera el asiento de apertura; no se carga a mano).
+        'apertura' => ['texto' => 'Saldo inicial', 'sentido' => 1],
+        'aporte' => ['texto' => 'Aporte de socio', 'sentido' => 1],
+        'retiro' => ['texto' => 'Retiro de socio', 'sentido' => -1],
         'ajuste' => ['texto' => 'Ajuste de caja', 'sentido' => null],
         'reversion' => ['texto' => 'Reversión', 'sentido' => null],
     ];
@@ -47,7 +56,8 @@ final class Caja
 
     /**
      * @param  array{tipo: string, importe: string, medio: ?string, concepto: string, observaciones?: ?string, sentido?: int,
-     *     origen?: ?Model, referencia?: ?Model, cliente_movimiento_id?: ?int, operacion?: ?string, fecha?: mixed, autorizado_por?: ?int}  $d
+     *     origen?: ?Model, referencia?: ?Model, cliente_movimiento_id?: ?int, operacion?: ?string, fecha?: mixed, autorizado_por?: ?int,
+     *     cuenta_financiera_id?: ?int}  $d
      */
     public static function registrar(array $d, User $usuario): CajaMovimiento
     {
@@ -64,6 +74,8 @@ final class Caja
             throw ValidationException::withMessages(['importe' => 'El importe tiene que ser mayor que cero.']);
         }
         self::exigirMedio($d['medio'] ?? null);
+        // Etapa 1: la cuenta financiera indicada o la que el medio tenga por defecto (null = sin asignar).
+        $cuenta = Etapa1Tesoreria::migrada() ? Cuentas::resolver($d['cuenta_financiera_id'] ?? null, $d['medio']) : null;
 
         return DB::transaction(fn () => CajaMovimiento::create([
             'fecha' => CuentaCorriente::fecha($d['fecha'] ?? null),
@@ -81,7 +93,7 @@ final class Caja
             'referencia_id' => isset($d['referencia']) ? $d['referencia']->getKey() : null,
             'cliente_movimiento_id' => $d['cliente_movimiento_id'] ?? null,
             'operacion' => $d['operacion'] ?? null,
-        ]));
+        ] + ($cuenta === null ? [] : ['cuenta_financiera_id' => $cuenta])));
     }
 
     /** Revierte un movimiento (una sola vez): otra fila con el sentido opuesto. */
@@ -111,7 +123,7 @@ final class Caja
                 'referencia_id' => $referencia?->getKey(),
                 'cliente_movimiento_id' => $clienteMovimientoId,
                 'revierte_id' => $original->id,
-            ]);
+            ] + (($original->getAttributes()['cuenta_financiera_id'] ?? null) === null ? [] : ['cuenta_financiera_id' => $original->getAttributes()['cuenta_financiera_id']]));
         });
     }
 

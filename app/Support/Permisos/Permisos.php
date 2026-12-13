@@ -95,11 +95,17 @@ final class Permisos
         'finanzas.registrar' => ['Finanzas', 'crear', 'Registrar gastos, movimientos de caja, compras y pagos a proveedores'],
         'finanzas.anular' => ['Finanzas', 'anular', 'Anular gastos y movimientos, revertir movimientos de proveedores'],
         'finanzas.costos' => ['Finanzas', 'editar', 'Registrar costos de módulos, equipos y reparaciones'],
+        // Etapa 1: tesorería. Las operaciones del día (transferir, acreditar, cerrar caja) usan finanzas.registrar.
+        'tesoreria.cuentas' => ['Finanzas', 'administrar', 'Entidades, cuentas financieras, medios por defecto y socios'],
+        'tesoreria.socios' => ['Finanzas', 'crear', 'Registrar aportes y retiros de socios'],
+        'tesoreria.conciliar' => ['Finanzas', 'crear', 'Importar extractos y conciliar cuentas'],
         'contabilidad.ver' => ['Contabilidad', 'ver', 'Ver libro diario, mayor, plan de cuentas y balances'],
         'contabilidad.administrar' => ['Contabilidad', 'administrar', 'Asientos manuales, reversiones, plan de cuentas y cierre de períodos'],
         'analisis.ver' => ['Análisis', 'ver', 'Análisis e informes'],
         'ajustes.negocio' => ['Ajustes', 'administrar', 'Datos y horarios del negocio, tipos de trabajo'],
         'ajustes.sistema' => ['Ajustes', 'administrar', 'Apariencia (logos y colores)'],
+        // Etapa 3A: alícuotas del desglose impositivo (neto, impuesto y total).
+        'ajustes.impuestos' => ['Ajustes', 'administrar', 'Alícuotas del desglose impositivo'],
         'simulacion.usar' => ['Ajustes', 'administrar', 'Modo simulación y simulador'],
         'usuarios.administrar' => ['Usuarios', 'administrar', 'Crear cuentas, asignar roles, activar o desactivar y cerrar sesiones'],
         'auditoria.ver' => ['Usuarios', 'ver', 'Ver la auditoría y los eventos reservados a administración'],
@@ -135,7 +141,7 @@ final class Permisos
     /** Permisos individuales (usuario_permisos) => capacidades que agregan. */
     public const INDIVIDUALES = [
         'ver_credenciales' => ['credenciales.ver'],
-        'administrar' => ['ajustes.negocio', 'ajustes.sistema'],
+        'administrar' => ['ajustes.negocio', 'ajustes.sistema', 'ajustes.impuestos', 'tesoreria.cuentas', 'tesoreria.socios', 'tesoreria.conciliar'],
         // Etapa 19: para delegar la carga de gastos, caja y proveedores sin dar administración.
         'finanzas' => ['finanzas.ver', 'finanzas.registrar'],
     ];

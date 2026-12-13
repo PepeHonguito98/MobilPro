@@ -515,6 +515,8 @@ export type VentaFila = {
 };
 
 export type VentaDetalle = VentaFila & {
+    /** Etapa 3A: desglose neto / impuesto / total (vacío = no discriminado). */
+    desglose?: { alicuota: string; tasa: string; neto: string; impuesto: string; total: string }[];
     subtotal: string;
     descuento: string;
     descuento_motivo: string | null;

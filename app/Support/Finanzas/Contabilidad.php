@@ -5,13 +5,20 @@ namespace App\Support\Finanzas;
 use App\Models\Ajuste;
 use App\Models\Asiento;
 use App\Models\AsientoLinea;
+use App\Models\ContabilidadInicio;
 use App\Models\CuentaContable;
 use App\Models\PeriodoContable;
 use App\Models\User;
 use App\Support\Actividad\RegistroActividad;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
-use App\Support\Esquema\Etapa22;
+use App\Support\Esquema\Etapa0Contable;
+use App\Support\Finanzas\Contabilizadores\ContabilizadorCaja;
+use App\Support\Finanzas\Contabilizadores\ContabilizadorCuentaCorriente;
+use App\Support\Finanzas\Contabilizadores\ContabilizadorOrdenes;
+use App\Support\Finanzas\Contabilizadores\ContabilizadorProveedores;
+use App\Support\Finanzas\Contabilizadores\ContabilizadorVentas;
+use App\Support\Finanzas\Contabilizadores\ContextoSincronizacion;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
@@ -90,12 +97,112 @@ final class Contabilidad
         return PeriodoContable::query()->where('periodo', $periodo)->where('estado', 'cerrado')->exists();
     }
 
+    // ------------------------------------------------------------------ Inicio de la contabilidad
+
+    /** @var array<string, ?string> */
+    private static array $inicio = [];
+
     /**
-     * @param  list<array{0: int, 1: string, 2: string, 3?: ?string}>  $lineas  [cuenta_id, debe, haber, detalle]
+     * Fecha (Y-m-d) desde la que rige la contabilidad de esta base, o null si todavía no se
+     * fijó (en ese caso nada queda «no contabilizado»). Lo anterior se conserva en sus tablas,
+     * pero no se asienta, no figura en los libros y no cuenta como pendiente.
+     */
+    public static function fechaInicio(): ?string
+    {
+        if (! Etapa0Contable::migrada()) {
+            return null;
+        }
+        $clave = DB::getDefaultConnection().'|'.DB::connection()->getDatabaseName();
+        if (! array_key_exists($clave, self::$inicio)) {
+            $fecha = ContabilidadInicio::query()->value('fecha');
+            self::$inicio[$clave] = $fecha === null ? null : substr((string) $fecha, 0, 10);
+        }
+
+        return self::$inicio[$clave];
+    }
+
+    public static function anteriorAlInicio(string $fecha): bool
+    {
+        $inicio = self::fechaInicio();
+
+        return $inicio !== null && substr($fecha, 0, 10) < $inicio;
+    }
+
+    /** El desde de una consulta de libros, sin ir antes del inicio de la contabilidad. */
+    public static function desdeEfectivo(string $desde): string
+    {
+        $inicio = self::fechaInicio();
+
+        return $inicio !== null && $desde < $inicio ? $inicio : $desde;
+    }
+
+    public static function olvidarInicio(): void
+    {
+        self::$inicio = [];
+    }
+
+    /**
+     * Fija la fecha de inicio de la contabilidad (una sola vez, no se modifica). No genera el
+     * asiento de apertura con los saldos iniciales: ese es el hito de puesta en marcha.
+     */
+    public static function fijarInicio(string $fecha, User $usuario, ?string $observaciones = null): ContabilidadInicio
+    {
+        if (! Etapa0Contable::migrada()) {
+            throw ValidationException::withMessages(['fecha' => 'Esta base todavía no tiene la actualización de la contabilidad (plan maestro, etapa 0).']);
+        }
+        if (! preg_match('/^\d{4}-\d{2}-\d{2}$/', $fecha) || ! checkdate((int) substr($fecha, 5, 2), (int) substr($fecha, 8, 2), (int) substr($fecha, 0, 4))) {
+            throw ValidationException::withMessages(['fecha' => 'La fecha de inicio no es válida (AAAA-MM-DD).']);
+        }
+
+        return DB::transaction(function () use ($fecha, $usuario, $observaciones) {
+            if (ContabilidadInicio::query()->lockForUpdate()->exists()) {
+                throw ValidationException::withMessages(['fecha' => 'La contabilidad ya tiene fecha de inicio: no se modifica.']);
+            }
+            $i = ContabilidadInicio::create(['fecha' => $fecha, 'fijado_por' => $usuario->id, 'observaciones' => $observaciones]);
+            self::olvidarInicio();
+            RegistroActividad::registrar('sistema', 'contabilidad_inicio_fijado', 'advertencia', "Inicio de la contabilidad fijado al {$fecha}", [
+                'descripcion' => $observaciones, 'usuario' => $usuario, 'solo_admin' => true,
+            ]);
+
+            return $i;
+        });
+    }
+
+    /**
+     * Qué quedaría «no contabilizado» si el inicio fuera «$fecha»: asientos existentes y
+     * operaciones anteriores. Solo lectura (sirve para simular antes de fijarlo).
+     *
+     * @return array{asientos: int, ventas: int, entregas: int, caja: int, cuenta_corriente: int, periodos_cerrados: list<string>}
+     */
+    public static function impactoDeInicio(string $fecha): array
+    {
+        $local = $fecha.' 00:00:00';
+        $utc = Carbon::parse($fecha, CuentaCorriente::ZONA)->utc()->format('Y-m-d H:i:s');
+
+        return [
+            'asientos' => DB::table('asientos')->where('fecha', '<', $fecha)->count(),
+            'ventas' => DB::table('ventas')->where('fecha', '<', $local)->count(),
+            'entregas' => DB::table('orden_entregas')->where('fecha', '<', $utc)->count(),
+            'caja' => DB::table('caja_movimientos')->where('fecha', '<', $local)->count(),
+            'cuenta_corriente' => DB::table('cliente_movimientos')->whereNull('origen_type')->where('fecha', '<', $local)->count(),
+            'periodos_cerrados' => array_values(array_map('strval', DB::table('periodos_contables')->where('estado', 'cerrado')->where('periodo', '<', substr($fecha, 0, 7))->orderBy('periodo')->pluck('periodo')->all())),
+        ];
+    }
+
+    // ------------------------------------------------------------------ Asientos
+
+    /**
+     * Registra un asiento. Además de «diario» y «linea_negocio» (etapa 0), que se completan
+     * solos desde el origen, cada línea puede traer su línea de negocio en el 5.º elemento.
+     *
+     * @param  list<array{0: int, 1: string, 2: string, 3?: ?string, 4?: ?string}>  $lineas  [cuenta_id, debe, haber, detalle, linea_negocio]
      */
     public static function registrar(array $lineas, string $fecha, string $descripcion, string $tipo, ?User $usuario, ?string $origenClave = null, ?int $revierteId = null): Asiento
     {
         $periodo = substr($fecha, 0, 7);
+        if (self::anteriorAlInicio($fecha)) {
+            throw ValidationException::withMessages(['fecha' => 'La fecha es anterior al inicio de la contabilidad ('.self::fechaInicio().'): no se registran asientos.']);
+        }
         if (self::periodoCerrado($periodo)) {
             throw ValidationException::withMessages(['fecha' => "El período {$periodo} está cerrado: no se registran asientos."]);
         }
@@ -110,7 +217,7 @@ final class Contabilidad
             if (! Dinero::esPositivo($d) && ! Dinero::esPositivo($h)) {
                 continue;
             }
-            $limpias[] = [(int) $l[0], $d, $h, isset($l[3]) ? mb_substr((string) $l[3], 0, 255) : null];
+            $limpias[] = [(int) $l[0], $d, $h, isset($l[3]) ? mb_substr((string) $l[3], 0, 255) : null, $l[4] ?? null];
             $debe = Dinero::sumar($debe, $d);
             $haber = Dinero::sumar($haber, $h);
         }
@@ -128,12 +235,28 @@ final class Contabilidad
             if ($origenClave !== null && ($existente = Asiento::query()->where('origen_clave', $origenClave)->first())) {
                 return $existente;
             }
-            $a = Asiento::create([
+            // Etapa 0: diario y línea de negocio, solo si la base ya tiene esas columnas. Una
+            // reversión conserva el diario y las líneas del asiento que revierte.
+            $dimensiones = Etapa0Contable::migrada();
+            $original = null;
+            if ($dimensiones && $revierteId !== null) {
+                $original = Asiento::query()->find($revierteId);
+            }
+            $origenDeDiario = ($original instanceof Asiento ? $original->origen_clave : null) ?? $origenClave;
+            $datos = [
                 'numero' => self::siguienteNumero(), 'fecha' => $fecha, 'periodo' => $periodo, 'descripcion' => mb_substr($descripcion, 0, 255),
                 'tipo' => $tipo, 'origen_clave' => $origenClave, 'revierte_id' => $revierteId, 'user_id' => $usuario?->id, 'total' => $debe, 'created_at' => now(),
-            ]);
-            foreach ($limpias as [$cuenta, $d, $h, $detalle]) {
-                AsientoLinea::create(['asiento_id' => $a->id, 'cuenta_id' => $cuenta, 'debe' => $d, 'haber' => $h, 'detalle' => $detalle]);
+            ];
+            if ($dimensiones) {
+                $datos['diario'] = ($original instanceof Asiento ? $original->diario : null) ?? Diarios::de($origenDeDiario);
+            }
+            $a = Asiento::create($datos);
+            foreach ($limpias as [$cuenta, $d, $h, $detalle, $linea]) {
+                $fila = ['asiento_id' => $a->id, 'cuenta_id' => $cuenta, 'debe' => $d, 'haber' => $h, 'detalle' => $detalle];
+                if ($dimensiones) {
+                    $fila['linea_negocio'] = $linea ?? Diarios::lineaNegocio($origenDeDiario);
+                }
+                AsientoLinea::create($fila);
             }
 
             return $a;
@@ -151,7 +274,10 @@ final class Contabilidad
             if (Asiento::query()->where('revierte_id', $original->id)->exists()) {
                 throw ValidationException::withMessages(['motivo' => 'Este asiento ya fue revertido.']);
             }
-            $lineas = $original->lineas()->get()->map(fn (AsientoLinea $l) => [$l->cuenta_id, (string) $l->getRawOriginal('haber'), (string) $l->getRawOriginal('debe'), $l->detalle])->all();
+            if (self::anteriorAlInicio(substr((string) $original->getRawOriginal('fecha'), 0, 10))) {
+                throw ValidationException::withMessages(['motivo' => 'El asiento es anterior al inicio de la contabilidad: no figura en los libros y no se revierte.']);
+            }
+            $lineas = $original->lineas()->get()->map(fn (AsientoLinea $l) => [$l->cuenta_id, (string) $l->getRawOriginal('haber'), (string) $l->getRawOriginal('debe'), $l->detalle, $l->getAttribute('linea_negocio')])->all();
 
             return self::registrar($lineas, $fecha ?? now(CuentaCorriente::ZONA)->format('Y-m-d'),
                 "Reversión del asiento N.º {$original->numero}: ".trim($motivo), 'reversion', $usuario, $origenClave, $original->id);
@@ -204,12 +330,17 @@ final class Contabilidad
     {
         $sin = fn (string $tabla, string $prefijo) => DB::table($tabla)->whereNotExists(fn ($q) => $q->selectRaw('1')->from('asientos')
             ->whereRaw("asientos.origen_clave = '{$prefijo}:' || {$tabla}.id"));
+        // Lo anterior al inicio de la contabilidad queda «no contabilizado»: no cuenta como pendiente.
+        // Las fechas de ventas, caja y cuenta corriente están en hora de Argentina; las de las entregas, en UTC.
+        $inicio = self::fechaInicio();
+        $desdeLocal = fn ($q) => $inicio === null ? $q : $q->where('fecha', '>=', $inicio.' 00:00:00');
+        $desdeUtc = fn ($q) => $inicio === null ? $q : $q->where('fecha', '>=', Carbon::parse($inicio, CuentaCorriente::ZONA)->utc()->format('Y-m-d H:i:s'));
 
-        return $sin('ventas', 'venta')->where('total', '>', 0)->count()
-            + $sin('orden_entregas', 'entrega')->where('importe_final', '>', 0)->count()
-            + $sin('caja_movimientos', 'caja')->whereNotIn('tipo', ['transferencia', 'reversion'])->where('importe', '>', 0)->count()
+        return $desdeLocal($sin('ventas', 'venta'))->where('total', '>', 0)->count()
+            + $desdeUtc($sin('orden_entregas', 'entrega'))->where('importe_final', '>', 0)->count()
+            + $desdeLocal($sin('caja_movimientos', 'caja'))->whereNotIn('tipo', ['transferencia', 'acreditacion', 'apertura', 'reversion'])->where('importe', '>', 0)->count()
             + (self::cuentaCargosManuales() === null ? 0
-                : $sin('cliente_movimientos', 'cc_manual')->whereNull('origen_type')->whereIn('tipo', ['cargo', 'ajuste'])->count());
+                : $desdeLocal($sin('cliente_movimientos', 'cc_manual'))->whereNull('origen_type')->whereIn('tipo', ['cargo', 'ajuste'])->count());
     }
 
     /**
@@ -272,212 +403,20 @@ final class Contabilidad
     }
 
     /**
-     * Genera los asientos automáticos que falten (idempotente).
+     * Genera los asientos automáticos que falten (idempotente). Cada origen tiene su
+     * contabilizador (App\Support\Finanzas\Contabilizadores); el orden de las pasadas fija
+     * el orden de los números de asiento, así que no se cambia sin necesidad.
      *
      * @return array{creados: int, en_periodo_cerrado: int}
      */
     public static function sincronizar(?User $usuario = null, ?string $soloPeriodo = null): array
     {
-        $hechos = Asiento::query()->whereNotNull('origen_clave')->pluck('origen_clave')->flip()->all();
-        $res = ['creados' => 0, 'en_periodo_cerrado' => 0];
-        $crear = function (string $clave, string $fecha, string $desc, array $lineas, ?int $revierte = null) use (&$hechos, &$res, $usuario, $soloPeriodo) {
-            if (isset($hechos[$clave]) || ($soloPeriodo !== null && substr($fecha, 0, 7) > $soloPeriodo)) {
-                return;
-            }
-            if (self::periodoCerrado(substr($fecha, 0, 7))) {
-                $res['en_periodo_cerrado']++;
-
-                return;
-            }
-            $lineas = array_values(array_filter($lineas, fn ($l) => Dinero::esPositivo(Dinero::normalizar((string) $l[1])) || Dinero::esPositivo(Dinero::normalizar((string) $l[2]))));
-            if (count($lineas) < 2) {
-                $hechos[$clave] = true;
-
-                return;
-            }
-            self::registrar($lineas, $fecha, $desc, $revierte ? 'reversion' : 'automatico', $usuario, $clave, $revierte);
-            $hechos[$clave] = true;
-            $res['creados']++;
-        };
-        $deUtc = fn ($v) => Carbon::parse($v, 'UTC')->setTimezone(CuentaCorriente::ZONA)->format('Y-m-d');
-        $dia = fn ($v) => substr((string) $v, 0, 10);
-
-        $etapa22 = Etapa22::migrada();
-        // MODO AVATAR: diferencias de importe de cada venta («avatar_venta:{venta}:{azar}»).
-        $corregidas = collect(array_keys($hechos))->filter(fn ($k) => str_starts_with((string) $k, 'avatar_venta:'))->groupBy(fn ($k) => (int) explode(':', $k)[1]);
-        // Ventas, su costo y su anulación.
-        foreach (DB::table('ventas')->orderBy('id')->get(['id', 'numero', 'fecha', 'total', 'estado', 'anulada_at']) as $v) {
-            $total = Dinero::normalizar((string) $v->total);
-            $crear("venta:{$v->id}", $dia($v->fecha), "Venta {$v->numero}", [[self::cuenta('clientes'), $total, '0'], [self::cuenta('ventas'), '0', $total]]);
-            $costo = isset($hechos["cmv_venta:{$v->id}"]) ? '0' : self::costoLineas(DB::table('venta_detalles')->where('venta_id', $v->id)->get(['cantidad', 'costo_unitario']));
-            $crear("cmv_venta:{$v->id}", $dia($v->fecha), "Costo de la venta {$v->numero}", [[self::cuenta('cmv'), $costo, '0'], [self::cuenta('mercaderias'), '0', $costo]]);
-            if ($v->estado === 'anulada') {
-                $fechaAn = $v->anulada_at ? $deUtc($v->anulada_at) : $dia($v->fecha);
-                foreach (["venta:{$v->id}" => "venta_anulada:{$v->id}", "cmv_venta:{$v->id}" => "cmv_anulada:{$v->id}"] as $orig => $clave) {
-                    if (isset($hechos[$clave])) {
-                        continue;
-                    }
-                    $o = Asiento::query()->where('origen_clave', $orig)->first();
-                    if ($o && ! self::periodoCerrado(substr($fechaAn, 0, 7)) && ! Asiento::query()->where('revierte_id', $o->id)->exists()) {
-                        self::revertir($o, "Venta {$v->numero} anulada", $usuario, $fechaAn, $clave);
-                        $hechos[$clave] = true;
-                        $res['creados']++;
-                    }
-                }
-                // MODO AVATAR: también las diferencias de importe que se le corrigieron.
-                foreach ($corregidas[$v->id] ?? [] as $orig) {
-                    $clave = str_replace('avatar_venta:', 'avatar_venta_anulada:', $orig);
-                    if (isset($hechos[$clave])) {
-                        continue;
-                    }
-                    $o = Asiento::query()->where('origen_clave', $orig)->first();
-                    if ($o && ! self::periodoCerrado(substr($fechaAn, 0, 7)) && ! Asiento::query()->where('revierte_id', $o->id)->exists()) {
-                        self::revertir($o, "Venta {$v->numero} anulada", $usuario, $fechaAn, $clave);
-                        $hechos[$clave] = true;
-                        $res['creados']++;
-                    }
-                }
-            }
+        $contexto = new ContextoSincronizacion($usuario, $soloPeriodo);
+        foreach ([ContabilizadorVentas::class, ContabilizadorOrdenes::class, ContabilizadorProveedores::class, ContabilizadorCaja::class, ContabilizadorCuentaCorriente::class] as $contabilizador) {
+            $contabilizador::ejecutar($contexto);
         }
 
-        // Devoluciones de ventas (valor devuelto y costo que vuelve a mercaderías).
-        foreach (DB::table('venta_devoluciones as d')->join('ventas as v', 'v.id', '=', 'd.venta_id')->orderBy('d.id')
-            ->get(['d.id', 'd.importe', 'd.created_at', 'v.numero', 'v.estado']) as $d) {
-            $imp = Dinero::normalizar((string) $d->importe);
-            $crear("venta_devolucion:{$d->id}", $deUtc($d->created_at), "Devolución de la venta {$d->numero}", [[self::cuenta('ventas'), $imp, '0'], [self::cuenta('clientes'), '0', $imp]]);
-            // Etapa 22: solo vuelve a mercaderías el costo de lo que entró al stock (antes se revertía
-            // también lo separado para revisión; esas líneas viejas se corrigen abajo, con trazabilidad).
-            $costo = isset($hechos["cmv_devolucion:{$d->id}"]) ? '0' : self::costoLineas(DB::table('venta_devolucion_detalles as dd')->join('venta_detalles as vd', 'vd.id', '=', 'dd.venta_detalle_id')
-                ->where('dd.devolucion_id', $d->id)->when($etapa22, fn ($q) => $q->where('dd.destino', 'stock'))->get(['dd.cantidad', 'vd.costo_unitario']));
-            $crear("cmv_devolucion:{$d->id}", $deUtc($d->created_at), "Costo devuelto de la venta {$d->numero}", [[self::cuenta('mercaderias'), $costo, '0'], [self::cuenta('cmv'), '0', $costo]]);
-        }
-        if ($etapa22) {
-            // Ítems separados que después se aceptaron para stock: su costo vuelve a mercaderías al resolverlos.
-            // Ítems viejos cuyo costo ya se había revertido y luego se descartaron: corrección (vuelve al costo).
-            foreach (DB::table('venta_devolucion_detalles as dd')->join('venta_detalles as vd', 'vd.id', '=', 'dd.venta_detalle_id')
-                ->join('venta_devoluciones as d', 'd.id', '=', 'dd.devolucion_id')->join('ventas as v', 'v.id', '=', 'd.venta_id')
-                ->where('dd.destino', '!=', 'stock')->whereNotNull('dd.resuelto_at')->orderBy('dd.id')
-                ->get(['dd.id', 'dd.cantidad', 'dd.estado', 'dd.resuelto_at', 'dd.costo_revertido_historico', 'vd.costo_unitario', 'v.numero']) as $x) {
-                $costoX = self::costoLineas(collect([(object) ['cantidad' => $x->cantidad, 'costo_unitario' => $x->costo_unitario]]));
-                if ($x->estado === 'aceptado' && ! $x->costo_revertido_historico) {
-                    $crear("cmv_devolucion_detalle:{$x->id}", $deUtc($x->resuelto_at), "Costo devuelto (revisado) de la venta {$x->numero}", [[self::cuenta('mercaderias'), $costoX, '0'], [self::cuenta('cmv'), '0', $costoX]]);
-                } elseif ($x->estado === 'descartado' && $x->costo_revertido_historico) {
-                    $crear("correccion_cmv_devolucion_detalle:{$x->id}", $deUtc($x->resuelto_at), "Corrección: producto descartado de la devolución de la venta {$x->numero}", [[self::cuenta('cmv'), $costoX, '0'], [self::cuenta('mercaderias'), '0', $costoX]]);
-                }
-            }
-        }
-
-        // Entregas de órdenes: servicio realizado y costo de repuestos con costo guardado.
-        foreach (DB::table('orden_entregas as e')->join('ordenes_reparacion as o', 'o.id', '=', 'e.orden_id')->orderBy('e.id')
-            ->get(['e.id', 'e.orden_id', 'e.fecha', 'e.importe_final', 'o.numero']) as $e) {
-            $imp = Dinero::normalizar((string) ($e->importe_final ?? '0'));
-            $crear("entrega:{$e->id}", $deUtc($e->fecha), "Servicio de reparación {$e->numero}", [[self::cuenta('clientes'), $imp, '0'], [self::cuenta('servicios'), '0', $imp]]);
-            // P01 v3: solo los repuestos del inventario salen de mercaderías. Los externos (sin
-            // artículo) son costo de la reparación (Costos::margenOrden) pero no de este asiento;
-            // los libres viejos no tienen costo, así que las órdenes históricas no cambian.
-            $costo = isset($hechos["cmv_orden:{$e->id}"]) ? '0' : self::costoLineas(DB::table('orden_repuestos')->where('orden_id', $e->orden_id)->where('estado', 'usado')
-                ->whereNotNull('articulo_inventario_id')->get(['cantidad', 'costo_unitario']));
-            $crear("cmv_orden:{$e->id}", $deUtc($e->fecha), "Repuestos usados en {$e->numero}", [[self::cuenta('cmv_reparaciones'), $costo, '0'], [self::cuenta('mercaderias'), '0', $costo]]);
-        }
-
-        // Compras, devoluciones y notas de crédito de proveedores (los pagos salen por la caja).
-        foreach (DB::table('proveedor_movimientos as m')->join('proveedores as p', 'p.id', '=', 'm.proveedor_id')->orderBy('m.id')
-            ->get(['m.id', 'm.tipo', 'm.fecha', 'm.importe', 'm.revierte_id', 'p.nombre']) as $m) {
-            $imp = Dinero::normalizar((string) $m->importe);
-            if (in_array($m->tipo, ['compra', 'devolucion', 'nota_credito'], true)) {
-                $lineas = $m->tipo === 'compra'
-                    ? [[self::cuenta('mercaderias'), $imp, '0'], [self::cuenta('proveedores'), '0', $imp]]
-                    : [[self::cuenta('proveedores'), $imp, '0'], [self::cuenta('mercaderias'), '0', $imp]];
-                $crear("proveedor:{$m->id}", $dia($m->fecha), ucfirst(str_replace('_', ' ', $m->tipo))." · {$m->nombre}", $lineas);
-            } elseif ($m->tipo === 'reversion' && ($o = Asiento::query()->where('origen_clave', "proveedor:{$m->revierte_id}")->first())) {
-                $clave = "proveedor:{$m->id}";
-                if (! isset($hechos[$clave]) && ! self::periodoCerrado(substr($dia($m->fecha), 0, 7)) && ! Asiento::query()->where('revierte_id', $o->id)->exists()) {
-                    self::revertir($o, "Reversión en la cuenta de {$m->nombre}", $usuario, $dia($m->fecha), $clave);
-                    $hechos[$clave] = true;
-                    $res['creados']++;
-                }
-            }
-        }
-
-        // Caja: cada movimiento de dinero.
-        $gastos = DB::table('gastos as g')->join('gasto_categorias as c', 'c.id', '=', 'g.categoria_id')->pluck('c.cuenta_id', 'g.id');
-        foreach (DB::table('caja_movimientos')->orderBy('id')->get() as $c) {
-            $imp = Dinero::normalizar((string) $c->importe);
-            $caja = self::cuentaMedio($c->medio);
-            $fecha = $dia($c->fecha);
-            $par = fn (int $contra) => $c->sentido > 0 ? [[$caja, $imp, '0'], [$contra, '0', $imp]] : [[$contra, $imp, '0'], [$caja, '0', $imp]];
-            switch ($c->tipo) {
-                case 'cobro_venta': case 'cobro_orden': case 'cobro_cuenta':
-                case 'devolucion_orden': case 'devolucion_cuenta': case 'reintegro_venta':
-                    $crear("caja:{$c->id}", $fecha, $c->concepto, $par(self::cuenta('clientes')));
-                    break;
-                case 'ingreso':
-                    $crear("caja:{$c->id}", $fecha, $c->concepto, $par(self::cuenta('otros_ingresos')));
-                    break;
-                case 'gasto':
-                    $cuenta = ($c->referencia_type === 'gasto' ? ($gastos[$c->referencia_id] ?? null) : null) ?? self::cuenta('faltantes');
-                    $crear("caja:{$c->id}", $fecha, $c->concepto, $par((int) $cuenta));
-                    break;
-                case 'pago_proveedor': case 'cobro_proveedor':
-                    $crear("caja:{$c->id}", $fecha, $c->concepto, $par(self::cuenta('proveedores')));
-                    break;
-                case 'ajuste':
-                    $crear("caja:{$c->id}", $fecha, $c->concepto, $par(self::cuenta($c->sentido > 0 ? 'sobrantes' : 'faltantes')));
-                    break;
-                case 'transferencia':
-                    if ($c->operacion && $c->sentido > 0) {
-                        $filas = DB::table('caja_movimientos')->where('operacion', $c->operacion)->where('tipo', 'transferencia')->get();
-                        $crear("transferencia:{$c->operacion}", $fecha, $c->concepto, $filas->map(fn ($f) => [self::cuentaMedio($f->medio),
-                            $f->sentido > 0 ? Dinero::normalizar((string) $f->importe) : '0', $f->sentido < 0 ? Dinero::normalizar((string) $f->importe) : '0'])->all());
-                    }
-                    break;
-                case 'reversion':
-                    $orig = DB::table('caja_movimientos')->where('id', $c->revierte_id)->first();
-                    if ($orig && $orig->tipo === 'transferencia') {
-                        // Se revierten las dos filas: un asiento con ambas reversiones, cuando estén las dos.
-                        $revs = DB::table('caja_movimientos as r')->join('caja_movimientos as o', 'o.id', '=', 'r.revierte_id')
-                            ->where('o.operacion', $orig->operacion)->where('r.tipo', 'reversion')->get(['r.medio', 'r.importe', 'r.sentido']);
-                        if ($revs->count() === 2) {
-                            $crear("transferencia_rev:{$orig->operacion}", $fecha, $c->concepto, $revs->map(fn ($f) => [self::cuentaMedio($f->medio),
-                                $f->sentido > 0 ? Dinero::normalizar((string) $f->importe) : '0', $f->sentido < 0 ? Dinero::normalizar((string) $f->importe) : '0'])->all());
-                        }
-                    } elseif ($orig && ($o = Asiento::query()->where('origen_clave', "caja:{$orig->id}")->first())) {
-                        $clave = "caja:{$c->id}";
-                        if (! isset($hechos[$clave]) && ! self::periodoCerrado(substr($fecha, 0, 7)) && ! Asiento::query()->where('revierte_id', $o->id)->exists()) {
-                            self::revertir($o, (string) ($c->observaciones ?? 'Reversión de caja'), $usuario, $fecha, $clave);
-                            $hechos[$clave] = true;
-                            $res['creados']++;
-                        }
-                    }
-                    break;
-            }
-        }
-
-        // Etapa 21.9: cargos y ajustes manuales de cuenta corriente, solo si el negocio eligió
-        // su contrapartida. Cargo (deuda) → Clientes al debe; a favor → Clientes al haber.
-        // Su reversión revierte el asiento. Los movimientos nunca se modifican.
-        if (($contra = self::cuentaCargosManuales()) !== null) {
-            $clientes = self::cuenta('clientes');
-            $manuales = DB::table('cliente_movimientos')->whereNull('origen_type')->orderBy('id')
-                ->get(['id', 'tipo', 'signo', 'importe', 'fecha', 'concepto', 'movimiento_revertido_id'])->keyBy('id');
-            foreach ($manuales as $m) {
-                $imp = Dinero::normalizar((string) $m->importe);
-                if (in_array($m->tipo, ['cargo', 'ajuste'], true)) {
-                    $lineas = (int) $m->signo < 0 ? [[$clientes, $imp, '0'], [$contra, '0', $imp]] : [[$contra, $imp, '0'], [$clientes, '0', $imp]];
-                    $crear("cc_manual:{$m->id}", $dia($m->fecha), "Cuenta corriente: {$m->concepto}", $lineas);
-                } elseif ($m->tipo === 'reversion' && ($orig = $manuales->get($m->movimiento_revertido_id)) && in_array($orig->tipo, ['cargo', 'ajuste'], true)) {
-                    $clave = "cc_manual:{$m->id}";
-                    $o = isset($hechos[$clave]) ? null : Asiento::query()->where('origen_clave', "cc_manual:{$orig->id}")->first();
-                    if ($o && ! self::periodoCerrado(substr($dia($m->fecha), 0, 7)) && ! Asiento::query()->where('revierte_id', $o->id)->exists()) {
-                        self::revertir($o, "Reversión en cuenta corriente: {$m->concepto}", $usuario, $dia($m->fecha), $clave);
-                        $hechos[$clave] = true;
-                        $res['creados']++;
-                    }
-                }
-            }
-        }
-
-        return $res;
+        return $contexto->res;
     }
 
     // ------------------------------------------------------------------ Consultas
@@ -488,9 +427,10 @@ final class Contabilidad
      *
      * @return list<array<string, mixed>>
      */
-    public static function sumasYSaldos(string $desde, string $hasta): array
+    public static function sumasYSaldos(string $desde, string $hasta, bool $sinCierres = false): array
     {
-        $mov = DB::table('asiento_lineas as l')->join('asientos as a', 'a.id', '=', 'l.asiento_id')->whereBetween('a.fecha', [$desde, $hasta.' 23:59:59'])
+        $desde = self::desdeEfectivo($desde); // lo anterior al inicio de la contabilidad no figura en los libros
+        $mov = DB::table('asiento_lineas as l')->join('asientos as a', 'a.id', '=', 'l.asiento_id')->whereBetween('a.fecha', [$desde, $hasta.' 23:59:59'])->when($sinCierres, fn ($q) => $q->where('a.tipo', '!=', 'cierre'))
             ->selectRaw('l.cuenta_id, SUM(l.debe) AS debe, SUM(l.haber) AS haber')->groupBy('l.cuenta_id')->get()->keyBy('cuenta_id');
 
         return CuentaContable::query()->orderBy('codigo')->get()->filter(fn ($c) => $c->imputable && isset($mov[$c->id]))
@@ -508,7 +448,10 @@ final class Contabilidad
     {
         $c = CuentaContable::query()->findOrFail($cuentaId);
         $signo = fn (string $d, string $h) => CuentaContable::deudora($c->tipo) ? Dinero::restar($d, $h) : Dinero::restar($h, $d);
+        $inicio = self::fechaInicio(); // lo anterior al inicio de la contabilidad no figura en los libros
+        $desde = self::desdeEfectivo($desde);
         $prev = DB::table('asiento_lineas as l')->join('asientos as a', 'a.id', '=', 'l.asiento_id')->where('l.cuenta_id', $c->id)->where('a.fecha', '<', $desde)
+            ->when($inicio !== null, fn ($q) => $q->where('a.fecha', '>=', $inicio))
             ->selectRaw('COALESCE(SUM(l.debe), 0) AS d, COALESCE(SUM(l.haber), 0) AS h')->first();
         $saldo = $signo(Dinero::normalizar((string) $prev->d), Dinero::normalizar((string) $prev->h));
         $anterior = $saldo;
@@ -535,7 +478,8 @@ final class Contabilidad
      */
     public static function resultado(string $desde, string $hasta): array
     {
-        $s = collect(self::sumasYSaldos($desde, $hasta));
+        // El asiento de cierre de ejercicio no es resultado del período: se deja afuera.
+        $s = collect(self::sumasYSaldos($desde, $hasta, true));
         $suma = fn ($filas) => $filas->reduce(fn ($a, $f) => Dinero::sumar($a, $f['saldo']), '0.00');
         $ingresos = $s->where('tipo', 'ingreso');
         $costos = $s->where('tipo', 'egreso')->filter(fn ($f) => str_starts_with($f['codigo'], '5.1.'));
@@ -562,17 +506,5 @@ final class Contabilidad
         DB::table('numeradores')->where('clave', 'asiento')->update(['ultimo' => $n, 'updated_at' => now()]);
 
         return $n;
-    }
-
-    private static function costoLineas($lineas): string
-    {
-        $t = '0.00';
-        foreach ($lineas as $l) {
-            if ($l->costo_unitario !== null && (int) $l->cantidad > 0) {
-                $t = Dinero::sumar($t, Dinero::normalizar(bcmul((string) $l->costo_unitario, (string) (int) $l->cantidad, 2)));
-            }
-        }
-
-        return $t;
     }
 }

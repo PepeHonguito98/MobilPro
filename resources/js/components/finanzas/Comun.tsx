@@ -4,7 +4,7 @@
  * paginación, importe con signo y el modal que pide un motivo antes de anular o revertir.
  */
 import { Link, router, useForm } from '@inertiajs/react';
-import { BookOpen, Calculator, FlaskConical, Landmark, PieChart, Receipt, Wallet } from 'lucide-react';
+import { BookOpen, Calculator, CalendarClock, FileCheck2, FlaskConical, Landmark, Percent, PieChart, Receipt, Rocket, Scale, TrendingUp, Users, Wallet, WalletCards } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { route } from 'ziggy-js';
 import { fechaIso } from '@/lib/fecha';
@@ -16,11 +16,19 @@ import type { Paginado } from '@/types/inventario';
 
 const PESTANAS = [
     { ruta: 'panel.finanzas.caja', texto: 'Caja', icono: Wallet, capacidad: 'finanzas.ver' },
+    { ruta: 'panel.finanzas.cuentas', texto: 'Cuentas', icono: WalletCards, capacidad: 'finanzas.ver' },
     { ruta: 'panel.finanzas.gastos', texto: 'Gastos', icono: Receipt, capacidad: 'finanzas.ver' },
+    { ruta: 'panel.finanzas.rentabilidad', texto: 'Situación', icono: TrendingUp, capacidad: 'finanzas.costos' },
     { ruta: 'panel.finanzas.costos', texto: 'Costos y márgenes', icono: Calculator, capacidad: 'finanzas.ver' },
     { ruta: 'panel.finanzas.proveedores', texto: 'Proveedores', icono: Landmark, capacidad: 'finanzas.ver' },
+    { ruta: 'panel.finanzas.por_pagar', texto: 'Por pagar', icono: CalendarClock, capacidad: 'finanzas.ver' },
+    { ruta: 'panel.finanzas.conciliacion', texto: 'Conciliación', icono: FileCheck2, capacidad: 'tesoreria.conciliar' },
+    { ruta: 'panel.finanzas.nomina', texto: 'Personal', icono: Users, capacidad: 'finanzas.costos' },
+    { ruta: 'panel.finanzas.impuestos', texto: 'Impuestos', icono: Percent, capacidad: 'finanzas.ver' },
     { ruta: 'panel.finanzas.informes', texto: 'Informes', icono: PieChart, capacidad: 'finanzas.ver' },
     { ruta: 'panel.contabilidad', texto: 'Contabilidad', icono: BookOpen, capacidad: 'contabilidad.ver' },
+    { ruta: 'panel.finanzas.balances', texto: 'Balances', icono: Scale, capacidad: 'contabilidad.ver' },
+    { ruta: 'panel.finanzas.apertura', texto: 'Puesta en marcha', icono: Rocket, capacidad: 'contabilidad.administrar' },
 ] as const;
 
 export function PestanasFinanzas({ actual }: { actual: (typeof PESTANAS)[number]['ruta'] }) {

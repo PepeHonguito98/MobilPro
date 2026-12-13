@@ -6,6 +6,7 @@ use App\Support\Clientes\Dinero;
 use App\Support\Demo\ModoDemo;
 use App\Support\Finanzas\Conciliacion;
 use App\Support\Finanzas\Contabilidad;
+use App\Support\Finanzas\Invariantes;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
@@ -34,7 +35,10 @@ class ContabilidadVerificarCommand extends Command
         'entrega' => ['orden_entregas', 'id'], 'cmv_orden' => ['orden_entregas', 'id'],
         'proveedor' => ['proveedor_movimientos', 'id'], 'caja' => ['caja_movimientos', 'id'],
         'transferencia' => ['caja_movimientos', 'operacion'], 'transferencia_rev' => ['caja_movimientos', 'operacion'],
+        'acreditacion' => ['caja_movimientos', 'operacion'], 'acreditacion_rev' => ['caja_movimientos', 'operacion'],
         'cc_manual' => ['cliente_movimientos', 'id'],
+        'avatar_venta' => ['ventas', 'id'], 'avatar_venta_anulada' => ['ventas', 'id'],
+        'avatar_orden' => ['ordenes_reparacion', 'id'], 'avatar_orden_anulada' => ['ordenes_reparacion', 'id'],
     ];
 
     public function handle(): int
@@ -71,13 +75,9 @@ class ContabilidadVerificarCommand extends Command
         ksort($porOrigen);
         $this->table(['Origen', 'Asientos'], collect($porOrigen)->map(fn ($n, $p) => [$p, $n])->values()->all());
 
-        // Balance de cada asiento.
-        $desbalanceados = DB::table('asiento_lineas')->selectRaw('asiento_id, SUM(debe) as d, SUM(haber) as h, COUNT(*) as n')->groupBy('asiento_id')->get()
-            ->filter(fn ($r) => Dinero::comparar(Dinero::normalizar((string) $r->d), Dinero::normalizar((string) $r->h)) !== 0 || $r->n < 2);
-        $sinLineas = DB::table('asientos')->whereNotExists(fn ($q) => $q->selectRaw('1')->from('asiento_lineas')->whereColumn('asiento_lineas.asiento_id', 'asientos.id'))->count();
-        $problemas += $this->informar('Asientos que no balancean o con menos de dos líneas', $desbalanceados->count() + $sinLineas,
-            $desbalanceados->take(10)->pluck('asiento_id')->all());
-
+        // Balance de cada asiento y reversiones (controles compartidos con las pruebas).
+        $problemas += $this->control(Invariantes::balance());
+        $problemas += $this->control(Invariantes::reversiones());
         // Origen inexistente.
         $huerfanos = [];
         foreach (DB::table('asientos')->whereNotNull('origen_clave')->get(['id', 'numero', 'origen_clave']) as $a) {
@@ -88,22 +88,27 @@ class ContabilidadVerificarCommand extends Command
                 continue;
             }
             [$tabla, $col] = self::ORIGENES[$pref];
+            if (str_starts_with($pref, 'avatar_')) {
+                $id = explode(':', (string) $id)[0]; // «{id}:{azar}»
+            }
             if (! DB::table($tabla)->where($col, $id)->exists()) {
                 $huerfanos[] = "N.º {$a->numero} ({$a->origen_clave})";
             }
         }
         $problemas += $this->informar('Asientos automáticos sin su operación de origen', count($huerfanos), array_slice($huerfanos, 0, 10));
 
-        // Reversiones.
-        $revSinOriginal = DB::table('asientos as r')->whereNotNull('r.revierte_id')
-            ->whereNotExists(fn ($q) => $q->selectRaw('1')->from('asientos as o')->whereColumn('o.id', 'r.revierte_id'))->count();
-        $revertidosDosVeces = DB::table('asientos')->whereNotNull('revierte_id')->selectRaw('revierte_id, COUNT(*) as n')->groupBy('revierte_id')
-            ->havingRaw('COUNT(*) > 1')->pluck('revierte_id')->all();
-        $problemas += $this->informar('Reversiones sin original o asientos revertidos más de una vez', $revSinOriginal + count($revertidosDosVeces), $revertidosDosVeces);
-
         $pendientes = Contabilidad::pendientesDeSincronizar();
         $this->line("Operaciones pendientes de asentar: {$pendientes}".($pendientes > 0 ? ' (se resuelven con contabilidad:sincronizar; no es un error)' : ''));
 
+        $inicio = Contabilidad::fechaInicio();
+        $this->line('Inicio de la contabilidad: '.($inicio ?? 'sin fijar (se contabiliza todo lo registrado)'));
+        if ($inicio !== null) {
+            $antes = DB::table('asientos')->where('fecha', '<', $inicio)->count();
+            $this->line("Asientos anteriores al inicio (no figuran en los libros): {$antes}");
+        }
+        $this->line('');
+        $problemas += $this->control(Invariantes::caja());
+        $problemas += $this->control(Invariantes::proveedores());
         $c = Conciliacion::clientes();
         $this->line('');
         $this->line('Conciliación de cuentas corrientes con «Clientes»: CC '.Dinero::formatear($c['cuenta_corriente']).' · contable '
@@ -125,6 +130,24 @@ class ContabilidadVerificarCommand extends Command
         $problemas === 0 ? $this->info('Sin inconsistencias.') : $this->error("Inconsistencias encontradas: {$problemas}.");
 
         return $problemas === 0 ? self::SUCCESS : self::FAILURE;
+    }
+
+    /** @param  array{titulo: string, estado: string, detalle: string, ejemplos: list<string>}  $c */
+    private function control(array $c): int
+    {
+        if ($c['estado'] === 'ok') {
+            $this->line("✓ {$c['titulo']}: {$c['detalle']}");
+
+            return 0;
+        }
+        if ($c['estado'] === 'omitida') {
+            $this->line("- {$c['titulo']}: {$c['detalle']}");
+
+            return 0;
+        }
+        $this->warn("✗ {$c['titulo']}: {$c['detalle']}".($c['ejemplos'] ? ' — '.implode('; ', $c['ejemplos']) : ''));
+
+        return 1;
     }
 
     private function informar(string $titulo, int $cantidad, array $ejemplos): int

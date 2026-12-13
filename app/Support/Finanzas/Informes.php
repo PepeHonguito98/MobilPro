@@ -37,8 +37,8 @@ final class Informes
     public static function flujo(string $ini, string $fin): array
     {
         $filas = DB::table('caja_movimientos as c')->leftJoin('caja_movimientos as o', 'o.id', '=', 'c.revierte_id')
-            ->whereBetween('c.fecha', [$ini, $fin])->where('c.tipo', '!=', 'transferencia')
-            ->where(fn ($q) => $q->where('c.tipo', '!=', 'reversion')->orWhere('o.tipo', '!=', 'transferencia'))
+            ->whereBetween('c.fecha', [$ini, $fin])->whereNotIn('c.tipo', ['transferencia', 'acreditacion', 'apertura'])
+            ->where(fn ($q) => $q->where('c.tipo', '!=', 'reversion')->orWhereNotIn('o.tipo', ['transferencia', 'acreditacion']))
             ->get(['c.tipo', 'c.sentido', 'c.importe', 'o.tipo AS tipo_original']);
         $entradas = $salidas = '0.00';
         $porTipo = [];

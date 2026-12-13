@@ -149,7 +149,10 @@ final class PagosOrden
     public static function resumen(OrdenReparacion $orden): array
     {
         $t = CuentaCorriente::totalesDeOrigen($orden);
-        $pagos = ! Correcciones::migrada() ? collect() : OrdenPago::query()->with('usuario:id,name')->where('orden_id', $orden->id)->orderBy('fecha')->orderBy('id')->get();
+        $pagos = ! Correcciones::migrada() ? collect() : OrdenPago::query()->with('usuario:id,name')->where('orden_id', $orden->id)
+            // Un cobro cuyo movimiento se revirtió (por ejemplo, desde el MODO AVATAR) ya no cuenta ni figura en el detalle.
+            ->whereNotExists(fn ($q) => $q->selectRaw('1')->from('cliente_movimientos as r')->whereColumn('r.movimiento_revertido_id', 'orden_pagos.cliente_movimiento_id'))
+            ->orderBy('fecha')->orderBy('id')->get();
         $recargos = $pagos->reduce(fn ($s, OrdenPago $p) => Dinero::sumar($s, Dinero::normalizar($p->getRawOriginal('recargo_importe'))), '0.00');
         // Lo cargado y lo pagado sin los recargos (el recargo se cobra junto con su pago).
         $cargadoBase = Dinero::restar($t['cargado'], $recargos);

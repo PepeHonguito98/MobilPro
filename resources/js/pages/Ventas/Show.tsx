@@ -161,6 +161,16 @@ export default function Show({
                                 <dd>− {moneda(venta.descuento)}</dd>
                             </div>
                         )}
+                        {(venta.desglose ?? []).map((l, n) => (
+                            <div key={n} className="flex justify-between text-xs text-gray-600">
+                                <dt>
+                                    {l.alicuota} ({Number(l.tasa)} %)
+                                </dt>
+                                <dd>
+                                    neto {moneda(l.neto)} · impuesto {moneda(l.impuesto)}
+                                </dd>
+                            </div>
+                        ))}
                         <div className="flex justify-between text-base font-semibold">
                             <dt>Total</dt>
                             <dd>{moneda(venta.total)}</dd>

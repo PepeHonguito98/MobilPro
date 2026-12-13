@@ -44,11 +44,11 @@ class ContabilidadController extends Controller
         return Inertia::render('Finanzas/Contabilidad', [
             'filtros' => ['desde' => $d, 'hasta' => $h, 'vista' => $vista, 'cuenta' => $cuentaId > 0 ? (string) $cuentaId : ''],
             'diario' => $vista === 'diario' ? Asiento::query()->with(['lineas.cuenta:id,codigo,nombre', 'usuario:id,name', 'reversion:id,numero,revierte_id', 'revertido:id,numero'])
-                ->whereBetween('fecha', [$d, $h.' 23:59:59'])->orderByDesc('numero')->paginate(25)->withQueryString()->through(fn (Asiento $a) => [
+                ->whereBetween('fecha', [Contabilidad::desdeEfectivo($d), $h.' 23:59:59'])->orderByDesc('numero')->paginate(25)->withQueryString()->through(fn (Asiento $a) => [
                     'id' => $a->id, 'numero' => $a->numero, 'fecha' => $a->fecha->format('d/m/Y'), 'descripcion' => $a->descripcion, 'tipo' => $a->tipo,
                     'tipo_texto' => Asiento::TIPOS[$a->tipo] ?? $a->tipo, 'total' => Dinero::normalizar((string) $a->getRawOriginal('total')),
                     'usuario' => $a->usuario?->name, 'revertido_por' => $a->reversion?->numero, 'revierte' => $a->revertido?->numero,
-                    'revertible' => $a->tipo !== 'reversion' && $a->reversion === null && ! $hoyCerrado,
+                    'revertible' => ! in_array($a->tipo, ['reversion', 'apertura'], true) && $a->reversion === null && ! $hoyCerrado,
                     'lineas' => $a->lineas->map(fn ($l) => ['cuenta' => "{$l->cuenta?->codigo} {$l->cuenta?->nombre}", 'debe' => Dinero::normalizar((string) $l->getRawOriginal('debe')),
                         'haber' => Dinero::normalizar((string) $l->getRawOriginal('haber')), 'detalle' => $l->detalle])->all(),
                 ]) : null,

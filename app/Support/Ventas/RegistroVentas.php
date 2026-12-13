@@ -18,6 +18,7 @@ use App\Support\Clientes\Excedente;
 use App\Support\Esquema\Etapa22;
 use App\Support\Finanzas\Caja;
 use App\Support\Finanzas\Costos;
+use App\Support\Impuestos\Desglose;
 use App\Support\Inventario\Stock;
 use App\Support\Numerador;
 use Illuminate\Support\Facades\DB;
@@ -109,6 +110,9 @@ final class RegistroVentas
                 throw ValidationException::withMessages(['descuento' => 'El descuento no puede superar el subtotal.']);
             }
             $total = Dinero::restar($subtotal, $descuento);
+            // Etapa 3A: alícuota elegida a mano; con importe neto, el total de la venta suma el impuesto.
+            $desglose = Desglose::plan($total, $datos['alicuota_id'] ?? null, $datos['importe_modo'] ?? null);
+            $total = $desglose['total'] ?? $total;
             $pagos = collect($datos['pagos'] ?? [])->filter(fn ($p) => Dinero::esPositivo($p['importe']))->values();
             // Etapa 22: el medio «cambio» solo lo usa una devolución por cambio (crédito ya calculado).
             if ($pagos->contains(fn ($p) => $p['medio'] === self::MEDIO_CAMBIO)) {
@@ -161,6 +165,10 @@ final class RegistroVentas
                     : trim(trim((string) ($datos['observaciones'] ?? '')).'
 '.$nota),
             ]);
+
+            if ($desglose !== null) {
+                Desglose::registrar($venta, $desglose['lineas'], $desglose['total'], $usuario);
+            }
 
             foreach ($detalles as [$producto, $l, $precio, $importe, $i]) {
                 if ($producto === null) {

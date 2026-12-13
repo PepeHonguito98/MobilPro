@@ -8,6 +8,7 @@ use App\Models\ClienteMovimiento;
 use App\Models\EquipoVenta;
 use App\Models\Gasto;
 use App\Models\InventarioMovimiento;
+use App\Models\OrdenEntrega;
 use App\Models\OrdenReparacion;
 use App\Models\OrdenRepuesto;
 use App\Models\Proveedor;
@@ -113,6 +114,8 @@ class AppServiceProvider extends ServiceProvider
             // Etapa 19: gastos y cuentas de proveedores.
             'gasto' => Gasto::class,
             'proveedor_movimiento' => ProveedorMovimiento::class,
+            // Etapa 3A: preparado para el desglose de las entregas de órdenes de reparación.
+            'orden_entrega' => OrdenEntrega::class,
         ]);
 
         ArticuloInventario::observe(RegistroStockManual::class);

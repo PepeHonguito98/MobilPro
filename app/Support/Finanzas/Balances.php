@@ -1,0 +1,136 @@
+<?php
+
+namespace App\Support\Finanzas;
+
+use App\Models\Asiento;
+use App\Models\User;
+use App\Support\Actividad\RegistroActividad;
+use App\Support\Clientes\CuentaCorriente;
+use App\Support\Clientes\Dinero;
+use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+
+/**
+ * Balances y cierres (plan maestro económico, etapa 5), contabilidad de gestión: situación
+ * patrimonial a una fecha, cierre de ejercicio (asiento que salda ingresos y egresos contra
+ * «Resultados acumulados») y flujo proyectado. Nada se calcula con supuestos fiscales: el flujo solo usa
+ * los vencimientos y plantillas ya cargados y no estima cobranzas.
+ */
+final class Balances
+{
+    /**
+     * Situación patrimonial acumulada hasta una fecha. «Resultado sin cerrar» es lo ganado o perdido
+     * que todavía no se pasó a resultados acumulados con un cierre de ejercicio.
+     *
+     * @return array<string, mixed>
+     */
+    public static function situacion(string $hasta): array
+    {
+        $s = collect(Contabilidad::sumasYSaldos('1900-01-01', $hasta));
+        $suma = fn (string $tipo) => $s->where('tipo', $tipo)->reduce(fn ($a, $f) => Dinero::sumar($a, $f['saldo']), '0.00');
+        $activo = $suma('activo');
+        $pasivo = $suma('pasivo');
+        $patrimonio = $suma('patrimonio');
+        $sinCerrar = Dinero::restar($suma('ingreso'), $suma('egreso'));
+        $diferencia = Dinero::restar($activo, Dinero::sumar(Dinero::sumar($pasivo, $patrimonio), $sinCerrar));
+
+        return [
+            'hasta' => $hasta, 'activo' => $activo, 'pasivo' => $pasivo, 'patrimonio' => $patrimonio, 'resultado_sin_cerrar' => $sinCerrar,
+            'diferencia' => $diferencia,
+            'detalle' => ['activo' => $s->where('tipo', 'activo')->values()->all(), 'pasivo' => $s->where('tipo', 'pasivo')->values()->all(), 'patrimonio' => $s->where('tipo', 'patrimonio')->values()->all()],
+        ];
+    }
+
+    public static function ultimoCierre(): ?Asiento
+    {
+        return Asiento::query()->where('tipo', 'cierre')->whereNull('revierte_id')->whereNotExists(fn ($q) => $q->selectRaw('1')->from('asientos as r')->whereColumn('r.revierte_id', 'asientos.id'))
+            ->orderByDesc('fecha')->first();
+    }
+
+    /**
+     * Cierra el ejercicio a una fecha: asiento que lleva a cero ingresos y egresos y deja el resultado en
+     * «Resultados acumulados». Desde el cierre anterior (o el inicio de la contabilidad). Solo hacia adelante.
+     */
+    public static function cerrarEjercicio(string $fin, User $u, ?string $observaciones = null): Asiento
+    {
+        $hoy = now(CuentaCorriente::ZONA)->format('Y-m-d');
+        if (! preg_match('/^\d{4}-\d{2}-\d{2}$/', $fin) || $fin > $hoy) {
+            throw ValidationException::withMessages(['fecha' => 'Elegí una fecha de cierre válida, hasta hoy.']);
+        }
+        Contabilidad::sincronizar($u);
+        if (Contabilidad::pendientesDeSincronizar() > 0) {
+            throw ValidationException::withMessages(['fecha' => 'Hay operaciones sin asentar: sincronizá la contabilidad antes de cerrar.']);
+        }
+        $anterior = self::ultimoCierre();
+        $desde = $anterior ? CarbonImmutable::parse($anterior->fecha)->addDay()->format('Y-m-d') : (Contabilidad::fechaInicio() ?? '1900-01-01');
+        if ($anterior && $fin <= CarbonImmutable::parse($anterior->fecha)->format('Y-m-d')) {
+            throw ValidationException::withMessages(['fecha' => 'La fecha tiene que ser posterior al último cierre ('.CarbonImmutable::parse($anterior->fecha)->format('d/m/Y').').']);
+        }
+        $s = collect(Contabilidad::sumasYSaldos($desde, $fin, true))->whereIn('tipo', ['ingreso', 'egreso']);
+        $lineas = [];
+        $resultado = '0.00';
+        foreach ($s as $f) {
+            if (Dinero::comparar($f['saldo'], '0') === 0) {
+                continue;
+            }
+            $ingreso = $f['tipo'] === 'ingreso';
+            $positivo = Dinero::esPositivo($f['saldo']);
+            $monto = $positivo ? $f['saldo'] : Dinero::restar('0', $f['saldo']);
+            // Un ingreso (saldo acreedor) se salda con un debe; un egreso (saldo deudor), con un haber.
+            $alDebe = $ingreso === $positivo;
+            $lineas[] = [(int) $f['id'], $alDebe ? $monto : '0', $alDebe ? '0' : $monto, 'Cierre del ejercicio'];
+            $resultado = $ingreso ? Dinero::sumar($resultado, $positivo ? $monto : Dinero::restar('0', $monto)) : Dinero::restar($resultado, $positivo ? $monto : Dinero::restar('0', $monto));
+        }
+        if ($lineas === []) {
+            throw ValidationException::withMessages(['fecha' => 'No hay ingresos ni egresos para cerrar en ese rango.']);
+        }
+        $acumulados = Contabilidad::cuenta('resultados_acumulados');
+        $abs = Dinero::esPositivo($resultado) ? $resultado : Dinero::restar('0', $resultado);
+        if (Dinero::comparar($resultado, '0') !== 0) {
+            $lineas[] = [$acumulados, Dinero::esPositivo($resultado) ? '0' : $abs, Dinero::esPositivo($resultado) ? $abs : '0', 'Resultado del ejercicio'];
+        }
+
+        return DB::transaction(function () use ($lineas, $fin, $observaciones, $u, $resultado) {
+            $a = Contabilidad::registrar($lineas, $fin, 'Cierre de ejercicio al '.CarbonImmutable::parse($fin)->format('d/m/Y').($observaciones ? ": {$observaciones}" : ''), 'cierre', $u, "cierre_ejercicio:{$fin}");
+            RegistroActividad::registrar('sistema', 'contabilidad_cierre_ejercicio', 'advertencia', "Cierre de ejercicio al {$fin}: resultado ".Dinero::formatear($resultado), ['usuario' => $u, 'solo_admin' => true]);
+
+            return $a;
+        });
+    }
+
+    /**
+     * Flujo proyectado de dinero: saldo actual menos los pagos a proveedores por vencimiento y los gastos recurrentes con
+     * importe habitual. No estima cobranzas ni ventas. Lo vencido se considera a pagar de inmediato.
+     *
+     * @return array{saldo_actual: string, horizontes: list<array<string, mixed>>, sin_vencimiento: string, recurrentes_sin_importe: int, por_cobrar: string}
+     */
+    public static function flujoProyectado(): array
+    {
+        $hoy = CarbonImmutable::now(CuentaCorriente::ZONA)->startOfDay();
+        $saldo = collect(Informes::saldosPorMedio($hoy->endOfDay()->format('Y-m-d H:i:s')))->reduce(fn ($a, $f) => Dinero::sumar($a, $f['saldo']), '0.00');
+        $cxp = CuentasPorPagar::resumen();
+        $recurrentes = GastosRecurrentes::pendientes(120);
+        $sinImporte = 0;
+        $horizontes = [];
+        foreach ([30, 60, 90] as $dias) {
+            $limite = $hoy->addDays($dias);
+            $proveedores = collect($cxp['documentos'])->filter(fn ($d) => $d['dias'] !== null && $d['dias'] <= $dias)->reduce(fn ($a, $d) => Dinero::sumar($a, $d['pendiente']), '0.00');
+            $gastos = '0.00';
+            foreach ($recurrentes as $g) {
+                $fecha = CarbonImmutable::parse($g->proxima_fecha);
+                while ($fecha->lte($limite)) {
+                    if ($g->importe !== null) {
+                        $gastos = Dinero::sumar($gastos, Dinero::normalizar((string) $g->getRawOriginal('importe')));
+                    }
+                    $fecha = CarbonImmutable::parse(GastosRecurrentes::siguiente($fecha->format('Y-m-d'), $g->periodicidad));
+                }
+            }
+            $horizontes[] = ['dias' => $dias, 'proveedores' => $proveedores, 'recurrentes' => $gastos, 'saldo' => Dinero::restar($saldo, Dinero::sumar($proveedores, $gastos))];
+        }
+        $sinImporte = $recurrentes->whereNull('importe')->count();
+        $deudas = Informes::deudas();
+
+        return ['saldo_actual' => $saldo, 'horizontes' => $horizontes, 'sin_vencimiento' => $cxp['tramos']['sin'], 'recurrentes_sin_importe' => $sinImporte, 'por_cobrar' => $deudas['clientes_deben']];
+    }
+}

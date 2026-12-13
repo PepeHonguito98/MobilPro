@@ -169,7 +169,7 @@ test('cada ruta del panel exige una capacidad, salvo una lista corta y revisada'
         // MODO AVATAR: por el mismo motivo, el controlador exige el rol Programador y el interruptor encendido
         // en cada acción. Ver ModoAvatarTest, que recorre todas con los demás roles.
         'panel.preferencias.avatar', 'panel.avatar.index', 'panel.avatar.show', 'panel.avatar.editar', 'panel.avatar.estado', 'panel.avatar.importe',
-        'panel.avatar.revertir', 'panel.avatar.restaurar', 'panel.avatar.eliminar', 'panel.avatar.deshacer',
+        'panel.avatar.revertir', 'panel.avatar.cobro', 'panel.avatar.gasto.historial', 'panel.avatar.gasto.editar', 'panel.avatar.gasto.anular', 'panel.avatar.gasto.recuperar', 'panel.avatar.restaurar', 'panel.avatar.eliminar', 'panel.avatar.deshacer',
     ];
     $sinCan = collect(Route::getRoutes()->getRoutes())
         ->filter(fn ($r) => str_starts_with((string) $r->getName(), 'panel'))

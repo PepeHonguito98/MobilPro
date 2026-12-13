@@ -15,7 +15,7 @@ class Asiento extends Model
 
     public const UPDATED_AT = null;
 
-    public const TIPOS = ['automatico' => 'Automático', 'manual' => 'Manual', 'reversion' => 'Reversión'];
+    public const TIPOS = ['automatico' => 'Automático', 'manual' => 'Manual', 'reversion' => 'Reversión', 'apertura' => 'Apertura', 'cierre' => 'Cierre de ejercicio'];
 
     protected $guarded = ['id'];
 

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Panel\Ajustes;
 
 use App\Http\Controllers\Controller;
+use App\Models\Alicuota;
 use App\Models\Falla;
 use App\Models\MedioPago;
 use App\Models\TipoEquipo;
@@ -14,6 +15,7 @@ use App\Support\Ajustes\Telefonia;
 use App\Support\Demo\ModoDemo;
 use App\Support\Esquema\Correcciones;
 use App\Support\Esquema\Etapa22;
+use App\Support\Esquema\Etapa3A;
 use App\Support\Ordenes\TiposEquipo;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -41,11 +43,19 @@ class AjustesController extends Controller
         $usuario = $request->user();
         $sistema = $usuario->can('ajustes.sistema');
         $negocio = $usuario->can('ajustes.negocio');
-        abort_unless($sistema || $negocio, 403, 'No tenés acceso a los ajustes.');
+        $impuestos = $usuario->can('ajustes.impuestos');
+        abort_unless($sistema || $negocio || $impuestos, 403, 'No tenés acceso a los ajustes.');
 
         return Inertia::render('Ajustes/Index', [
             'puede_sistema' => $sistema,
             'puede_negocio' => $negocio,
+            // Etapa 3A: alícuotas del desglose impositivo (vacío si la base no está migrada).
+            'puede_impuestos' => $impuestos,
+            'alicuotas_disponible' => Etapa3A::migrada(),
+            'alicuotas' => Etapa3A::migrada()
+                ? Alicuota::query()->orderByDesc('activa')->orderBy('nombre')->get()->map(fn (Alicuota $a) => ['id' => $a->id, 'nombre' => $a->nombre,
+                    'tasa' => number_format((float) $a->getRawOriginal('tasa'), 2, '.', ''), 'activa' => $a->activa])->values()
+                : [],
             'puede_usuarios' => $usuario->can('usuarios.administrar'),
             'apariencia' => Apariencia::paraAjustes(),
             'tipos_trabajo' => TipoTrabajo::query()->withCount('ordenes')->orderBy('orden')->orderBy('nombre')->get()
