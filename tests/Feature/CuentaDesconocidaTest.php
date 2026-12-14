@@ -1,8 +1,9 @@
 <?php
 
 /**
- * «Cuenta desconocida»: recibe los cobros por transferencia de ventas y órdenes sin cuenta indicada (ni elegida ni por
- * defecto); el saldo viejo sin asignar se le pasa con una transferencia; Programador y Socio registran sus retiros.
+ * Cuentas del sistema: «Cuenta desconocida» (transferencia) y «Efectivo desconocido» (efectivo) reciben los movimientos
+ * sin cuenta indicada (ni elegida ni por defecto); el saldo viejo sin asignar se les pasa con una transferencia;
+ * Programador y Socio registran sus retiros.
  */
 
 use App\Models\ArticuloInventario;
@@ -62,36 +63,46 @@ test('sin cuenta elegida ni por defecto, la venta y el pago de una orden por tra
     cdVender([]);
     expect(Cuentas::saldo($this->banco->id))->toBe('20000.00');
 
-    // Los otros movimientos sin cuenta (un gasto, un ingreso) no van a la cuenta desconocida.
+    // Los otros movimientos sin cuenta (un gasto, un ingreso) también van a la cuenta del sistema del medio.
     Cuentas::asignarMedio('transferencia', null, $this->admin);
     Caja::registrar(['tipo' => 'ingreso', 'importe' => '700', 'medio' => 'transferencia', 'concepto' => 'Otro ingreso'], $this->admin);
-    expect(Cuentas::saldo($cuenta->id))->toBe('15000.00');
+    expect(Cuentas::saldo($cuenta->id))->toBe('15700.00');
 });
 
-test('sin la cuenta creada, todo sigue como antes (sin asignar)', function () {
+test('sin la cuenta creada, el primer movimiento sin cuenta la crea; con efectivo, «Efectivo desconocido»', function () {
     cdVender([]);
+    Caja::registrar(['tipo' => 'gasto', 'importe' => '400', 'medio' => 'efectivo', 'concepto' => 'Gasto en efectivo'], $this->admin);
 
-    expect(CajaMovimiento::query()->where('tipo', 'cobro_venta')->value('cuenta_financiera_id'))->toBeNull();
+    $transferencia = CuentaDesconocida::id('transferencia');
+    $efectivo = CuentaFinanciera::query()->findOrFail(CuentaDesconocida::id('efectivo'));
+    expect(CajaMovimiento::query()->where('tipo', 'cobro_venta')->value('cuenta_financiera_id'))->toBe($transferencia)
+        ->and($efectivo->nombre)->toBe('Efectivo desconocido')
+        ->and($efectivo->medio)->toBe('efectivo')
+        ->and(Cuentas::saldo($efectivo->id))->toBe('-400.00')
+        ->and(CajaMovimiento::query()->whereNull('cuenta_financiera_id')->count())->toBe(0);
 });
 
-test('el traspaso del saldo sin asignar es una transferencia que deja «sin asignar» en cero y no se duplica', function () {
-    cdVender([]);
-    Caja::registrar(['tipo' => 'gasto', 'importe' => '3000', 'medio' => 'transferencia', 'concepto' => 'Gasto viejo'], $this->admin);
+test('el traspaso del saldo sin asignar es una transferencia por medio que deja «sin asignar» en cero y no se duplica', function () {
+    // Movimientos viejos, anteriores a las cuentas del sistema.
+    foreach ([['ingreso', '10000', 'transferencia'], ['gasto', '3000', 'transferencia'], ['ingreso', '2000', 'efectivo'], ['gasto', '500', 'efectivo']] as [$tipo, $importe, $medio]) {
+        Caja::registrar(['tipo' => $tipo, 'importe' => $importe, 'medio' => $medio, 'concepto' => 'Movimiento viejo', 'sin_cuenta' => true], $this->admin);
+    }
     $antes = CajaMovimiento::query()->whereNull('cuenta_financiera_id')->pluck('id')->all();
 
     $this->artisan('tesoreria:cuenta-desconocida', ['--usuario' => $this->admin->id])->assertSuccessful();
-    expect(CuentaDesconocida::id())->toBeNull(); // simulación: no escribe
+    expect(CuentaDesconocida::id())->toBeNull()->and(CuentaDesconocida::id('efectivo'))->toBeNull(); // simulación: no escribe
 
     $this->artisan('tesoreria:cuenta-desconocida', ['--usuario' => $this->admin->id, '--aplicar' => true])->assertSuccessful();
-    $id = CuentaDesconocida::id();
 
-    expect(Cuentas::saldo($id))->toBe('7000.00')
+    expect(Cuentas::saldo(CuentaDesconocida::id()))->toBe('7000.00')
+        ->and(Cuentas::saldo(CuentaDesconocida::id('efectivo')))->toBe('1500.00')
         ->and(CuentaDesconocida::saldoSinAsignar())->toBe('0.00')
-        ->and(CajaMovimiento::query()->where('tipo', 'transferencia')->count())->toBe(2)
+        ->and(CuentaDesconocida::saldoSinAsignar('efectivo'))->toBe('0.00')
+        ->and(CajaMovimiento::query()->where('tipo', 'transferencia')->count())->toBe(4)
         ->and(CajaMovimiento::query()->whereIn('id', $antes)->whereNull('cuenta_financiera_id')->count())->toBe(count($antes)); // lo viejo no se toca
 
     $this->artisan('tesoreria:cuenta-desconocida', ['--usuario' => $this->admin->id, '--aplicar' => true])->assertSuccessful();
-    expect(CajaMovimiento::query()->where('tipo', 'transferencia')->count())->toBe(2)
+    expect(CajaMovimiento::query()->where('tipo', 'transferencia')->count())->toBe(4)
         ->and(CuentaFinanciera::query()->where('nombre', CuentaDesconocida::NOMBRE)->count())->toBe(1);
 });
 

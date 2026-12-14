@@ -88,7 +88,50 @@ type Props = {
     /** Cuentas marcadas o no para los gráficos (Cuentas, Balances e Informes). */
     seleccion: CuentaSeleccion[];
     paleta: string[];
+    /** Saldo sin cuenta asignada por medio (solo los distintos de cero), para pasarlo a las cuentas del sistema. */
+    sin_asignar: SinAsignar[];
 };
+
+type SinAsignar = { medio: string; texto: string; cuenta: string; saldo: string; movimientos: number };
+
+/** Pasa el saldo sin cuenta asignada a «Efectivo desconocido» y «Cuenta desconocida», con vista previa y confirmación. */
+function ModalTraspasoSistema({ filas, onClose }: { filas: SinAsignar[]; onClose: () => void }) {
+    const f = useForm({ confirmo: false });
+    return (
+        <Modal abierto titulo="Pasar el dinero sin cuenta a las cuentas del sistema" onClose={onClose}>
+            <div className="space-y-3">
+                <p className="text-sm text-gray-600">
+                    Se registra una transferencia por medio, con fecha de hoy, desde «sin cuenta asignada» hacia la cuenta del sistema. Los movimientos
+                    viejos no se modifican. Después podés transferir ese dinero a la cuenta real o registrar un retiro.
+                </p>
+                <ul className="divide-y divide-gray-100 rounded-xl border border-gray-200 text-sm">
+                    {filas.map((x) => (
+                        <li key={x.medio} className="flex justify-between gap-3 px-3 py-2">
+                            <span>
+                                {x.texto} ({x.movimientos} movimientos) → «{x.cuenta}»
+                            </span>
+                            <span className={`font-semibold tabular-nums ${x.saldo.startsWith('-') ? 'text-red-700' : ''}`}>{moneda(x.saldo)}</span>
+                        </li>
+                    ))}
+                </ul>
+                {filas.some((x) => x.saldo.startsWith('-')) && (
+                    <p className="text-xs text-amber-800">Un saldo negativo pasa como faltante: la cuenta del sistema queda en negativo hasta que se compense.</p>
+                )}
+                <label className="flex items-center gap-2 text-sm text-gray-700">
+                    <input type="checkbox" checked={f.data.confirmo} onChange={(e) => f.setData('confirmo', e.target.checked)} />
+                    Confirmo el traspaso
+                </label>
+                {f.errors.confirmo && <p className="text-xs text-red-700">{f.errors.confirmo}</p>}
+                <Pie
+                    enviando={f.processing}
+                    onClose={onClose}
+                    texto="Pasar el saldo"
+                    onEnviar={() => f.post(route('panel.finanzas.cuentas_sistema.traspaso'), { preserveScroll: true, onSuccess: onClose })}
+                />
+            </div>
+        </Modal>
+    );
+}
 
 type Modo = 'entidad' | 'cuenta' | 'transferir' | 'acreditar' | 'socio' | 'movsocio' | null;
 
@@ -109,6 +152,7 @@ export default function Cuentas(p: Props) {
         activo: boolean;
     } | null>(null);
     const [retiro, setRetiro] = useState<Cuenta | null>(null);
+    const [traspaso, setTraspaso] = useState(false);
     const [eliminarSocio, setEliminarSocio] = useState<Socio | null>(null);
     const [eliminarEntidad, setEliminarEntidad] = useState<Entidad | null>(null);
     const avatarActivo = Boolean(usePage().props.avatar?.activo);
@@ -164,6 +208,20 @@ export default function Cuentas(p: Props) {
                 )}
             </div>
 
+            {p.sin_asignar.length > 0 && (
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                    <p>
+                        Hay dinero sin cuenta asignada: {p.sin_asignar.map((x) => `${x.texto.toLowerCase()} ${moneda(x.saldo)}`).join(', ')}. Pasalo a las cuentas del
+                        sistema para poder transferirlo o retirarlo.
+                    </p>
+                    {puede('tesoreria.cuentas') && (
+                        <button type="button" className={botonPrimario} onClick={() => setTraspaso(true)}>
+                            Pasar a las cuentas del sistema
+                        </button>
+                    )}
+                </div>
+            )}
+            {traspaso && <ModalTraspasoSistema filas={p.sin_asignar} onClose={() => setTraspaso(false)} />}
             <SelectorCuentas cuentas={p.seleccion} conSaldo />
             {p.flujo && <FlujoEfectivo flujo={p.flujo} />}
 
@@ -184,9 +242,10 @@ export default function Cuentas(p: Props) {
                                     </p>
                                     {c.sistema && (
                                         <p className="text-xs text-gray-500">
-                                            Recibe los cobros por transferencia
-                                            de ventas y órdenes sin cuenta
-                                            indicada.
+                                            Cuenta del sistema: recibe lo que se
+                                            cobra o paga {c.medio === 'efectivo' ? 'en efectivo' : 'por transferencia'} sin
+                                            cuenta indicada. Desde acá se
+                                            transfiere a la cuenta real.
                                         </p>
                                     )}
                                     <p className="text-xs text-gray-500">
@@ -679,7 +738,7 @@ function ModalRetiroDesconocida({
     ahora: string;
     onClose: () => void;
 }) {
-    const f = useForm({ importe: '', observaciones: '', fecha: ahora });
+    const f = useForm({ importe: '', observaciones: '', fecha: ahora, cuenta_financiera_id: cuenta.id });
     return (
         <Modal
             abierto

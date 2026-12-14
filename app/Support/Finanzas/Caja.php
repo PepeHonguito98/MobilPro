@@ -80,11 +80,12 @@ final class Caja
         }
         self::exigirMedio($d['medio'] ?? null);
         // Etapa 1: la cuenta financiera indicada o la que el medio tenga por defecto (null = sin asignar).
-        // Un cobro de venta u orden con transferencia sin cuenta (ni elegida ni por defecto) va a «Cuenta desconocida».
+        // Un movimiento de efectivo o transferencia sin cuenta (ni elegida ni por defecto) va a la cuenta del sistema del
+        // medio: «Efectivo desconocido» o «Cuenta desconocida» (se crea la primera vez).
         // sin_cuenta: el movimiento queda sin cuenta a propósito (traspaso del saldo sin asignar).
         $cuenta = Etapa1Tesoreria::migrada() && ! ($d['sin_cuenta'] ?? false) ? Cuentas::resolver($d['cuenta_financiera_id'] ?? null, $d['medio']) : null;
-        if ($cuenta === null && ! ($d['sin_cuenta'] ?? false) && in_array($tipo, ['cobro_venta', 'cobro_orden'], true)) {
-            $cuenta = CuentaDesconocida::paraCobro($tipo, $d['medio'] ?? null);
+        if ($cuenta === null && ! ($d['sin_cuenta'] ?? false)) {
+            $cuenta = CuentaDesconocida::para($d['medio'] ?? null, $usuario);
         }
 
         $fecha = CuentaCorriente::fecha($d['fecha'] ?? null);

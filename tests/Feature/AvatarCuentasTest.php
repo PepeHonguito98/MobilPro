@@ -21,6 +21,7 @@ use App\Support\Clientes\Dinero;
 use App\Support\Finanzas\Contabilidad;
 use App\Support\Finanzas\Tesoreria;
 use App\Support\Tesoreria\Cierres;
+use App\Support\Tesoreria\CuentaDesconocida;
 use App\Support\Tesoreria\Cuentas;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -85,8 +86,8 @@ test('una venta con pago dividido registra cada parte en la cuenta elegida o en 
     expect(acCuentasCobros('cobro_venta'))->toBe([
         ['transferencia', $this->billetera->id, '6000.00'],
         ['transferencia', $this->banco->id, '3000.00'],
-        // Efectivo no tiene cuenta por defecto: queda sin asignar, como antes.
-        ['efectivo', null, '1000.00'],
+        // Efectivo no tiene cuenta por defecto: va a la cuenta del sistema «Efectivo desconocido».
+        ['efectivo', CuentaDesconocida::id('efectivo'), '1000.00'],
     ]);
 });
 

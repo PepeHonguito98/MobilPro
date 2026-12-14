@@ -28,6 +28,7 @@ use App\Support\Finanzas\Costos;
 use App\Support\Finanzas\Diarios;
 use App\Support\Finanzas\Invariantes;
 use App\Support\Finanzas\Tesoreria;
+use App\Support\Tesoreria\CuentaDesconocida;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Artisan;
@@ -112,6 +113,13 @@ function e0Escenario(User $admin): void
     Contabilidad::sincronizar($admin);
 }
 
+/** Código contable de «Efectivo desconocido». */
+function e0CodigoEfectivoSistema(): string
+{
+    return (string) DB::table('cuentas_financieras as f')->join('cuentas_contables as c', 'c.id', '=', 'f.cuenta_contable_id')
+        ->where('f.id', CuentaDesconocida::id('efectivo'))->value('c.codigo');
+}
+
 /** Los asientos sin ids ni usuario (lo que tiene que ser idéntico entre una sincronización y otra). */
 function e0Instantanea(): array
 {
@@ -145,6 +153,9 @@ test('equivalencia: los contabilizadores generan los mismos asientos que la sinc
 
     // Los asientos del escenario se fueron creando operación por operación; para comparar se
     // regeneran TODOS desde cero, una vez con el código nuevo y otra con la copia del anterior.
+    // La copia es anterior a las cuentas financieras: solo contabiliza por medio. Los movimientos que hoy caen en las
+    // cuentas del sistema («Efectivo desconocido», «Cuenta desconocida») se comparan con la forma que tenían entonces.
+    DB::table('caja_movimientos')->update(['cuenta_financiera_id' => null]);
     e0Vaciar();
     $resultadoNuevo = Contabilidad::sincronizar($this->admin);
     $nuevo = e0Instantanea();
@@ -212,7 +223,8 @@ test('inicio: lo anterior no se asienta, no es pendiente, no figura en los libro
     $desde = $hoy->copy()->subDays(30)->format('Y-m-d');
     $resultado = Contabilidad::resultado($desde, $hoy->format('Y-m-d'));
     expect($resultado['gastos'])->toBe('300.00')
-        ->and(collect(Contabilidad::sumasYSaldos($desde, $hoy->format('Y-m-d')))->firstWhere('codigo', '1.1.01')['saldo'])->toBe('-300.00');
+        // El gasto en efectivo sin cuenta va a la cuenta contable de «Efectivo desconocido» (cuenta del sistema del medio).
+        ->and(collect(Contabilidad::sumasYSaldos($desde, $hoy->format('Y-m-d')))->firstWhere('codigo', e0CodigoEfectivoSistema())['saldo'])->toBe('-300.00');
     $cuentaGasto = (int) $categoria->cuenta_id;
     expect(Contabilidad::mayor($cuentaGasto, $desde, $hoy->format('Y-m-d'))['anterior'])->toBe('0.00');
 

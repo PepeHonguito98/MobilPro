@@ -11,15 +11,16 @@ use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Crea «Cuenta desconocida» y le pasa el saldo de transferencias sin cuenta asignada (una transferencia entre cuentas,
- * con fecha de hoy; los cobros y gastos viejos no se tocan).
+ * Pasa el saldo sin cuenta asignada a las cuentas del sistema: «Cuenta desconocida» (transferencia) y «Efectivo
+ * desconocido» (efectivo). Cada una se crea si falta. Usa una transferencia entre cuentas con fecha de hoy; los cobros y
+ * gastos viejos no se tocan.
  *
  * - Sin opciones: solo muestra lo que haría (simulación, no escribe nada).
- * - --aplicar: crea la cuenta (si falta) y registra el traspaso. Repetirlo no duplica: el saldo sin asignar queda en 0.
+ * - --aplicar: crea las cuentas que falten con saldo para pasar y registra el traspaso. Repetirlo no duplica.
  * - --usuario=ID: quién queda como autor (por defecto, el primer superadministrador).
  */
 #[Signature('tesoreria:cuenta-desconocida {--aplicar : Guardar (sin esto solo se muestra)} {--usuario= : Id del usuario autor}')]
-#[Description('Crea «Cuenta desconocida» y le pasa el saldo de transferencias sin cuenta asignada.')]
+#[Description('Pasa el saldo sin cuenta asignada (efectivo y transferencia) a las cuentas del sistema.')]
 class CuentaDesconocidaCommand extends Command
 {
     public function handle(): int
@@ -31,19 +32,21 @@ class CuentaDesconocidaCommand extends Command
 
             return self::FAILURE;
         }
-        $id = CuentaDesconocida::id();
-        $saldo = CuentaDesconocida::saldoSinAsignar();
-        $this->line('Cuenta: '.($id === null ? 'no existe (se crea)' : "existe (#{$id})"));
-        $this->line('Saldo de transferencia sin asignar: '.Dinero::formatear($saldo)
-            .' en '.DB::table('caja_movimientos')->where('medio', CuentaDesconocida::MEDIO)->whereNull('cuenta_financiera_id')->count().' movimientos.');
+        foreach (CuentaDesconocida::SISTEMA as $medio => [$nombre]) {
+            $id = CuentaDesconocida::id($medio);
+            $this->line("«{$nombre}» ({$medio}): ".($id === null ? 'no existe' : "existe (#{$id})")
+                .'. Sin asignar: '.Dinero::formatear(CuentaDesconocida::saldoSinAsignar($medio))
+                .' en '.DB::table('caja_movimientos')->where('medio', $medio)->whereNull('cuenta_financiera_id')->count().' movimientos.');
+        }
 
         if (! $this->option('aplicar')) {
             $this->info('Simulación: no se guardó nada. Para aplicar: --aplicar');
 
             return self::SUCCESS;
         }
-        $pasado = CuentaDesconocida::traspasarSinAsignar($usuario);
-        $this->info('Listo. Cuenta #'.CuentaDesconocida::id().'; traspasado: '.Dinero::formatear($pasado).'.');
+        foreach (CuentaDesconocida::traspasarSinAsignar($usuario) as $medio => $pasado) {
+            $this->info('Listo. '.CuentaDesconocida::SISTEMA[$medio][0].': traspasado '.Dinero::formatear($pasado).'.');
+        }
 
         return self::SUCCESS;
     }

@@ -17,6 +17,7 @@ use App\Support\Finanzas\Tesoreria;
 use App\Support\Tesoreria\Acreditaciones;
 use App\Support\Tesoreria\Cierres;
 use App\Support\Tesoreria\Conciliacion;
+use App\Support\Tesoreria\CuentaDesconocida;
 use App\Support\Tesoreria\Cuentas;
 use App\Support\Tesoreria\Extractos;
 use App\Support\Tesoreria\Socios;
@@ -49,12 +50,12 @@ test('cada cuenta financiera crea su cuenta contable hija de Caja y bancos, sin 
     expect(fn () => Cuentas::crearCuenta(['nombre' => 'Banco Prueba', 'tipo' => 'banco'], $this->admin))->toThrow(ValidationException::class);
 });
 
-test('un movimiento va a la cuenta indicada, a la del medio por defecto o queda sin asignar', function () {
+test('un movimiento va a la cuenta indicada, a la del medio por defecto o a la cuenta del sistema del medio', function () {
     ($this->ingreso)($this->banco, '1000');
     expect(Cuentas::saldo($this->banco->id))->toBe('1000.00');
 
     $sin = Tesoreria::ingreso(['importe' => '300', 'medio' => 'transferencia', 'concepto' => 'Sin cuenta', 'observaciones' => 'prueba'], $this->admin);
-    expect($sin->cuenta_financiera_id)->toBeNull();
+    expect($sin->cuenta_financiera_id)->toBe(CuentaDesconocida::id('transferencia'))->not->toBeNull();
 
     Cuentas::asignarMedio('transferencia', $this->banco->id, $this->admin);
     $con = Tesoreria::ingreso(['importe' => '200', 'medio' => 'transferencia', 'concepto' => 'Por defecto', 'observaciones' => 'prueba'], $this->admin);

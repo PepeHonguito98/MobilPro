@@ -74,6 +74,8 @@ class CuentasController extends Controller
             'flujo' => $migrada ? Informes::flujoComparado($periodo, now(CuentaCorriente::ZONA), SeleccionCuentas::filtro($request->user())) : null,
             // Cuentas marcadas o no para los gráficos (Cuentas, Balances e Informes), con su color.
             'seleccion' => SeleccionCuentas::opciones($request->user()),
+            // Saldo sin cuenta asignada por medio, para pasarlo a las cuentas del sistema.
+            'sin_asignar' => CuentaDesconocida::sinAsignar(),
             'paleta' => Cuentas::PALETA,
         ]);
     }
@@ -209,16 +211,28 @@ class CuentasController extends Controller
         return back()->with('success', 'Acreditación registrada.');
     }
 
-    /** Retiro de quien lo registra (Programador o Socio) desde «Cuenta desconocida». */
+    /** Retiro de quien lo registra (Programador o Socio) desde una cuenta del sistema («Cuenta desconocida» por defecto). */
     public function retiroDesconocida(Request $request): RedirectResponse
     {
         $d = $request->validate([
             'importe' => ['required', 'string', 'max:20'], 'observaciones' => ['required', 'string', 'max:500'], 'fecha' => ['nullable', 'date_format:Y-m-d\TH:i'],
-        ]);
+            'cuenta_financiera_id' => ['nullable', 'integer', Rule::in(CuentaDesconocida::ids())],
+        ], ['cuenta_financiera_id.in' => 'Elegí una cuenta del sistema.']);
         $d['importe'] = Dinero::desdeEntrada($d['importe']) ?? '0';
         CuentaDesconocida::retirar($d, $request->user());
 
-        return back()->with('success', 'Retiro registrado desde «'.CuentaDesconocida::NOMBRE.'».');
+        return back()->with('success', 'Retiro registrado.');
+    }
+
+    /** Pasa el saldo sin cuenta asignada a las cuentas del sistema («Efectivo desconocido» y «Cuenta desconocida»). */
+    public function traspasoSistema(Request $request): RedirectResponse
+    {
+        $request->validate(['confirmo' => ['accepted']], ['confirmo.accepted' => 'Confirmá el traspaso.']);
+        $pasado = collect(CuentaDesconocida::traspasarSinAsignar($request->user()))
+            ->reject(fn (string $importe) => Dinero::comparar($importe, '0') === 0)
+            ->map(fn (string $importe, string $medio) => CuentaDesconocida::SISTEMA[$medio][0].': '.Dinero::formatear($importe));
+
+        return back()->with('success', $pasado->isEmpty() ? 'No había saldo sin cuenta asignada.' : 'Saldo pasado. '.$pasado->implode(' · ').'.');
     }
 
     public function socioMovimiento(Request $request): RedirectResponse

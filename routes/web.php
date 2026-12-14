@@ -523,6 +523,7 @@ Route::put('/panel/finanzas/cuentas-medios', [CuentasController::class, 'medioAs
 Route::post('/panel/finanzas/socios', [CuentasController::class, 'socioStore'])->can('tesoreria.cuentas')->name('panel.finanzas.socios.store');
 Route::put('/panel/finanzas/socios/{socio}', [CuentasController::class, 'socioUpdate'])->whereNumber('socio')->can('tesoreria.cuentas')->name('panel.finanzas.socios.update');
 Route::post('/panel/finanzas/socios/movimientos', [CuentasController::class, 'socioMovimiento'])->can('tesoreria.socios')->name('panel.finanzas.socios.movimiento');
+Route::post('/panel/finanzas/cuentas-sistema/traspaso', [CuentasController::class, 'traspasoSistema'])->can('tesoreria.cuentas')->name('panel.finanzas.cuentas_sistema.traspaso');
 Route::post('/panel/finanzas/cuenta-desconocida/retiros', [CuentasController::class, 'retiroDesconocida'])->can('tesoreria.retiro_desconocida')->name('panel.finanzas.cuenta_desconocida.retiro');
 Route::post('/panel/finanzas/transferencias', [CuentasController::class, 'transferir'])->can('finanzas.registrar')->name('panel.finanzas.transferencias.store');
 Route::post('/panel/finanzas/acreditaciones', [CuentasController::class, 'acreditar'])->can('finanzas.registrar')->name('panel.finanzas.acreditaciones.store');
