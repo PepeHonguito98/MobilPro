@@ -4,6 +4,7 @@ namespace App\Support\Finanzas\Contabilizadores;
 
 use App\Support\Clientes\Dinero;
 use App\Support\Esquema\Etapa1Tesoreria;
+use App\Support\Esquema\EtapaBCaja;
 use App\Support\Finanzas\Contabilidad;
 use Illuminate\Support\Facades\DB;
 
@@ -39,6 +40,10 @@ final class ContabilizadorCaja
                     break;
                 case 'pago_proveedor': case 'cobro_proveedor':
                     $c->crear("caja:{$m->id}", $fecha, $m->concepto, $par(Contabilidad::cuenta('proveedores')));
+                    break;
+                case 'retiro_personal': case 'rendicion_fondos':
+                    // Caja, etapa B: lo retirado por el personal queda en «Fondos a rendir» hasta que se rinde.
+                    $c->crear("caja:{$m->id}", $fecha, $m->concepto, $par(Contabilidad::cuenta('fondos_a_rendir')));
                     break;
                 case 'ajuste':
                     $c->crear("caja:{$m->id}", $fecha, $m->concepto, $par(Contabilidad::cuenta($m->sentido > 0 ? 'sobrantes' : 'faltantes')));
@@ -93,6 +98,22 @@ final class ContabilizadorCaja
                     }
                     break;
             }
+        }
+        self::rendicionesGasto($c);
+    }
+
+    /** Caja, etapa B: la parte de un retiro rendida como gasto (categoría contra «Fondos a rendir»; no vuelve a salir de la caja). */
+    private static function rendicionesGasto(ContextoSincronizacion $c): void
+    {
+        if (! EtapaBCaja::migrada()) {
+            return;
+        }
+        $filas = DB::table('retiro_rendiciones as x')->join('gasto_categorias as cat', 'cat.id', '=', 'x.categoria_id')->join('retiros_caja as r', 'r.id', '=', 'x.retiro_id')
+            ->where('x.tipo', 'gasto')->orderBy('x.id')->get(['x.id', 'x.importe', 'x.created_at', 'x.retiro_id', 'cat.cuenta_id', 'cat.nombre', 'r.motivo']);
+        foreach ($filas as $f) {
+            $imp = Dinero::normalizar((string) $f->importe);
+            $c->crear("rendicion:{$f->id}", $c->deUtc($f->created_at), "Rendición del retiro #{$f->retiro_id} como {$f->nombre}: {$f->motivo}",
+                [[(int) $f->cuenta_id, $imp, '0'], [Contabilidad::cuenta('fondos_a_rendir'), '0', $imp]]);
         }
     }
 }

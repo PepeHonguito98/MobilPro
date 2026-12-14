@@ -14,11 +14,11 @@
  *   menú contraído. Sin logo subido se ve el predeterminado (M + MobilPro).
  * - Etapa 21.8: Mi perfil, Cambiar contraseña, Preferencias y Ajustes pasaron al menú de usuario.
  *
- * Etapa 14: menú en grupos (Inicio · Acciones rápidas · Gestión · Inventario ·
- * Análisis) con separadores, y al final el bloque "Administración" (Ventas,
- * Catálogo, Proveedores y Ajustes). Con el menú contraído se ven solo los íconos
- * y las líneas separadoras. La opción activa es la de dirección más larga que
- * coincide con la página (así "Nueva orden" no marca también "Órdenes").
+ * Menú en bloques separados por una línea, sin títulos (orden en navigation.tsx).
+ * Con el menú contraído se ven solo los íconos y las líneas separadoras. La opción
+ * activa es la de dirección más larga que coincide con la página (así "Nueva orden"
+ * no marca también "Órdenes"); entre dos opciones de la misma dirección gana la que
+ * coincide también en los parámetros de la URL (Órdenes / Historial de órdenes).
  */
 import { Link, usePage } from "@inertiajs/react";
 import type { ReactNode } from "react";
@@ -26,7 +26,7 @@ import { route } from "ziggy-js";
 import { usePuede } from "@/lib/permisos";
 import LogoMarca from "@/components/marca/LogoMarca";
 import type { NavItem } from "./navigation";
-import { adminItems as todosAdmin, navGrupos as todosGrupos } from "./navigation";
+import { navGrupos as todosGrupos } from "./navigation";
 
 type Props = {
     collapsed: boolean; // escritorio: solo iconos
@@ -37,7 +37,8 @@ type Props = {
 export default function Sidebar({ collapsed, mobileOpen, onNavigate }: Props) {
     // URL actual que conoce Inertia, por ejemplo "/dashboard/settings/profile".
     const { url, props } = usePage();
-    const currentPath = url.split("?")[0];
+    const [currentPath, currentQuery = ""] = url.split("?");
+    const consultaActual = new URLSearchParams(currentQuery);
     const logos = props.apariencia?.logos;
 
     // Etapa 16A: cada usuario ve solo las opciones de su rol (los grupos vacíos no se
@@ -50,14 +51,24 @@ export default function Sidebar({ collapsed, mobileOpen, onNavigate }: Props) {
     const navGrupos = todosGrupos
         .map((g) => ({ ...g, items: g.items.filter(visible) }))
         .filter((g) => g.items.length > 0);
-    const adminItems = todosAdmin.filter(visible);
     // Etapa 21.8: Mi perfil, Cambiar contraseña, Preferencias y Ajustes están en el menú de usuario.
 
     // La opción activa: la que coincide con la dirección más larga.
-    const todas = [...navGrupos.flatMap((g) => g.items), ...adminItems];
-    // P01: una opción puede abarcar otras secciones (Taller = tablero, órdenes y pactadas).
-    const coincide = (item: NavItem): number =>
-        Math.max(
+    const todas = navGrupos.flatMap((g) => g.items).filter((item) => !item.proximamente);
+    // Parámetros de la URL que la opción exige para marcarse: todos deben coincidir.
+    const requisitos = (item: NavItem): Record<string, string[]> =>
+        item.activoConsulta ??
+        Object.fromEntries(Object.entries(item.consulta ?? {}).map(([clave, valor]) => [clave, [valor]]));
+    const coincideConsulta = (item: NavItem): boolean =>
+        Object.entries(requisitos(item)).every(([clave, valores]) =>
+            valores.includes(consultaActual.get(clave) ?? ""),
+        );
+    // P01: una opción puede abarcar otras secciones (Taller = tablero y pactadas).
+    const coincide = (item: NavItem): number => {
+        if (!coincideConsulta(item)) {
+            return 0;
+        }
+        const ruta = Math.max(
             0,
             ...[item.route, ...(item.activoEn ?? [])].map((nombre) => {
                 const r = new URL(route(nombre)).pathname;
@@ -67,10 +78,14 @@ export default function Sidebar({ collapsed, mobileOpen, onNavigate }: Props) {
                     : 0;
             }),
         );
+
+        // Desempate: a igual dirección gana la opción que exige más parámetros de la URL.
+        return ruta === 0 ? 0 : ruta * 10 + Object.keys(requisitos(item)).length;
+    };
     const activa = todas
         .filter((item) => coincide(item) > 0)
         .sort((a, b) => coincide(b) - coincide(a))[0];
-    const esActivo = (item: NavItem) => activa?.route === item.route;
+    const esActivo = (item: NavItem) => activa === item;
 
     return (
         <aside
@@ -115,23 +130,18 @@ export default function Sidebar({ collapsed, mobileOpen, onNavigate }: Props) {
 
             {/* Opciones */}
             <nav className="custom-scrollbar flex-1 overflow-y-auto pb-6">
-                {navGrupos.map((grupo) => (
+                {navGrupos.map((grupo, indice) => (
                     <div
                         key={grupo.titulo}
                         className={
-                            grupo.separador
+                            indice > 0
                                 ? "mt-3 border-t border-gray-100 pt-3"
                                 : "mt-2"
                         }
                     >
-                        <h2
-                            className={`mb-1.5 px-3 text-[11px] font-medium tracking-wide text-gray-400 uppercase ${collapsed ? "lg:hidden" : ""}`}
-                        >
-                            {grupo.titulo}
-                        </h2>
                         <ul className="flex flex-col gap-0.5">
                             {grupo.items.map((item) => (
-                                <li key={item.route}>
+                                <li key={item.label}>
                                     <Opcion
                                         item={item}
                                         active={esActivo(item)}
@@ -145,28 +155,6 @@ export default function Sidebar({ collapsed, mobileOpen, onNavigate }: Props) {
                     </div>
                 ))}
 
-                {/* Administración: historial y datos de base, separados de la operación diaria */}
-                <div className="mt-5 border-t border-gray-200 pt-3">
-                    <h2
-                        className={`mb-1.5 px-3 text-[11px] font-medium tracking-wide text-gray-400 uppercase ${collapsed ? "lg:hidden" : ""}`}
-                    >
-                        Administración
-                    </h2>
-                <ul className="flex flex-col gap-0.5">
-                    {adminItems.map((item) => (
-                        <li key={item.route}>
-                            <Opcion
-                                item={item}
-                                active={esActivo(item)}
-                                collapsed={collapsed}
-                                onNavigate={onNavigate}
-                                compacta
-                            />
-                        </li>
-                    ))}
-
-                </ul>
-                </div>
             </nav>
         </aside>
     );
@@ -200,7 +188,6 @@ function Opcion({
     onNavigate: () => void;
     compacta?: boolean;
 }) {
-    const href = route(item.route);
     const className = `group menu-item ${active ? "menu-item-active" : "menu-item-inactive"} ${collapsed ? "lg:justify-center" : ""} ${compacta ? "py-1.5! text-[13px]!" : ""}`;
 
     const content: ReactNode = (
@@ -215,6 +202,27 @@ function Opcion({
             <span className={collapsed ? "lg:hidden" : ""}>{item.label}</span>
         </>
     );
+
+    if (item.proximamente) {
+        // Opción todavía no disponible: sin enlace.
+        return (
+            <span
+                aria-disabled="true"
+                className={`menu-item menu-item-inactive cursor-not-allowed opacity-60 ${collapsed ? "lg:justify-center" : ""} ${compacta ? "py-1.5! text-[13px]!" : ""}`}
+                title={`${item.label} (próximamente)`}
+            >
+                <span className="menu-item-icon-inactive">{item.icon}</span>
+                <span className={`flex flex-1 items-center justify-between gap-2 ${collapsed ? "lg:hidden" : ""}`}>
+                    {item.label}
+                    <span className="rounded-full bg-gray-100 px-2 py-0.5 text-[10px] font-medium text-gray-500">
+                        Próximamente
+                    </span>
+                </span>
+            </span>
+        );
+    }
+
+    const href = route(item.route, item.consulta);
 
     return item.inertia ? (
         // Página Inertia: navegación sin recargar.

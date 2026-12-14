@@ -100,7 +100,7 @@ test('sin cliente se cobra completo (admite pago combinado); no se inventa un cl
 });
 
 test('con cliente, lo no cobrado queda como deuda en su cuenta corriente y se cobra después', function () {
-    vtVender(['cliente_id' => $this->cliente->id, 'lineas' => [vtLinea($this->modulo, 2)], 'pagos' => [['medio' => 'transferencia', 'importe' => '10000']]])->assertSessionHasNoErrors();
+    vtVender(['cliente_id' => $this->cliente->id, 'lineas' => [vtLinea($this->modulo, 2)], 'pagos' => [['medio' => 'transferencia', 'llegada' => 'llego', 'importe' => '10000']]])->assertSessionHasNoErrors();
     $v = Venta::sole();
     expect($v->estado)->toBe('pendiente')
         ->and(CuentaCorriente::totalesDeOrigen($v)['pendiente'])->toBe('20000.00')

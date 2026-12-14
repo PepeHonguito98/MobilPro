@@ -14,47 +14,56 @@ import { usePuede } from '@/lib/permisos';
 import { moneda } from '@/types/clientes';
 import type { Paginado } from '@/types/inventario';
 
+/** Secciones agrupadas como el menú lateral: «Cuentas» (dinero, proveedores y contabilidad) y «Gastos» (gastos y costos). */
 const PESTANAS = [
-    { ruta: 'panel.finanzas.caja', texto: 'Caja', icono: Wallet, capacidad: 'finanzas.ver' },
-    { ruta: 'panel.finanzas.cuentas', texto: 'Cuentas', icono: WalletCards, capacidad: 'finanzas.ver' },
-    { ruta: 'panel.finanzas.gastos', texto: 'Gastos', icono: Receipt, capacidad: 'finanzas.ver' },
-    { ruta: 'panel.finanzas.rentabilidad', texto: 'Situación', icono: TrendingUp, capacidad: 'finanzas.costos' },
-    { ruta: 'panel.finanzas.costos', texto: 'Costos y márgenes', icono: Calculator, capacidad: 'finanzas.ver' },
-    { ruta: 'panel.finanzas.proveedores', texto: 'Proveedores', icono: Landmark, capacidad: 'finanzas.ver' },
-    { ruta: 'panel.finanzas.por_pagar', texto: 'Por pagar', icono: CalendarClock, capacidad: 'finanzas.ver' },
-    { ruta: 'panel.finanzas.conciliacion', texto: 'Conciliación', icono: FileCheck2, capacidad: 'tesoreria.conciliar' },
-    { ruta: 'panel.finanzas.nomina', texto: 'Personal', icono: Users, capacidad: 'finanzas.costos' },
-    { ruta: 'panel.finanzas.impuestos', texto: 'Impuestos', icono: Percent, capacidad: 'finanzas.ver' },
-    { ruta: 'panel.finanzas.informes', texto: 'Informes', icono: PieChart, capacidad: 'finanzas.ver' },
-    { ruta: 'panel.contabilidad', texto: 'Contabilidad', icono: BookOpen, capacidad: 'contabilidad.ver' },
-    { ruta: 'panel.finanzas.balances', texto: 'Balances', icono: Scale, capacidad: 'contabilidad.ver' },
-    { ruta: 'panel.finanzas.apertura', texto: 'Puesta en marcha', icono: Rocket, capacidad: 'contabilidad.administrar' },
+    { ruta: 'panel.finanzas.cuentas', texto: 'Cuentas', icono: WalletCards, capacidad: 'finanzas.ver', grupo: 'Cuentas' },
+    { ruta: 'panel.finanzas.caja', texto: 'Caja', icono: Wallet, capacidad: 'finanzas.ver', grupo: 'Cuentas' },
+    { ruta: 'panel.finanzas.proveedores', texto: 'Proveedores', icono: Landmark, capacidad: 'finanzas.ver', grupo: 'Cuentas' },
+    { ruta: 'panel.finanzas.por_pagar', texto: 'Por pagar', icono: CalendarClock, capacidad: 'finanzas.ver', grupo: 'Cuentas' },
+    { ruta: 'panel.finanzas.conciliacion', texto: 'Conciliación', icono: FileCheck2, capacidad: 'tesoreria.conciliar', grupo: 'Cuentas' },
+    { ruta: 'panel.finanzas.informes', texto: 'Informes', icono: PieChart, capacidad: 'finanzas.ver', grupo: 'Cuentas' },
+    { ruta: 'panel.contabilidad', texto: 'Contabilidad', icono: BookOpen, capacidad: 'contabilidad.ver', grupo: 'Cuentas' },
+    { ruta: 'panel.finanzas.balances', texto: 'Balances', icono: Scale, capacidad: 'contabilidad.ver', grupo: 'Cuentas' },
+    { ruta: 'panel.finanzas.apertura', texto: 'Puesta en marcha', icono: Rocket, capacidad: 'contabilidad.administrar', grupo: 'Cuentas' },
+    { ruta: 'panel.finanzas.gastos', texto: 'Gastos', icono: Receipt, capacidad: 'finanzas.ver', grupo: 'Gastos' },
+    { ruta: 'panel.finanzas.costos', texto: 'Costos y márgenes', icono: Calculator, capacidad: 'finanzas.ver', grupo: 'Gastos' },
+    { ruta: 'panel.finanzas.rentabilidad', texto: 'Situación', icono: TrendingUp, capacidad: 'finanzas.costos', grupo: 'Gastos' },
+    { ruta: 'panel.finanzas.nomina', texto: 'Personal', icono: Users, capacidad: 'finanzas.costos', grupo: 'Gastos' },
+    { ruta: 'panel.finanzas.impuestos', texto: 'Impuestos', icono: Percent, capacidad: 'finanzas.ver', grupo: 'Gastos' },
 ] as const;
 
 export function PestanasFinanzas({ actual }: { actual: (typeof PESTANAS)[number]['ruta'] }) {
     const puede = usePuede();
+    const grupos = (['Cuentas', 'Gastos'] as const)
+        .map((grupo) => ({ grupo, pestanas: PESTANAS.filter((p) => p.grupo === grupo && puede(p.capacidad)) }))
+        .filter((g) => g.pestanas.length > 0);
     return (
-        <nav aria-label="Secciones de finanzas" className="-mx-1 mb-4 overflow-x-auto px-1">
-            <ul className="flex min-w-max gap-1 rounded-xl border border-gray-200 bg-white p-1">
-                {PESTANAS.filter((p) => puede(p.capacidad)).map((p) => {
-                    const Icono = p.icono;
-                    const activa = p.ruta === actual;
-                    return (
-                        <li key={p.ruta}>
-                            <Link
-                                href={route(p.ruta)}
-                                aria-current={activa ? 'page' : undefined}
-                                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium whitespace-nowrap ${
-                                    activa ? 'bg-brand-50 text-brand-700' : 'text-gray-600 hover:bg-gray-50 hover:text-gray-800'
-                                }`}
-                            >
-                                <Icono className="size-4" aria-hidden />
-                                {p.texto}
-                            </Link>
-                        </li>
-                    );
-                })}
-            </ul>
+        <nav aria-label="Secciones de finanzas" className="-mx-1 mb-4 space-y-1 overflow-x-auto px-1">
+            {grupos.map(({ grupo, pestanas }) => (
+                <div key={grupo} className="flex min-w-max items-center gap-2">
+                    <span className="w-16 shrink-0 text-xs font-semibold tracking-wide text-gray-500 uppercase">{grupo}</span>
+                    <ul className="flex gap-1 rounded-xl border border-gray-200 bg-white p-1">
+                        {pestanas.map((p) => {
+                            const Icono = p.icono;
+                            const activa = p.ruta === actual;
+                            return (
+                                <li key={p.ruta}>
+                                    <Link
+                                        href={route(p.ruta)}
+                                        aria-current={activa ? 'page' : undefined}
+                                        className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium whitespace-nowrap ${
+                                            activa ? 'bg-brand-50 text-brand-700' : 'text-gray-600 hover:bg-gray-50 hover:text-gray-800'
+                                        }`}
+                                    >
+                                        <Icono className="size-4" aria-hidden />
+                                        {p.texto}
+                                    </Link>
+                                </li>
+                            );
+                        })}
+                    </ul>
+                </div>
+            ))}
         </nav>
     );
 }

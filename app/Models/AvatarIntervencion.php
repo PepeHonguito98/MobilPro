@@ -21,9 +21,23 @@ class AvatarIntervencion extends Model
         'eliminar' => 'Envío a la papelera',
         'restaurar' => 'Recuperación de la papelera',
         'cobro' => 'Corrección de cobro',
+        'cobro_huerfano' => 'Reversión de cobro de orden eliminada',
         'gasto_editar' => 'Modificación de gasto',
         'gasto_anular' => 'Anulación de gasto',
         'gasto_recuperar' => 'Recuperación de gasto',
+        'caja_eliminar' => 'Eliminación de movimiento de caja',
+        'caja_recuperar' => 'Recuperación de movimiento de caja',
+        'caja_cuenta' => 'Cambio de cuenta de un movimiento de caja',
+        'cuenta_eliminar' => 'Eliminación de cuenta financiera',
+        'cuenta_tipo' => 'Cambio de tipo y medio de cuenta financiera',
+        'cuenta_desactivar' => 'Desactivación de cuenta con saldo',
+        'socio_eliminar' => 'Eliminación de socio',
+        'entidad_eliminar' => 'Eliminación de entidad financiera',
+        'divisa_eliminar' => 'Eliminación de divisa',
+        'cotizacion_eliminar' => 'Eliminación de un valor de divisa',
+        'conteo_deshacer' => 'Conteo de recuento deshecho',
+        'recuento_eliminar' => 'Eliminación de recuento de stock',
+        'proveedor_eliminar' => 'Eliminación de proveedor',
     ];
 
     protected $table = 'avatar_intervenciones';

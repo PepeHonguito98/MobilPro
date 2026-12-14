@@ -124,7 +124,7 @@ test('2. no se acepta un pago mayor al saldo y no queda nada registrado', functi
 
     cfPagar($o, ['tipo' => 'sena', 'importe' => '60000.01', 'medio' => 'efectivo'])->assertSessionHasErrors('importe');
     // Pago combinado que en total supera el saldo: tampoco.
-    cfPagar($o, ['tipo' => 'sena', 'pagos' => [['importe' => '40000', 'medio' => 'efectivo'], ['importe' => '20001', 'medio' => 'transferencia']]])->assertSessionHasErrors('importe');
+    cfPagar($o, ['tipo' => 'sena', 'pagos' => [['importe' => '40000', 'medio' => 'efectivo'], ['importe' => '20001', 'medio' => 'transferencia', 'llegada' => 'llego']]])->assertSessionHasErrors('importe');
     expect([ClienteMovimiento::count(), CajaMovimiento::count(), OrdenPago::count()])->toBe($antes);
 
     cfPagar($o, ['tipo' => 'sena', 'importe' => '60000', 'medio' => 'efectivo'])->assertSessionHasNoErrors(); // exactamente el saldo
@@ -162,7 +162,7 @@ test('4. el mismo envío repetido (doble clic) registra el pago una sola vez', f
 test('5. cada pago guarda medio, recargo, fecha, quién lo recibió y queda en el historial', function () {
     Carbon::setTestNow('2026-12-08 15:30:00');
     $o = cfOrden();
-    cfPagar($o, ['tipo' => 'sena', 'importe' => '15000', 'medio' => 'transferencia', 'observaciones' => 'Alias del local'])->assertSessionHasNoErrors();
+    cfPagar($o, ['tipo' => 'sena', 'importe' => '15000', 'medio' => 'transferencia', 'llegada' => 'llego', 'observaciones' => 'Alias del local'])->assertSessionHasNoErrors();
     $h = PagosOrden::resumen($o->fresh())['historial'];
     expect($h)->toHaveCount(1)
         ->and($h[0]['tipo'])->toBe('sena')->and($h[0]['medio'])->toBe('Transferencia')->and($h[0]['importe'])->toBe('15000.00')

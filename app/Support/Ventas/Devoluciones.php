@@ -218,7 +218,7 @@ final class Devoluciones
             : (Dinero::esPositivo($importe) ? Dinero::minimo($importe, self::compensar($venta, $devolucion, $importe, 'saldo', null, $datos['motivo'], $usuario)) : '0.00');
 
         $pagos = collect($c['pagos'] ?? [])->filter(fn ($p) => Dinero::esPositivo(Dinero::normalizar($p['importe'] ?? '0')))
-            ->map(fn ($p) => ['medio' => $p['medio'], 'importe' => Dinero::normalizar($p['importe'])])->values()->all();
+            ->map(fn ($p) => ['medio' => $p['medio'], 'importe' => Dinero::normalizar($p['importe']), 'cuenta_financiera_id' => $p['cuenta_financiera_id'] ?? null])->values()->all();
         $venta2 = RegistroVentas::confirmar([
             'cliente_id' => $venta->cliente_id,
             'lineas' => $c['lineas'],

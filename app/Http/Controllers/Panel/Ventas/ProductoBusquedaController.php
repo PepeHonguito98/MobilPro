@@ -8,6 +8,7 @@ use App\Models\EquipoVenta;
 use App\Support\Catalogo\Normalizador;
 use App\Support\Clientes\Dinero;
 use App\Support\Esquema\P01Complemento;
+use App\Support\Inventario\Recuentos;
 use App\Support\Inventario\Stock;
 use App\Support\Permisos\DatosEconomicos;
 use Illuminate\Database\Eloquent\Builder;
@@ -56,6 +57,12 @@ class ProductoBusquedaController extends Controller
             ->with('marcaCatalogo', 'dispositivos.marca')
             ->orderByDesc('stock')->orderBy('id')->limit(25)->get()
             ->map(fn (ArticuloInventario $a) => self::fila('articulo', $a, $precios));
+        // Recuento de stock en curso: los artículos todavía sin contar piden la cantidad existente al venderlos
+        // (y se pueden agregar aunque el sistema diga 0: el conteo corrige el stock).
+        $recuento = Recuentos::estados($articulos->pluck('id')->all());
+        $articulos = $articulos->map(fn (array $f) => ($recuento[$f['id']] ?? true) === false
+            ? array_merge($f, ['recuento_pendiente' => true, 'disponible' => $f['stock'] !== null, 'aviso' => 'Recuento en curso: al venderlo, contá cuántos hay.'])
+            : $f);
 
         $equipos = $tipo === 'articulo' ? collect() : EquipoVenta::query()
             ->whereHas('dispositivo', fn ($d) => $d->buscar($texto))

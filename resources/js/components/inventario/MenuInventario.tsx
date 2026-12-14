@@ -10,14 +10,18 @@
  *   del usuario (las mismas que antes).
  */
 import { Link } from '@inertiajs/react';
+import { Lock } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
-export type ColumnaDisponible = { clave: string; titulo: string };
+/** bloqueada: columna que exige una capacidad que el usuario no tiene (se ve con candado, no se puede elegir). */
+export type ColumnaDisponible = { clave: string; titulo: string; bloqueada?: boolean };
 export type Vista = 'compacta' | 'tabla';
 
 type Props = {
     /** null: el usuario no puede crear (etapa 16A), no se muestra la opción. */
     urlNuevo: string | null;
+    /** Importador de herramientas (solo quien edita inventario); null: no se muestra. */
+    urlImportarHerramientas?: string | null;
     /** Opcional: el inventario usa el botón «Ver» común (VistaRegistros) en lugar de esto. */
     vista?: Vista;
     onCambiarVista?: (vista: Vista) => void;
@@ -32,7 +36,7 @@ const VISTAS: { valor: Vista; texto: string }[] = [
     { valor: 'tabla', texto: 'Tabla' },
 ];
 
-export default function MenuInventario({ urlNuevo, vista, onCambiarVista, disponibles, obligatoria, visibles, onCambiarColumnas }: Props) {
+export default function MenuInventario({ urlNuevo, urlImportarHerramientas, vista, onCambiarVista, disponibles, obligatoria, visibles, onCambiarColumnas }: Props) {
     const [abierto, setAbierto] = useState(false);
     const contenedor = useRef<HTMLDivElement>(null);
 
@@ -97,6 +101,11 @@ export default function MenuInventario({ urlNuevo, vista, onCambiarVista, dispon
                             Nuevo artículo
                         </Link>
                     )}
+                    {urlImportarHerramientas && (
+                        <Link href={urlImportarHerramientas} className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">
+                            Importar herramientas
+                        </Link>
+                    )}
 
                     {/* Vista */}
                     {vista && onCambiarVista && (
@@ -131,20 +140,28 @@ export default function MenuInventario({ urlNuevo, vista, onCambiarVista, dispon
                         </p>
                         {disponibles.map((c) => {
                             const fija = c.clave === obligatoria;
+                            const bloqueada = Boolean(c.bloqueada);
                             return (
                                 <label
                                     key={c.clave}
-                                    className={`flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm ${fija ? 'text-gray-400' : 'cursor-pointer text-gray-700 hover:bg-gray-50'}`}
+                                    title={bloqueada ? 'Solo Socio y Programador' : undefined}
+                                    className={`flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm ${fija || bloqueada ? 'text-gray-400' : 'cursor-pointer text-gray-700 hover:bg-gray-50'}`}
                                 >
                                     <input
                                         type="checkbox"
-                                        checked={fija || visibles.includes(c.clave)}
-                                        disabled={fija}
+                                        checked={fija || (!bloqueada && visibles.includes(c.clave))}
+                                        disabled={fija || bloqueada}
                                         onChange={() => alternar(c.clave)}
                                         className="size-4 accent-brand-500"
                                     />
                                     {c.titulo}
                                     {fija && <span className="ml-auto text-xs">siempre</span>}
+                                    {bloqueada && (
+                                        <span className="ml-auto inline-flex items-center gap-1 text-xs">
+                                            <Lock className="size-3.5" aria-hidden="true" />
+                                            Bloqueada
+                                        </span>
+                                    )}
                                 </label>
                             );
                         })}

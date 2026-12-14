@@ -11,35 +11,32 @@
  *                     (recarga completa). Inertia no puede mostrar Blade.
  * - capacidad: (etapa 16A) capacidad que hace falta para ver la opción (o una lista:
  *            alcanza con una). Solo oculta; Laravel vuelve a controlar la ruta.
- * - soloRol: la opción se ve solo con ese rol (ej. Reseteo de datos: admin_programador).
- *            También solo oculta: el controlador vuelve a controlar el rol.
+ * - soloRol: la opción se ve solo con ese rol. También solo oculta: el controlador
+ *            vuelve a controlar el rol.
  */
 import {
     BarChart3,
-    BookOpen,
-    Calculator,
-    Inbox,
+    Boxes,
+    ClipboardList,
     ClipboardPlus,
+    Coins,
+    Database,
+    History,
     Kanban,
-    Landmark,
-    MessagesSquare,
     Package,
-    PieChart,
-    Receipt,
     Settings,
-    ShoppingCart,
     ShoppingBag,
+    ShoppingCart,
     SlidersHorizontal,
-    Smartphone,
     Store,
     TrendingUp,
     Truck,
     UserCog,
     UserPlus,
     Users,
+    Vault,
     Wallet,
-    DatabaseZap,
-    FlaskConical,
+    Wrench,
 } from "lucide-react";
 import type { ReactNode } from "react";
 import {
@@ -59,26 +56,33 @@ export type NavItem = {
     simulador?: boolean;
     /** P01: otras rutas (y sus subpáginas) en las que la opción se marca como activa. */
     activoEn?: string[];
+    /** Parámetros de la URL del enlace (ej. un filtro de la página). */
+    consulta?: Record<string, string>;
+    /**
+     * Valores de la URL que debe tener la página para marcar la opción como activa.
+     * Sin este campo se usa `consulta`. Así dos opciones de la misma ruta no se marcan a la vez.
+     */
+    activoConsulta?: Record<string, string[]>;
+    /** Opción todavía no disponible: se ve deshabilitada, con la leyenda «Próximamente». */
+    proximamente?: boolean;
 };
 
 export type NavGrupo = {
-    /** Título del grupo (se oculta con el menú contraído). */
+    /** Clave interna del bloque (no se muestra). */
     titulo: string;
     items: NavItem[];
-    /** Línea separadora antes del grupo. */
-    separador?: boolean;
     /** Acciones rápidas: se dibujan más compactas. */
     rapido?: boolean;
 };
 
 /**
- * Etapa 14: menú principal, con este orden exacto (pedido del negocio).
- * Ventas (historial), Catálogo de dispositivos y Proveedores siguen existiendo:
- * van en el bloque "Administración" (adminItems), al final, junto con Ajustes.
+ * Menú principal, con este orden exacto (pedido del negocio). Los bloques se separan
+ * con una línea, sin títulos. Chat del taller, Solicitudes, Gastos, Centro de simulación
+ * y Reseteo de datos no están en el menú: sus páginas y rutas siguen existiendo.
  */
 export const navGrupos: NavGrupo[] = [
     {
-        titulo: "Inicio",
+        titulo: "inicio",
         items: [
             {
                 label: "Inicio",
@@ -89,8 +93,7 @@ export const navGrupos: NavGrupo[] = [
         ],
     },
     {
-        titulo: "Acciones rápidas",
-        separador: true,
+        titulo: "acciones",
         rapido: true,
         items: [
             {
@@ -117,33 +120,15 @@ export const navGrupos: NavGrupo[] = [
         ],
     },
     {
-        titulo: "Gestión",
-        separador: true,
+        titulo: "taller",
         items: [
-            // P01: un solo acceso al taller. El tablero enlaza a la búsqueda de órdenes y a las
-            // fechas pactadas; esas páginas siguen funcionando y marcan «Taller» como activo.
             {
                 label: "Taller",
                 route: "panel.tablero",
                 icon: <Kanban className="size-6" />,
                 inertia: true,
                 capacidad: "ordenes.ver",
-                activoEn: ["panel.ordenes.index", "panel.pactadas"],
-            },
-            // P01 v2: chat interno del taller (mensajes, avisos y notas de las órdenes).
-            {
-                label: "Chat del taller",
-                route: "panel.chat",
-                icon: <MessagesSquare className="size-6" />,
-                inertia: true,
-                capacidad: "ordenes.ver",
-            },
-            {
-                label: "Solicitudes",
-                route: "panel.solicitudes",
-                icon: <Inbox className="size-6" />,
-                inertia: true,
-                capacidad: "ordenes.ver",
+                activoEn: ["panel.pactadas"],
             },
             {
                 label: "Clientes",
@@ -152,10 +137,19 @@ export const navGrupos: NavGrupo[] = [
                 inertia: true,
                 capacidad: "clientes.ver",
             },
+            {
+                label: "Órdenes",
+                route: "panel.ordenes.index",
+                icon: <ClipboardList className="size-6" />,
+                inertia: true,
+                capacidad: "ordenes.ver",
+                consulta: { vista: "todas" },
+                activoConsulta: {},
+            },
         ],
     },
     {
-        titulo: "Inventario",
+        titulo: "inventario",
         items: [
             {
                 label: "Repuestos",
@@ -171,11 +165,26 @@ export const navGrupos: NavGrupo[] = [
                 inertia: true,
                 capacidad: "equipos.ver",
             },
+            {
+                label: "Productos",
+                route: "panel.inventario",
+                icon: <Boxes className="size-6" />,
+                inertia: true,
+                capacidad: "inventario.ver",
+                consulta: { clasificacion: "insumos" },
+                activoConsulta: { clasificacion: ["insumos", "accesorios", "otros"] },
+            },
+            {
+                label: "Servicios",
+                route: "panel",
+                icon: <Wrench className="size-6" />,
+                inertia: true,
+                proximamente: true,
+            },
         ],
     },
     {
-        titulo: "Análisis",
-        separador: true,
+        titulo: "analisis",
         items: [
             {
                 label: "Análisis e informes",
@@ -194,101 +203,94 @@ export const navGrupos: NavGrupo[] = [
         ],
     },
     {
-        // Etapa 19: finanzas y contabilidad de gestión.
-        titulo: "Finanzas",
-        separador: true,
+        titulo: "finanzas",
         items: [
             {
+                // Caja del día: apertura, cierre y retiros (vendedor, socio y Programador).
                 label: "Caja",
-                route: "panel.finanzas.caja",
+                route: "panel.caja_dia.index",
+                icon: <Vault className="size-6" />,
+                inertia: true,
+                capacidad: "caja.cerrar",
+            },
+            {
+                // Etapa 19: el resto de las secciones financieras sigue en las pestañas de cada página.
+                label: "Cuentas",
+                route: "panel.finanzas.cuentas",
                 icon: <Wallet className="size-6" />,
                 inertia: true,
                 capacidad: "finanzas.ver",
+                activoEn: [
+                    "panel.finanzas.caja",
+                    "panel.finanzas.por_pagar",
+                    "panel.finanzas.conciliacion",
+                    "panel.finanzas.informes",
+                    "panel.contabilidad",
+                    "panel.finanzas.balances",
+                    "panel.finanzas.apertura",
+                    "panel.finanzas.gastos",
+                    "panel.finanzas.costos",
+                    "panel.finanzas.rentabilidad",
+                    "panel.finanzas.nomina",
+                    "panel.finanzas.impuestos",
+                ],
             },
             {
-                label: "Gastos",
-                route: "panel.finanzas.gastos",
-                icon: <Receipt className="size-6" />,
+                label: "Proveedores",
+                route: "panel.proveedores.index",
+                icon: <Truck className="size-6" />,
                 inertia: true,
-                capacidad: "finanzas.ver",
+                capacidad: "proveedores.ver",
+                activoEn: ["panel.finanzas.proveedores"],
             },
             {
-                label: "Costos y márgenes",
-                route: "panel.finanzas.costos",
-                icon: <Calculator className="size-6" />,
+                label: "Divisas",
+                route: "panel.divisas.index",
+                icon: <Coins className="size-6" />,
                 inertia: true,
-                capacidad: "finanzas.ver",
-            },
-            {
-                label: "Cuentas de proveedores",
-                route: "panel.finanzas.proveedores",
-                icon: <Landmark className="size-6" />,
-                inertia: true,
-                capacidad: "finanzas.ver",
-            },
-            {
-                label: "Informes financieros",
-                route: "panel.finanzas.informes",
-                icon: <PieChart className="size-6" />,
-                inertia: true,
-                capacidad: "finanzas.ver",
-            },
-            {
-                label: "Contabilidad",
-                route: "panel.contabilidad",
-                icon: <BookOpen className="size-6" />,
-                inertia: true,
-                capacidad: "contabilidad.ver",
+                capacidad: "divisas.ver",
             },
         ],
     },
-];
-
-/** Bloque inferior "Administración": historial y datos de base. */
-export const adminItems: NavItem[] = [
     {
-        label: "Ventas (historial)",
-        route: "panel.ventas.index",
-        icon: <ShoppingCart className="size-5" />,
-        inertia: true,
-        capacidad: "ventas.ver",
+        titulo: "historial",
+        items: [
+            {
+                label: "Historial de ventas",
+                route: "panel.ventas.index",
+                icon: <ShoppingCart className="size-6" />,
+                inertia: true,
+                capacidad: "ventas.ver",
+            },
+            {
+                label: "Historial de órdenes",
+                route: "panel.ordenes.index",
+                icon: <History className="size-6" />,
+                inertia: true,
+                capacidad: "ordenes.ver",
+                consulta: { vista: "todas", estado: "entregado" },
+                activoConsulta: { estado: ["entregado"] },
+            },
+        ],
     },
     {
-        label: "Catálogo de dispositivos",
-        route: "panel.dispositivos.index",
-        icon: <Smartphone className="size-5" />,
-        inertia: true,
-        capacidad: "catalogo.ver",
-    },
-    {
-        label: "Proveedores",
-        route: "panel.proveedores.index",
-        icon: <Truck className="size-5" />,
-        inertia: true,
-        capacidad: "proveedores.ver",
-    },
-    {
-        label: "Usuarios",
-        route: "panel.usuarios.index",
-        icon: <UserCog className="size-5" />,
-        inertia: true,
-        capacidad: "usuarios.administrar",
-    },
-    {
-        // Simulador de personas, retirado: la entrada solo aparece si se lo habilita (config/simulacion.php).
-        label: "Centro de simulación",
-        route: "panel.simulacion.centro",
-        icon: <FlaskConical className="size-5" />,
-        inertia: true,
-        capacidad: "simulacion.usar",
-        simulador: true,
-    },
-    {
-        label: "Reseteo de datos",
-        route: "panel.reseteo.index",
-        icon: <DatabaseZap className="size-5" />,
-        inertia: true,
-        soloRol: "admin_programador",
+        titulo: "administracion",
+        items: [
+            {
+                label: "Base de datos",
+                route: "panel.dispositivos.index",
+                icon: <Database className="size-6" />,
+                inertia: true,
+                capacidad: "catalogo.ver",
+            },
+            {
+                label: "Usuarios",
+                route: "panel.usuarios.index",
+                icon: <UserCog className="size-6" />,
+                inertia: true,
+                capacidad: "usuarios.administrar",
+            },
+        ],
     },
 ];
 

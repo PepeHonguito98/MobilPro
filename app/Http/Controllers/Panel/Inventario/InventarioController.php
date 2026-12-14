@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\ArticuloInventario;
 use App\Models\Marca;
 use App\Support\Catalogo\Normalizador;
+use App\Support\Clientes\Dinero;
 use App\Support\Demo\FotosDemo;
 use App\Support\Esquema\P01Complemento;
 use App\Support\Inventario\ClasificacionInventario;
@@ -13,7 +14,11 @@ use App\Support\Inventario\CodigosTecnicos;
 use App\Support\Inventario\ColumnasInventario;
 use App\Support\Inventario\NombreArticulo;
 use App\Support\Inventario\PaginacionInventario;
+use App\Support\Inventario\Recuentos;
+use App\Support\Inventario\ValoresArticulo;
 use App\Support\Permisos\DatosEconomicos;
+use App\Support\Proveedores\CostosProveedor;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Attributes\Controllers\Middleware;
 use Illuminate\Support\Facades\DB;
@@ -56,6 +61,9 @@ class InventarioController extends Controller
     {
         // Etapa 16B: sin "inventario.precios" no se envía el precio ni se ordena por él.
         $verPrecios = DatosEconomicos::mostrarPrecios($request->user());
+        $verCostos = DatosEconomicos::mostrarCostos($request->user());
+        // Modo edición (precio y costo con doble clic): «inventario.valores».
+        $editaValores = (bool) $request->user()?->can('inventario.valores');
         $conCategoria = P01Complemento::migrada();
         $filtros = [
             'buscar' => trim((string) $request->query('buscar', '')),
@@ -74,7 +82,7 @@ class InventarioController extends Controller
         ];
         $filtros['clasificacion'] = ClasificacionInventario::resolver($request->query('clasificacion'), $filtros['categoria']);
 
-        $articulos = ArticuloInventario::query()
+        $consulta = ArticuloInventario::query()
             ->select(['id', 'marca_id', 'marca', 'modelo', 'codigo', 'descripcion', 'precio_venta', 'stock', 'stock_minimo', 'en_camino', 'con_marco', 'color', 'calidad',
                 ...($conCategoria ? ['categoria'] : [])])
             // Datos para el nombre y los códigos técnicos, sin consultas N+1.
@@ -120,10 +128,20 @@ class InventarioController extends Controller
             // Con búsqueda: primero por modelo comercial, después por código técnico (ver relevancia()).
             ->when($filtros['buscar'] !== '', fn ($q) => $this->relevancia($q, $filtros['buscar']))
             ->tap(fn ($q) => $this->ordenar($q, $filtros['orden'], $filtros['dir']))
-            ->orderBy('id') // orden estable entre páginas
+            ->orderBy('id'); // orden estable entre páginas
+        // Socio y Programador: suma de costos y de precios de venta (× stock) de todo lo filtrado, y la ganancia esperada.
+        $totales = $verCostos ? self::totales(clone $consulta) : null;
+        $articulos = $consulta
             ->paginate($filtros['por_pagina'])
-            ->withQueryString()
-            ->through(function (ArticuloInventario $a) use ($filtros, $verPrecios, $conCategoria) {
+            ->withQueryString();
+        // Costo actual (último del historial) de los artículos de esta página, solo para quien puede verlo.
+        $costos = $verCostos ? CostosProveedor::actuales($articulos->getCollection()->pluck('id')->all()) : [];
+        // Recuento de stock abierto: id => contado (verde) o no (rojo); los de categorías sin recuento no figuran.
+        $recuento = Recuentos::estados($articulos->getCollection()->pluck('id')->all());
+        // Moneda en la que se edita el costo (la del proveedor preferido en divisa, o pesos) y su valor.
+        $valores = $editaValores ? ValoresArticulo::edicion($articulos->getCollection()->pluck('id')->all()) : [];
+        $articulos = $articulos
+            ->through(function (ArticuloInventario $a) use ($filtros, $verPrecios, $verCostos, $costos, $recuento, $conCategoria, $valores) {
                 $nombre = NombreArticulo::para($a, $filtros['buscar']);
 
                 return [
@@ -134,7 +152,12 @@ class InventarioController extends Controller
                     // Mismo orden que los modelos del nombre (el buscado primero).
                     'codigos_tecnicos' => CodigosTecnicos::de($a, array_column($nombre['compatibles'], 'id')),
                     'precio' => $verPrecios ? (float) $a->precio_venta : null,
+                    // Solo con «inventario.costos»: sin la capacidad las claves no se envían.
+                    ...($verCostos ? ValoresArticulo::ganancia($a->getRawOriginal('precio_venta'), $costos[$a->id] ?? null) : []),
+                    ...(isset($valores[$a->id]) ? ['costo_moneda' => $valores[$a->id]['costo_moneda'], 'costo_valor' => $valores[$a->id]['costo_valor'],
+                        'costo_proveedor' => $valores[$a->id]['costo_proveedor'], 'costo_aviso' => $valores[$a->id]['aviso']] : []),
                     'stock' => $a->stock,
+                    'recuento' => isset($recuento[$a->id]) ? ($recuento[$a->id] ? 'contado' : 'pendiente') : null,
                     'stock_minimo' => $a->stock_minimo,
                     'en_camino' => $a->en_camino,
                     'estado' => $this->estadoDe($a),
@@ -167,14 +190,64 @@ class InventarioController extends Controller
             // Barra Repuestos · Equipos · Insumos · Accesorios · Otros, con cantidades.
             'clasificaciones' => ClasificacionInventario::resumen(),
             // Menú "Columnas visibles": todas las disponibles y las que eligió este usuario.
+            // Costo y ganancia sin «inventario.costos»: se ven bloqueadas en el menú y nunca visibles.
             'columnas' => (fn (array $c) => $verPrecios ? $c : DatosEconomicos::sinColumna($c, 'precio'))([
                 'disponibles' => collect(ColumnasInventario::COLUMNAS)
-                    ->map(fn ($titulo, $clave) => ['clave' => $clave, 'titulo' => $titulo])->values(),
+                    ->map(fn ($titulo, $clave) => ['clave' => $clave, 'titulo' => $titulo]
+                        + (! $verCostos && isset(ColumnasInventario::BLOQUEADAS[$clave]) ? ['bloqueada' => true] : []))->values(),
                 'obligatoria' => ColumnasInventario::OBLIGATORIA,
-                'visibles' => ColumnasInventario::de($request->user()),
+                'visibles' => $verCostos ? ColumnasInventario::de($request->user())
+                    : array_values(array_diff(ColumnasInventario::de($request->user()), array_keys(ColumnasInventario::BLOQUEADAS))),
             ]),
             'ver_precios' => $verPrecios,
+            'puede_valores' => $editaValores && $verPrecios && $verCostos,
+            'totales' => $totales,
+            // Recuentos de stock abiertos (banda arriba de la tabla) y categorías para abrir uno nuevo.
+            'recuentos' => Recuentos::disponible() ? [
+                'abiertos' => collect(Recuentos::abiertos())->map(fn ($r) => ['id' => $r->id, 'categoria' => $r->categoria,
+                    'nombre' => Recuentos::nombre($r->categoria)] + Recuentos::resumen($r))->values(),
+                'categorias' => ArticuloInventario::CATEGORIAS,
+            ] : null,
         ]);
+    }
+
+    /** Modo edición: guarda el precio de venta o el costo de un artículo y devuelve sus valores actualizados. */
+    public function valores(Request $request, ArticuloInventario $articulo): JsonResponse
+    {
+        $datos = $request->validate(['campo' => ['required', 'in:precio,costo'], 'valor' => ['required']], ['valor.required' => 'Escribí un valor.']);
+        $datos['campo'] === 'precio'
+            ? ValoresArticulo::precio($articulo, $datos['valor'], $request->user())
+            : ValoresArticulo::costo($articulo, $datos['valor'], $request->user());
+
+        return response()->json(ValoresArticulo::edicion([$articulo->id])[$articulo->id]);
+    }
+
+    /**
+     * Totales del listado filtrado (todas las páginas), por stock: Σ costo × stock, Σ precio × stock y la diferencia.
+     * Los artículos sin costo no suman costo ni precio a la ganancia esperada (se informan aparte).
+     *
+     * @return array{costo: string, venta: string, ganancia: string, venta_total: string, sin_costo: int, unidades: int}
+     */
+    private static function totales($consulta): array
+    {
+        $filas = $consulta->setEagerLoads([])->reorder()->get(['id', 'precio_venta', 'stock']);
+        $costos = CostosProveedor::actuales($filas->pluck('id')->all());
+        $t = ['costo' => '0.00', 'venta' => '0.00', 'venta_total' => '0.00', 'sin_costo' => 0, 'unidades' => 0];
+        foreach ($filas as $a) {
+            $stock = max(0, (int) $a->stock);
+            $venta = Dinero::multiplicar((string) $stock, Dinero::normalizar($a->getRawOriginal('precio_venta')));
+            $t['venta_total'] = Dinero::sumar($t['venta_total'], $venta);
+            $t['unidades'] += $stock;
+            if (! isset($costos[$a->id])) {
+                $t['sin_costo']++;
+
+                continue;
+            }
+            $t['costo'] = Dinero::sumar($t['costo'], Dinero::multiplicar((string) $stock, $costos[$a->id]));
+            $t['venta'] = Dinero::sumar($t['venta'], $venta);
+        }
+
+        return $t + ['ganancia' => Dinero::restar($t['venta'], $t['costo'])];
     }
 
     /**

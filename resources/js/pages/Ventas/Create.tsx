@@ -23,9 +23,17 @@ import { moneda } from '@/types/clientes';
 import { centavos, desdeCentavos, importeDesdeEntrada } from '@/types/operaciones';
 import type { ClienteElegido, ProductoOpcion } from '@/types/operaciones';
 import { soloImporte } from '@/lib/importe';
+import { cuentaElegida, DatosTransferencia, opcionesCuenta, textoCuenta } from '@/components/finanzas/LineasPago';
+import { faltaLlegada, LlegadaTransferencia, MEDIO_TRANSFERENCIA, textoLlegada } from '@/components/finanzas/LlegadaTransferencia';
+import type { Llegada } from '@/components/finanzas/LlegadaTransferencia';
+import type { CuentaCobro } from '@/types/finanzas';
 
 type Props = {
     medios: Record<string, string>;
+    /** Cuentas financieras activas para elegir dónde entra cada pago. */
+    cuentas_cobro?: CuentaCobro[];
+    /** Con transferencia hay que elegir «Ya llegó» o «Llega más tarde». */
+    pide_llegada?: boolean;
     cliente: ClienteElegido | null;
     saldo_habilitado?: boolean;
     /** Complemento P01: categorías del inventario; null = base sin la migración (sin selector ni «Otro»). */
@@ -37,17 +45,19 @@ type Props = {
 /** Complemento P01: además de artículos y equipos, la línea «Otro» (escrita a mano, sin inventario). */
 type LineaProducto = Omit<ProductoOpcion, 'tipo'> & { tipo: ProductoOpcion['tipo'] | 'otro' };
 
-type Item = { producto: LineaProducto; cantidad: number; precio: string };
+/** existentes: unidades que hay antes de vender (solo si el producto está pendiente de recuento). */
+type Item = { producto: LineaProducto; cantidad: number; precio: string; existentes?: string };
 
 const OTRO = 'otro';
 const EQUIPOS = 'equipos';
 
-export default function Create({ medios, cliente: clienteInicial, saldo_habilitado = false, categorias = null, alicuotas = [] }: Props) {
+export default function Create({ medios, cuentas_cobro = [], pide_llegada = false, cliente: clienteInicial, saldo_habilitado = false, categorias = null, alicuotas = [] }: Props) {
     const [cliente, setCliente] = useState<ClienteElegido | null>(clienteInicial);
     const [items, setItems] = useState<Item[]>([]);
     const [descuento, setDescuento] = useState('');
     const [impuesto, setImpuesto] = useState<EleccionImpuesto>(SIN_IMPUESTO);
-    const [pagos, setPagos] = useState<{ medio: string; importe: string }[]>([{ medio: 'efectivo', importe: '' }]);
+    // Cuenta vacía = la cuenta por defecto del medio (o «sin asignar»), igual que en el servidor.
+    const [pagos, setPagos] = useState<{ medio: string; importe: string; cuenta_financiera_id?: string; llegada?: Llegada }[]>([{ medio: 'efectivo', importe: '' }]);
     const [confirmando, setConfirmando] = useState(false);
     // Pago mayor que el total: vuelto o a cuenta del cliente (nunca se decide solo).
     const [destinoExcedente, setDestinoExcedente] = useState<DestinoExcedente | null>(null);
@@ -93,7 +103,7 @@ export default function Create({ medios, cliente: clienteInicial, saldo_habilita
         setItems((actual) => {
             const existe = actual.find((i) => i.producto.clave === p.clave);
             if (existe) {
-                return actual.map((i) => (i.producto.clave === p.clave ? { ...i, cantidad: Math.min(i.cantidad + 1, p.stock ?? 1) } : i));
+                return actual.map((i) => (i.producto.clave === p.clave ? { ...i, cantidad: Math.min(i.cantidad + 1, maximo(i)) } : i));
             }
             return [...actual, { producto: p, cantidad: 1, precio: '' }];
         });
@@ -126,7 +136,10 @@ export default function Create({ medios, cliente: clienteInicial, saldo_habilita
         ]);
         setOtro({ descripcion: '', cantidad: 1, precio: '' });
     };
-    const maximo = (i: Item) => (i.producto.tipo === OTRO ? 999 : (i.producto.stock ?? 1));
+    // Pendiente de recuento: el tope es lo que se contó (el stock del sistema puede estar mal).
+    const maximo = (i: Item) =>
+        i.producto.tipo === OTRO ? 999 : i.producto.recuento_pendiente ? Math.max(1, Number(i.existentes) || 999) : (i.producto.stock ?? 1);
+    const faltaConteo = items.some((i) => i.producto.recuento_pendiente && (i.existentes ?? '') === '');
 
     transform(() => ({
         ...data,
@@ -134,7 +147,13 @@ export default function Create({ medios, cliente: clienteInicial, saldo_habilita
         lineas: items.map((i) =>
             i.producto.tipo === OTRO
                 ? { tipo: OTRO, descripcion: i.producto.nombre, cantidad: i.cantidad, precio: importeDesdeEntrada(i.precio) ?? i.precio }
-                : { tipo: i.producto.tipo, id: i.producto.id, cantidad: i.cantidad, precio: i.producto.precio === null ? i.precio : null },
+                : {
+                      tipo: i.producto.tipo,
+                      id: i.producto.id,
+                      cantidad: i.cantidad,
+                      precio: i.producto.precio === null ? i.precio : null,
+                      ...(i.producto.recuento_pendiente ? { existentes: i.existentes === '' || i.existentes === undefined ? null : Number(i.existentes) } : {}),
+                  },
         ),
         descuento: descuento || '0',
         alicuota_id: impuesto.alicuota_id === '' ? null : Number(impuesto.alicuota_id),
@@ -309,12 +328,26 @@ export default function Create({ medios, cliente: clienteInicial, saldo_habilita
                                         >
                                             <Trash2 className="size-4" aria-hidden="true" />
                                         </button>
+                                        {i.producto.recuento_pendiente && (
+                                            <label className="rounded-lg border-2 border-red-300 bg-red-50 p-2 text-xs text-red-800 sm:col-span-4">
+                                                Recuento en curso: ¿cuántas unidades hay antes de vender? (obligatorio)
+                                                <input
+                                                    value={i.existentes ?? ''}
+                                                    inputMode="numeric"
+                                                    onChange={(e) =>
+                                                        setItems(items.map((x, j) => (j === n ? { ...x, existentes: e.target.value.replace(/\D/g, '').slice(0, 6) } : x)))
+                                                    }
+                                                    className={`${inputClase} mt-1 sm:max-w-40`}
+                                                />
+                                                {err[`lineas.${n}.existentes`] && <span className="mt-1 block text-red-600">{err[`lineas.${n}.existentes`]}</span>}
+                                            </label>
+                                        )}
                                         {err[`lineas.${n}`] && <p className="text-xs text-red-500 sm:col-span-4">{err[`lineas.${n}`]}</p>}
                                     </li>
                                 ))}
                             </ul>
                         )}
-                        {erroresLineas.length > 0 && !erroresLineas.some(([k]) => /^lineas\.\d+$/.test(k)) && (
+                        {erroresLineas.length > 0 && !erroresLineas.some(([k]) => /^lineas\.\d+(\.existentes)?$/.test(k)) && (
                             <p className="px-5 pb-3 text-sm text-red-600">{erroresLineas[0][1]}</p>
                         )}
                     </section>
@@ -385,7 +418,9 @@ export default function Create({ medios, cliente: clienteInicial, saldo_habilita
                                 <div key={n} className="grid grid-cols-[1fr_1fr_auto] gap-2">
                                     <select
                                         value={p.medio}
-                                        onChange={(e) => setPagos(pagos.map((x, j) => (j === n ? { ...x, medio: e.target.value } : x)))}
+                                        onChange={(e) =>
+                                            setPagos(pagos.map((x, j) => (j === n ? { ...x, medio: e.target.value, cuenta_financiera_id: '', llegada: '' as Llegada } : x)))
+                                        }
                                         aria-label="Medio de pago"
                                         className={inputClase}
                                     >
@@ -414,6 +449,39 @@ export default function Create({ medios, cliente: clienteInicial, saldo_habilita
                                     >
                                         ✕
                                     </button>
+                                    {opcionesCuenta(cuentas_cobro, p.medio).length > 0 && (
+                                        <select
+                                            value={p.cuenta_financiera_id ?? ''}
+                                            onChange={(e) => setPagos(pagos.map((x, j) => (j === n ? { ...x, cuenta_financiera_id: e.target.value } : x)))}
+                                            aria-label="Cuenta donde entra el pago"
+                                            className={`${inputClase} col-span-2`}
+                                        >
+                                            {opcionesCuenta(cuentas_cobro, p.medio).map((o) => (
+                                                <option key={o.valor} value={o.valor}>
+                                                    Cuenta: {o.texto}
+                                                </option>
+                                            ))}
+                                        </select>
+                                    )}
+                                    {cuentaElegida(cuentas_cobro, p.medio, p.cuenta_financiera_id) && (
+                                        <div className="col-span-3">
+                                            <DatosTransferencia cuenta={cuentaElegida(cuentas_cobro, p.medio, p.cuenta_financiera_id)} />
+                                        </div>
+                                    )}
+                                    {err[`pagos.${n}.cuenta_financiera_id`] && (
+                                        <p className="col-span-3 text-xs text-red-500">{err[`pagos.${n}.cuenta_financiera_id`]}</p>
+                                    )}
+                                    {pide_llegada && p.medio === MEDIO_TRANSFERENCIA && (
+                                        <div className="col-span-3">
+                                            <LlegadaTransferencia
+                                                valor={p.llegada}
+                                                onChange={(v) => setPagos(pagos.map((x, j) => (j === n ? { ...x, llegada: v } : x)))}
+                                                error={err[`pagos.${n}.llegada`]}
+                                                indice={n}
+                                                importe={p.importe}
+                                            />
+                                        </div>
+                                    )}
                                 </div>
                             ))}
                             <div className="flex flex-wrap gap-2">
@@ -470,10 +538,12 @@ export default function Create({ medios, cliente: clienteInicial, saldo_habilita
                             disabled={
                                 items.length === 0 ||
                                 sinPrecio ||
+                                faltaConteo ||
                                 (falta < 0 && (sobra === 0 || !excedenteOk)) ||
                                 (!cliente && falta > 0) ||
                                 usadoSaldo > aFavor ||
-                                eleccionIncompleta(impuesto)
+                                eleccionIncompleta(impuesto) ||
+                                faltaLlegada(pagos, pide_llegada)
                             }
                             className={`${botonPrimario} w-full`}
                         >
@@ -519,7 +589,10 @@ export default function Create({ medios, cliente: clienteInicial, saldo_habilita
                         Pago:{' '}
                         {pagos
                             .filter((p) => p.importe.trim() !== '')
-                            .map((p) => `${p.medio === 'saldo' ? 'Saldo a favor' : medios[p.medio]} ${moneda(importeDesdeEntrada(p.importe) ?? '0')}`)
+                            .map(
+                                (p) =>
+                                    `${p.medio === 'saldo' ? 'Saldo a favor' : medios[p.medio]} ${moneda(importeDesdeEntrada(p.importe) ?? '0')}${textoCuenta(cuentas_cobro, p.medio, p.cuenta_financiera_id)}${p.medio === MEDIO_TRANSFERENCIA ? textoLlegada(p.llegada) : ''}`,
+                            )
                             .join(' + ') || 'sin pago ahora'}
                         {falta > 0 && ` · queda debiendo ${moneda(desdeCentavos(falta))}`}
                     </p>

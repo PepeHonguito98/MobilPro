@@ -22,6 +22,8 @@ class ColumnasInventario
         'articulo' => 'Artículo',
         'modelos_tecnicos' => 'Modelos técnicos',
         'precio' => 'Precio',
+        'costo' => 'Costo',
+        'ganancia' => 'Ganancia',
         'stock' => 'Stock',
         'stock_minimo' => 'Mínimo',
         'en_camino' => 'En camino',
@@ -31,6 +33,11 @@ class ColumnasInventario
         'marco' => 'Marco',
         'color' => 'Color',
     ];
+
+    /**
+     * Columnas que exigen una capacidad. Sin ella el servidor no envía sus datos y el menú las muestra bloqueadas.
+     */
+    public const BLOQUEADAS = ['costo' => 'inventario.costos', 'ganancia' => 'inventario.costos'];
 
     /** Siempre visible (identifica el artículo). */
     public const OBLIGATORIA = 'articulo';

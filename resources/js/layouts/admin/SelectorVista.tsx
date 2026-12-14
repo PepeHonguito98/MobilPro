@@ -5,11 +5,16 @@
  * los permisos no cambian. El servidor manda solo los roles que la persona puede elegir (el suyo
  * y los inferiores) y rechaza los demás. La vista se guarda en la sesión: se mantiene al navegar
  * y al recargar.
+ *
+ * Para el Programador suma el botón «Admin programador»: encendido es su vista completa; apagado,
+ * la vista estándar (la de mayor nivel entre las inferiores). Es solo de interfaz: sus permisos
+ * son siempre todos y el servidor no consulta este botón para autorizar nada.
  */
 import { router, usePage } from '@inertiajs/react';
 import { Check, Eye } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { route } from 'ziggy-js';
+import { NEON } from '@/components/avatar/Avatar';
 
 export default function SelectorVista() {
     const { vista_rol: datos } = usePage().props;
@@ -33,9 +38,19 @@ export default function SelectorVista() {
         return null;
     }
 
-    const { propio, activa: actual, roles } = datos;
+    const { propio, activa: actual, roles, botones } = datos;
+    if (!botones.programador && !botones.selector) {
+        return null;
+    }
     const otra = actual !== propio;
     const nombre = roles.find((r) => r.valor === actual)?.texto ?? actual;
+
+    const esProgramador = propio === 'admin_programador';
+    const modoProgramador = actual === propio;
+    const alternarModo = () => {
+        const destino = modoProgramador ? datos.estandar : propio;
+        if (destino) elegir(destino);
+    };
 
     const elegir = (rol: string) => {
         setAbierto(false);
@@ -49,8 +64,8 @@ export default function SelectorVista() {
 
     return (
         // Abajo a la derecha, por encima de las barras de acciones fijas (no tapa «Guardar» ni «Revisar y crear»).
-        <div ref={caja} className="fixed right-4 bottom-24 z-40 print:hidden">
-            {abierto && (
+        <div ref={caja} className="fixed right-4 bottom-24 z-40 flex items-center gap-2 print:hidden">
+            {abierto && botones.selector && (
                 <div
                     id="selector-vista"
                     className="absolute right-0 bottom-14 max-h-[60vh] w-[min(17rem,calc(100vw-2rem))] overflow-y-auto rounded-2xl border border-gray-200 bg-white p-2 shadow-theme-lg"
@@ -83,6 +98,26 @@ export default function SelectorVista() {
                     </ul>
                 </div>
             )}
+            {esProgramador && botones.programador && datos.estandar && (
+                <button
+                    type="button"
+                    role="switch"
+                    aria-checked={modoProgramador}
+                    onClick={alternarModo}
+                    disabled={cambiando}
+                    title={
+                        modoProgramador
+                            ? 'Modo Admin programador encendido: vista completa. Tocá para ver el sistema como un rol estándar (tus permisos no cambian).'
+                            : 'Modo Admin programador apagado: solo cambia lo que se muestra. Tocá para volver a la vista completa (tus permisos no cambian).'
+                    }
+                    className={`inline-flex h-11 items-center justify-center rounded-full px-4 text-sm font-bold transition-opacity disabled:opacity-50 ${
+                        modoProgramador ? NEON : 'bg-gray-200 text-gray-600 hover:bg-gray-300'
+                    }`}
+                >
+                    Admin programador
+                </button>
+            )}
+            {botones.selector && (
             <button
                 type="button"
                 onClick={() => setAbierto(!abierto)}
@@ -96,8 +131,9 @@ export default function SelectorVista() {
                 }`}
             >
                 <Eye className="size-5 shrink-0" aria-hidden />
-                <span>{nombre}</span>
+                {(!esProgramador || otra) && <span>{nombre}</span>}
             </button>
+            )}
         </div>
     );
 }

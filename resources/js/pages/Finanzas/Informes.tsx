@@ -15,6 +15,10 @@ import { SoloAvanzado } from '@/lib/modo';
 import { moneda } from '@/types/clientes';
 import type { Deudas, Flujo, MargenAcumulado, Resultado, SaldoMedio } from '@/types/finanzas';
 import AvisoFallo from '@/components/finanzas/AvisoFalloSincronizacion';
+import LibroIngresosEgresos, { TablaFlujo } from '@/components/finanzas/LibroIngresosEgresos';
+import type { LibroDatos, TablaFlujoDatos } from '@/components/finanzas/LibroIngresosEgresos';
+import SelectorCuentas from '@/components/finanzas/SelectorCuentas';
+import type { CuentaSeleccion } from '@/components/finanzas/SelectorCuentas';
 
 type Props = {
     filtros: { desde: string; hasta: string };
@@ -27,6 +31,9 @@ type Props = {
     };
     anterior: { desde: string; hasta: string; resultado: Resultado; flujo: Flujo };
     evolucion: { clave: string; ingresos: string; egresos: string; resultado: string; flujo: string }[];
+    tabla_flujo: TablaFlujoDatos;
+    libro: LibroDatos;
+    seleccion: CuentaSeleccion[];
     sin_sincronizar: number;
     fallo_sincronizacion: { mensaje: string; fecha: string } | null;
 };
@@ -35,7 +42,7 @@ const n = Number;
 const pesos = (x: number) => moneda(x.toFixed(2));
 const fecha = (iso: string) => iso.split('-').reverse().join('/');
 
-export default function Informes({ filtros, informe, anterior, evolucion, sin_sincronizar, fallo_sincronizacion }: Props) {
+export default function Informes({ filtros, informe, anterior, evolucion, tabla_flujo, libro, seleccion, sin_sincronizar, fallo_sincronizacion }: Props) {
     const r = informe.resultado;
     const ra = anterior.resultado;
     const f = informe.flujo;
@@ -95,6 +102,7 @@ export default function Informes({ filtros, informe, anterior, evolucion, sin_si
             </p>
 
             <h2 className="mb-2 text-sm font-semibold text-gray-800">Flujo de efectivo (dinero que entró y salió)</h2>
+            <SelectorCuentas cuentas={seleccion} />
             <div className="mb-5 grid gap-3 lg:grid-cols-3">
                 <Cifra titulo="Entradas" valor={moneda(f.entradas)} actual={n(f.entradas)} anterior={n(fa.entradas)} />
                 <Cifra titulo="Salidas" valor={moneda(f.salidas)} actual={n(f.salidas)} anterior={n(fa.salidas)} inverso />
@@ -106,6 +114,9 @@ export default function Informes({ filtros, informe, anterior, evolucion, sin_si
                     tono={n(f.neto) < 0 ? 'alerta' : undefined}
                 />
             </div>
+
+            <TablaFlujo datos={tabla_flujo} />
+            <LibroIngresosEgresos libro={libro} />
 
             <SoloAvanzado aviso="La evolución de 12 meses y el flujo por tipo de movimiento están en el modo avanzado.">
                 <div className="mb-4 grid gap-4 lg:grid-cols-2">

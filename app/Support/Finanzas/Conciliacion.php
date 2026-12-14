@@ -2,6 +2,7 @@
 
 namespace App\Support\Finanzas;
 
+use App\Models\CajaMovimiento;
 use App\Support\Clientes\Dinero;
 use Illuminate\Support\Facades\DB;
 
@@ -81,7 +82,8 @@ final class Conciliacion
             default => 'otros',
         };
         $conceptoVenta = fn ($ventaId) => ($v = $ventas->get($ventaId)) === null ? 'otros' : ($v->cliente_id ? 'ventas' : 'mostrador');
-        $conceptoCaja = function ($c, int $nivel = 0) use (&$conceptoCaja, $caja, $movs, $conceptoMov, $conceptoVenta, $ventaDePago) {
+        $tipoCaja = (new CajaMovimiento)->getMorphClass();
+        $conceptoCaja = function ($c, int $nivel = 0) use (&$conceptoCaja, $caja, $movs, $conceptoMov, $conceptoVenta, $ventaDePago, $tipoCaja) {
             if ($c === null || $nivel > 3) {
                 return 'otros';
             }
@@ -93,6 +95,10 @@ final class Conciliacion
             }
             if ($c->revierte_id) {
                 return $conceptoCaja($caja->get($c->revierte_id), $nivel + 1);
+            }
+            // MODO AVATAR: un cobro pasado a otra cuenta tiene por referencia el movimiento que reemplaza.
+            if ($c->referencia_type === $tipoCaja && $caja->has($c->referencia_id)) {
+                return $conceptoCaja($caja->get($c->referencia_id), $nivel + 1);
             }
 
             return 'otros';

@@ -7,11 +7,23 @@ import { router, useForm } from '@inertiajs/react';
 import { route } from 'ziggy-js';
 import { AvisoExito, botonPrimario, Campo, inputClase } from '@/components/clientes/ui';
 import { AvisoDemo, PestanasFinanzas } from '@/components/finanzas/Comun';
+import GraficoLinea from '@/components/finanzas/GraficoLinea';
+import SelectorCuentas from '@/components/finanzas/SelectorCuentas';
+import type { CuentaSeleccion } from '@/components/finanzas/SelectorCuentas';
 import AdminLayout from '@/layouts/AdminLayout';
 import { usePuede } from '@/lib/permisos';
 import { moneda } from '@/types/clientes';
 
 type Fila = { id: number; codigo: string; nombre: string; saldo: string };
+type Tendencia = {
+    desde: string;
+    hasta: string;
+    dias: { fecha: string; saldo: string }[];
+    saldo: string;
+    saldo_anterior: string;
+    variacion: string | null;
+    por_cuenta: { id: number; nombre: string; color: string; saldo: string }[];
+};
 type Props = {
     hasta: string;
     hoy: string;
@@ -32,9 +44,111 @@ type Props = {
     };
     ultimo_cierre: { numero: number; fecha: string } | null;
     demo: boolean;
+    tendencia: Tendencia | null;
+    seleccion: CuentaSeleccion[];
+    filtros_tendencia: { desde: string; hasta: string };
 };
 
-export default function Balances({ hasta, hoy, situacion, flujo, ultimo_cierre, demo }: Props) {
+const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const fechaCorta = (v: string) => v.split('-').reverse().join('/');
+
+/**
+ * Tendencia del saldo (gráfico de línea) y saldo por cuenta (barras con su color), de las cuentas marcadas. El saldo
+ * incluye las transferencias entre cuentas: muestra dónde está el dinero.
+ */
+function TendenciaSaldo({ t, seleccion, filtros, hasta }: { t: Tendencia; seleccion: CuentaSeleccion[]; filtros: { desde: string; hasta: string }; hasta: string }) {
+    const ir = (d: string, h: string) => router.get(route('panel.finanzas.balances'), { hasta, t_desde: d, t_hasta: h }, { preserveScroll: true, replace: true });
+    const hoy = new Date();
+    const atajos: [string, Date, Date][] = [
+        ['Este mes', new Date(hoy.getFullYear(), hoy.getMonth(), 1), hoy],
+        ['Mes pasado', new Date(hoy.getFullYear(), hoy.getMonth() - 1, 1), new Date(hoy.getFullYear(), hoy.getMonth(), 0)],
+        ['Últimos 3 meses', new Date(hoy.getFullYear(), hoy.getMonth() - 2, 1), hoy],
+        ['Este año', new Date(hoy.getFullYear(), 0, 1), hoy],
+    ];
+    const v = t.variacion === null ? null : Number(t.variacion);
+    const max = Math.max(1, ...t.por_cuenta.map((c) => Math.abs(Number(c.saldo))));
+    const color = seleccion.length > 0 && seleccion.filter((c) => c.marcada).length === 1 ? seleccion.find((c) => c.marcada)!.color : '#3b82f6';
+
+    return (
+        <>
+            <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
+                <div className="flex flex-wrap gap-2">
+                    {atajos.map(([texto, d, h]) => {
+                        const activo = filtros.desde === iso(d) && filtros.hasta === iso(h);
+                        return (
+                            <button
+                                key={texto}
+                                type="button"
+                                aria-pressed={activo}
+                                onClick={() => ir(iso(d), iso(h))}
+                                className={`rounded-full border px-3 py-1 text-sm ${activo ? 'border-brand-300 bg-brand-50 text-brand-700' : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-100'}`}
+                            >
+                                {texto}
+                            </button>
+                        );
+                    })}
+                </div>
+                <div className="flex gap-2">
+                    <label className="text-xs text-gray-600">
+                        Desde
+                        <input type="date" value={filtros.desde} max={filtros.hasta} onChange={(e) => e.target.value && ir(e.target.value, filtros.hasta)} className={inputClase} />
+                    </label>
+                    <label className="text-xs text-gray-600">
+                        Hasta
+                        <input type="date" value={filtros.hasta} min={filtros.desde} onChange={(e) => e.target.value && ir(filtros.desde, e.target.value)} className={inputClase} />
+                    </label>
+                </div>
+            </div>
+            <SelectorCuentas cuentas={seleccion} conSaldo />
+            <div className="mb-4 grid gap-4 lg:grid-cols-3">
+                <section className="rounded-2xl border border-gray-200 bg-white p-4 lg:col-span-2">
+                    <h2 className="text-sm font-semibold text-gray-800">Tendencia del saldo</h2>
+                    <div className="mt-1 flex flex-wrap items-baseline gap-x-4 gap-y-1">
+                        <p className="text-2xl font-semibold tabular-nums text-gray-900">{moneda(t.saldo)}</p>
+                        <p className="text-sm">
+                            {v === null ? (
+                                <span className="text-gray-500">Sin saldo antes del {fechaCorta(t.desde)} para comparar</span>
+                            ) : (
+                                <span className={v > 0 ? 'text-green-700' : v < 0 ? 'text-red-700' : 'text-gray-500'}>
+                                    {v > 0 ? '+' : ''}
+                                    {t.variacion}% <span className="text-gray-500">vs. saldo al inicio ({moneda(t.saldo_anterior)})</span>
+                                </span>
+                            )}
+                        </p>
+                    </div>
+                    <GraficoLinea puntos={t.dias} color={color} />
+                    <p className="text-xs text-gray-500">Saldo al cierre de cada día, del {fechaCorta(t.desde)} al {fechaCorta(t.dias.at(-1)?.fecha ?? t.hasta)}.</p>
+                </section>
+                <section className="rounded-2xl border border-gray-200 bg-white p-4">
+                    <h2 className="mb-3 text-sm font-semibold text-gray-800">Saldo por cuenta</h2>
+                    {t.por_cuenta.length === 0 ? (
+                        <p className="text-sm text-gray-500">No hay cuentas marcadas.</p>
+                    ) : (
+                        <ul className="space-y-2.5">
+                            {t.por_cuenta.map((c) => (
+                                <li key={c.id}>
+                                    <div className="flex justify-between gap-2 text-sm">
+                                        <span className="flex min-w-0 items-center gap-1.5 text-gray-700">
+                                            <span className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: c.color }} aria-hidden="true" />
+                                            <span className="truncate">{c.nombre}</span>
+                                        </span>
+                                        <span className={`tabular-nums ${c.saldo.startsWith('-') ? 'text-red-700' : 'text-gray-900'}`}>{moneda(c.saldo)}</span>
+                                    </div>
+                                    <div className="mt-1 h-2 rounded-full bg-gray-100">
+                                        <div className="h-2 rounded-full" style={{ width: `${(Math.abs(Number(c.saldo)) / max) * 100}%`, backgroundColor: c.color }} />
+                                    </div>
+                                </li>
+                            ))}
+                        </ul>
+                    )}
+                    <p className="mt-3 text-xs text-gray-500">Al {fechaCorta(t.dias.at(-1)?.fecha ?? t.hasta)}.</p>
+                </section>
+            </div>
+        </>
+    );
+}
+
+export default function Balances({ hasta, hoy, situacion, flujo, ultimo_cierre, demo, tendencia, seleccion, filtros_tendencia }: Props) {
     const puede = usePuede();
     const f = useForm({ fecha: hoy, observaciones: '', confirmo: false });
     const bloque = (titulo: string, total: string, filas: Fila[]) => (
@@ -60,12 +174,13 @@ export default function Balances({ hasta, hoy, situacion, flujo, ultimo_cierre, 
             <PestanasFinanzas actual="panel.finanzas.balances" />
             <AvisoDemo demo={demo} />
             <AvisoExito />
+            {tendencia && <TendenciaSaldo t={tendencia} seleccion={seleccion} filtros={filtros_tendencia} hasta={hasta} />}
             <section className="mb-4 rounded-2xl border border-gray-200 bg-white p-4">
                 <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
                     <h2 className="text-sm font-semibold text-gray-800">Situación patrimonial</h2>
                     <label className="text-xs text-gray-600">
                         Al
-                        <input type="date" value={hasta} max={hoy} onChange={(e) => router.get(route('panel.finanzas.balances'), { hasta: e.target.value }, { preserveScroll: true, replace: true })} className={inputClase} />
+                        <input type="date" value={hasta} max={hoy} onChange={(e) => router.get(route('panel.finanzas.balances'), { hasta: e.target.value, t_desde: filtros_tendencia.desde, t_hasta: filtros_tendencia.hasta }, { preserveScroll: true, replace: true })} className={inputClase} />
                     </label>
                 </div>
                 <div className="grid gap-6 md:grid-cols-2">

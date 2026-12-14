@@ -16,21 +16,28 @@ use App\Models\VentaDevolucionDetalle;
 use App\Models\VentaPago;
 use App\Support\Ajustes\Apariencia;
 use App\Support\Ajustes\Negocio;
+use App\Support\Avatar\ModoAvatar;
+use App\Support\Avatar\Papelera;
 use App\Support\Catalogo\Normalizador;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
 use App\Support\Clientes\Excedente;
 use App\Support\Esquema\Etapa22;
 use App\Support\Esquema\P01Complemento;
+use App\Support\Finanzas\Transferencias;
 use App\Support\Impuestos\Desglose;
 use App\Support\Permisos\VistaPreviaRol;
+use App\Support\Tesoreria\Cuentas;
 use App\Support\Ventas\Devoluciones;
+use App\Support\Ventas\HistorialVentas;
 use App\Support\Ventas\RegistroVentas;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Attributes\Controllers\Middleware;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -53,9 +60,12 @@ class VentaController extends Controller
             'vendedor' => $request->integer('vendedor') ?: '',
         ];
 
+        // Caja, etapa D: sin el historial completo, solo las ventas del día y las de pago pendiente.
+        $completo = HistorialVentas::completo($request->user());
         $ventas = Venta::query()
             ->with(['cliente:id,nombre,apellido,deleted_at', 'usuario:id,name', 'detalles:id,venta_id,descripcion,cantidad', 'pagos:id,venta_id,medio'])
             ->withCount('detalles')
+            ->when(! $completo, fn ($q) => HistorialVentas::limitar($q))
             ->when($filtros['buscar'] !== '', function ($q) use ($filtros) {
                 $like = Normalizador::contiene($filtros['buscar']);
                 $q->where(fn ($q) => $q->whereRaw('LOWER(numero) LIKE ? ESCAPE \'!\'', [$like])
@@ -78,7 +88,7 @@ class VentaController extends Controller
         $devueltoHoy = VentaDevolucion::query()->whereBetween('created_at', [now(CuentaCorriente::ZONA)->startOfDay()->utc(), now(CuentaCorriente::ZONA)->endOfDay()->utc()])
             ->pluck('importe')->reduce(fn ($s, $t) => Dinero::sumar($s, Dinero::normalizar($t)), '0.00');
 
-        $masVendidos = VentaDetalle::query()
+        $masVendidos = ! $completo ? collect() : VentaDetalle::query()
             ->join('ventas', 'ventas.id', '=', 'venta_detalles.venta_id')
             ->where('ventas.estado', '!=', 'anulada')
             ->where('ventas.fecha', '>=', now(CuentaCorriente::ZONA)->subDays(30)->format('Y-m-d 00:00:00'))
@@ -100,9 +110,10 @@ class VentaController extends Controller
                 'devuelto_hoy' => $devueltoHoy,
                 'operaciones_hoy' => (clone $deHoy)->count(),
                 'pendientes' => Venta::where('estado', 'pendiente')->count(),
-                'anuladas_30' => Venta::where('estado', 'anulada')->where('fecha', '>=', now(CuentaCorriente::ZONA)->subDays(30)->format('Y-m-d 00:00:00'))->count(),
+                'anuladas_30' => $completo ? Venta::where('estado', 'anulada')->where('fecha', '>=', now(CuentaCorriente::ZONA)->subDays(30)->format('Y-m-d 00:00:00'))->count() : null,
             ],
             'mas_vendidos' => $masVendidos,
+            'historial_completo' => HistorialVentas::muestraCompleto($request->user()),
         ]);
     }
 
@@ -112,6 +123,9 @@ class VentaController extends Controller
 
         return Inertia::render('Ventas/Create', [
             'medios' => MedioPago::opciones(),
+            // Cuenta financiera de cada pago: se propone la del medio por defecto y se puede cambiar.
+            'cuentas_cobro' => Cuentas::paraCobro(),
+            'pide_llegada' => Transferencias::activa(),
             // Etapa 3A: alícuotas activas para discriminar neto, impuesto y total (vacío en una base sin migrar).
             'alicuotas' => Desglose::opciones(),
             // Etapa 22: el saldo a favor del cliente se puede usar como medio (sin caja) en bases migradas.
@@ -145,6 +159,8 @@ class VentaController extends Controller
             'lineas.*.descripcion' => ['exclude_unless:lineas.*.tipo,'.RegistroVentas::LINEA_OTRO, 'required', 'string', 'max:255'],
             'lineas.*.cantidad' => ['required', 'integer', 'min:1', 'max:999'],
             'lineas.*.precio' => ['nullable', 'regex:/^\d{1,12}\.\d{2}$/'],
+            // Recuento de stock en curso: unidades que hay antes de vender (lo exige RegistroVentas si corresponde).
+            'lineas.*.existentes' => ['nullable', 'integer', 'min:0', 'max:999999'],
             'descuento' => ['required', 'regex:/^\d{1,12}\.\d{2}$/'],
             'descuento_motivo' => ['nullable', 'string', 'max:255'],
             'descuento_autorizado_por' => ['nullable', 'string', 'max:120'],
@@ -153,6 +169,10 @@ class VentaController extends Controller
             'pagos.*.medio' => ['required', Rule::in([...MedioPago::claves(), RegistroVentas::MEDIO_SALDO])],
             'excedente' => ['nullable', Rule::in(array_keys(Excedente::DESTINOS))],
             'pagos.*.importe' => ['required', 'regex:/^\d{1,12}\.\d{2}$/'],
+            // Cuenta financiera donde entra el dinero (opcional: sin ella, la del medio por defecto).
+            'pagos.*.cuenta_financiera_id' => ['nullable', 'integer'],
+            // Con transferencia: «llego» (ya se vio en la cuenta) o «despues» (queda a confirmar).
+            'pagos.*.llegada' => ['nullable', Rule::in(array_keys(Transferencias::LLEGADAS))],
             'observaciones' => ['nullable', 'string', 'max:2000'],
         ] + Desglose::REGLAS, [
             'lineas.required' => 'Agregá al menos un producto.',
@@ -174,15 +194,44 @@ class VentaController extends Controller
             }
         }
 
-        $venta = RegistroVentas::confirmar($datos, $request->user());
+        Transferencias::exigirEleccion($datos['pagos'] ?? []);
+        $venta = RegistroVentas::confirmar($datos, $request->user(), conRecuento: true);
 
         $soloOtros = collect($datos['lineas'])->every(fn ($l) => $l['tipo'] === RegistroVentas::LINEA_OTRO);
 
         return redirect()->route('panel.ventas.show', $venta)->with('success', "Venta {$venta->numero} confirmada.".($soloOtros ? '' : ' El stock se descontó.'));
     }
 
-    public function show(Venta $venta): Response
+    /**
+     * Búsqueda de ventas (JSON) por número, cliente o producto, para ir a la venta desde otras pantallas (Caja).
+     * Sin el historial completo, solo las que el usuario puede abrir (las del día y las pendientes). Con el MODO AVATAR
+     * también las de la papelera, marcadas (se abren desde su registro del avatar).
+     */
+    public function buscar(Request $request): JsonResponse
     {
+        $avatar = ModoAvatar::activo($request->user());
+        $texto = trim((string) $request->query('q', ''));
+        if (mb_strlen($texto) < 2) {
+            return response()->json([]);
+        }
+        $like = Normalizador::contiene($texto);
+
+        return response()->json(Venta::query()
+            ->with(['cliente:id,nombre,apellido,deleted_at', 'usuario:id,name', 'detalles:id,venta_id,descripcion,cantidad', 'pagos:id,venta_id,medio'])
+            ->withCount('detalles')
+            ->when($avatar, fn ($q) => $q->withoutGlobalScope(Papelera::ALCANCE))
+            ->when(! HistorialVentas::completo($request->user()), fn ($q) => HistorialVentas::limitar($q))
+            ->where(fn ($q) => $q->whereRaw('LOWER(numero) LIKE ? ESCAPE \'!\'', [$like])
+                ->orWhereRaw('LOWER(COALESCE(numero_anterior, \'\')) LIKE ? ESCAPE \'!\'', [$like])
+                ->orWhereHas('cliente', fn ($c) => $c->withTrashed()->buscar($texto))
+                ->orWhereHas('detalles', fn ($d) => $d->whereRaw('LOWER(descripcion) LIKE ? ESCAPE \'!\'', [$like])))
+            ->orderByDesc('fecha')->orderByDesc('id')->limit(10)->get()
+            ->map(fn (Venta $v) => self::fila($v) + ['eliminada' => ($v->getAttributes()['avatar_eliminada_at'] ?? null) !== null])->values());
+    }
+
+    public function show(Request $request, Venta $venta): Response
+    {
+        abort_unless(HistorialVentas::puedeVer($venta, $request->user()), 403, 'Solo socios y Programador ven el historial completo de ventas.');
         $venta->load(['cliente', 'usuario:id,name', 'anuladaPor:id,name', 'detalles', 'pagos.usuario:id,name', 'devoluciones.detalles', 'devoluciones.usuario:id,name']);
 
         return Inertia::render('Ventas/Show', [
@@ -210,6 +259,8 @@ class VentaController extends Controller
                     'precio_unitario' => Dinero::normalizar($d->getRawOriginal('precio_unitario')),
                     'subtotal' => Dinero::normalizar($d->getRawOriginal('subtotal')),
                 ])->values(),
+                // Transferencias de esta venta: llegó al cobrar, sin confirmar, confirmada o no llegó.
+                'transferencias' => Transferencias::lista($venta),
                 'pagos' => $venta->pagos->map(fn (VentaPago $p) => [
                     'id' => $p->id,
                     'medio' => MedioPago::nombre($p->medio),
@@ -262,6 +313,9 @@ class VentaController extends Controller
                     ])->values() : [],
             ],
             'medios' => MedioPago::opciones(),
+            // Cobrar saldo: cuenta donde entra el pago y, con transferencia, si ya llegó.
+            'cuentas_cobro' => Cuentas::paraCobro(),
+            'pide_llegada' => Transferencias::activa(),
             // Etapa 22: flujo guiado de devolución.
             'devolucion_guiada' => Etapa22::migrada(),
             'modalidades' => Devoluciones::MODALIDADES,
@@ -277,8 +331,15 @@ class VentaController extends Controller
         $datos = $request->validate([
             'importe' => ['required', 'regex:/^\d{1,12}\.\d{2}$/', 'not_in:0.00'],
             'medio' => ['required', Rule::in([...MedioPago::claves(), RegistroVentas::MEDIO_SALDO])],
+            // Cuenta donde entra (opcional: sin ella, la del medio por defecto) y, con transferencia, si ya llegó.
+            'cuenta_financiera_id' => ['nullable', 'integer'],
+            'llegada' => ['nullable', Rule::in(array_keys(Transferencias::LLEGADAS))],
         ], ['importe.regex' => 'Escribí un importe válido.', 'importe.not_in' => 'El importe tiene que ser mayor que cero.']);
-        RegistroVentas::registrarPago($venta, $datos['medio'], $datos['importe'], $request->user());
+        if (Transferencias::activa() && $datos['medio'] === Transferencias::MEDIO && empty($datos['llegada'])) {
+            throw ValidationException::withMessages(['llegada' => 'Indicá si la transferencia ya llegó o llega más tarde.']);
+        }
+        RegistroVentas::registrarPago($venta, $datos['medio'], $datos['importe'], $request->user(),
+            isset($datos['cuenta_financiera_id']) ? (int) $datos['cuenta_financiera_id'] : null, $datos['llegada'] ?? null);
 
         return back()->with('success', 'Pago registrado.');
     }
@@ -347,6 +408,7 @@ class VentaController extends Controller
             'cambio.pagos' => ['array', 'max:6'],
             'cambio.pagos.*.medio' => ['required', Rule::in(MedioPago::claves())],
             'cambio.pagos.*.importe' => ['required', 'regex:/^\d{1,12}\.\d{2}$/'],
+            'cambio.pagos.*.cuenta_financiera_id' => ['nullable', 'integer'],
             'cambio.excedente' => ['nullable', Rule::in(['saldo', 'reintegro'])],
             'cambio.medio_excedente' => ['nullable', Rule::in(MedioPago::claves())],
         ], [
@@ -390,8 +452,9 @@ class VentaController extends Controller
      * las órdenes). Muestra cada línea tal como quedó registrada, incluidas las «Otro» con su descripción.
      * No es una factura fiscal.
      */
-    public function comprobante(Venta $venta): Response
+    public function comprobante(Request $request, Venta $venta): Response
     {
+        abort_unless(HistorialVentas::puedeVer($venta, $request->user()), 403, 'Solo socios y Programador ven el historial completo de ventas.');
         $venta->load(['cliente', 'usuario:id,name', 'detalles', 'pagos']);
 
         return Inertia::render('Ventas/Comprobante', [

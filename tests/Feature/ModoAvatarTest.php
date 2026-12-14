@@ -16,6 +16,7 @@ use App\Models\OrdenPago;
 use App\Models\OrdenReparacion;
 use App\Models\User;
 use App\Models\Venta;
+use App\Support\Avatar\Huerfanos;
 use App\Support\Avatar\ModoAvatar;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
@@ -471,15 +472,23 @@ test('revertir el cargo de una orden entregada también corrige la contabilidad'
 
 // ---------------------------------------------------------------- papelera
 
-test('eliminar una orden con cobros no revierte nada: se oculta, se recupera y queda igual', function () {
+test('eliminar una orden con cobros exige revertirlos antes; ya revertidos, se oculta, se recupera y queda igual', function () {
     $o = e17Orden($this->admin);
     e17CotizarYAprobar($o, $this->admin, '30000');
     avComo()->post(route('panel.ordenes.pagos', $o), ['importe' => '10000', 'medio' => 'efectivo'])->assertSessionHasNoErrors();
     $foto = fn () => [ClienteMovimiento::count(), CajaMovimiento::count(), avSaldo($o->cliente_id), DB::table('inventario_movimientos')->count()];
-    $antes = $foto();
 
     avComo()->get(route('panel.avatar.show', ['orden', $o->id]))->assertInertia(fn (Assert $p) => $p
         ->where('dependencias.0.texto', 'Movimientos de caja (neto cobrado)')->where('dependencias.0.importe', '10000.00')->where('dependencias.1.cantidad', 2));
+
+    // Con un cobro vigente en la caja no se elimina: quedaría un ingreso sin orden.
+    $antesBloqueo = $foto();
+    avComo()->delete(route('panel.avatar.eliminar', ['orden', $o->id]), ['motivo' => 'Duplicada', 'confirmacion' => $o->numero])->assertSessionHasErrors('cobros');
+    expect($foto())->toBe($antesBloqueo)->and(OrdenReparacion::find($o->id))->not->toBeNull();
+
+    $pago = ClienteMovimiento::where('tipo', 'pago')->where('origen_id', $o->id)->firstOrFail();
+    avComo()->post(route('panel.avatar.revertir', ['orden', $o->id]), ['movimiento' => $pago->id, 'motivo' => 'Prueba', 'confirmacion' => 'REVERTIR'])->assertSessionHasNoErrors();
+    $antes = $foto();
     avComo()->delete(route('panel.avatar.eliminar', ['orden', $o->id]), ['motivo' => 'Duplicada', 'confirmacion' => 'otra'])->assertSessionHasErrors('confirmacion');
     avComo()->delete(route('panel.avatar.eliminar', ['orden', $o->id]), ['motivo' => 'Duplicada', 'confirmacion' => $o->numero])->assertRedirect(route('panel.avatar.index'));
 
@@ -502,6 +511,106 @@ test('eliminar una orden con cobros no revierte nada: se oculta, se recupera y q
     expect($foto())->toBe($antes);
     avComo()->post(route('panel.avatar.restaurar', ['orden', $o->id]), ['motivo' => 'x'])->assertSessionHasErrors('motivo');
     expect(AvatarIntervencion::whereIn('operacion', ['eliminar', 'restaurar'])->pluck('operacion')->all())->toBe(['eliminar', 'restaurar']);
+});
+
+/** Cobro vigente de una orden de prueba, como lo dejaba la papelera antes de exigir la reversión. */
+function avOrdenConCobroEnPapelera(): OrdenReparacion
+{
+    $o = e17Orden(test()->admin);
+    e17CotizarYAprobar($o, test()->admin, '30000');
+    avComo()->post(route('panel.ordenes.pagos', $o), ['importe' => '10000', 'medio' => 'efectivo'])->assertSessionHasNoErrors();
+    DB::table('ordenes_reparacion')->where('id', $o->id)->update(['avatar_eliminada_at' => now(), 'avatar_eliminada_por' => test()->admin->id]);
+
+    return $o;
+}
+
+/** Entrada neta de caja de una orden. */
+function avCajaNeta(int $ordenId): string
+{
+    return CajaMovimiento::where('origen_type', 'orden')->where('origen_id', $ordenId)->get()
+        ->reduce(fn ($s, $m) => $m->sentido > 0 ? Dinero::sumar($s, Dinero::normalizar($m->getRawOriginal('importe'))) : Dinero::restar($s, Dinero::normalizar($m->getRawOriginal('importe'))), '0.00');
+}
+
+test('eliminar con «revertir los cobros» los revierte en la misma acción, con motivo y sin dejar ingresos huérfanos', function () {
+    $o = e17Orden($this->admin);
+    e17CotizarYAprobar($o, $this->admin, '30000');
+    avComo()->post(route('panel.ordenes.pagos', $o), ['importe' => '10000', 'medio' => 'efectivo'])->assertSessionHasNoErrors();
+
+    avComo()->delete(route('panel.avatar.eliminar', ['orden', $o->id]), ['motivo' => 'Era de prueba', 'confirmacion' => $o->numero, 'revertir_cobros' => true])
+        ->assertSessionHasNoErrors()->assertRedirect(route('panel.avatar.index'));
+
+    expect(OrdenReparacion::find($o->id))->toBeNull()
+        ->and(avCajaNeta($o->id))->toBe('0.00')
+        ->and(CajaMovimiento::where('tipo', 'reversion')->count())->toBe(1)
+        ->and(Huerfanos::consulta()->count())->toBe(0)
+        ->and(CuentaCorriente::totalesDeOrigen(OrdenReparacion::withoutGlobalScopes()->find($o->id))['pagado'])->toBe('0.00');
+    $x = AvatarIntervencion::where('operacion', 'cobro_huerfano')->sole();
+    expect($x->motivo)->toBe('Era de prueba')->and($x->referencia)->toBe($o->numero)->and($x->usuario)->toBe('Programador')
+        ->and(AvatarIntervencion::where('operacion', 'eliminar')->count())->toBe(1);
+    // Caja y contabilidad: la reversión se asienta y todo concilia.
+    Contabilidad::sincronizar();
+    expect(Asiento::where('origen_clave', 'like', 'caja:%')->count())->toBeGreaterThanOrEqual(2);
+    avConcilia();
+});
+
+test('un cobro de una orden que ya está en la papelera se identifica y se revierte desde el MODO AVATAR', function () {
+    $o = avOrdenConCobroEnPapelera();
+    $visible = e17Orden($this->admin);
+    e17CotizarYAprobar($visible, $this->admin, '20000');
+    avComo()->post(route('panel.ordenes.pagos', $visible), ['importe' => '5000', 'medio' => 'efectivo'])->assertSessionHasNoErrors();
+    $caja = CajaMovimiento::where('origen_id', $o->id)->where('tipo', 'cobro_orden')->sole();
+    $deVisible = CajaMovimiento::where('origen_id', $visible->id)->where('tipo', 'cobro_orden')->sole();
+
+    // Se identifica en el MODO AVATAR y en la caja; el de una orden visible no.
+    avComo()->get(route('panel.avatar.index'))->assertInertia(fn (Assert $p) => $p->has('huerfanos', 1)
+        ->where('huerfanos.0.id', $caja->id)->where('huerfanos.0.orden', $o->numero)->where('huerfanos.0.importe', '10000.00'));
+    avComo()->get(route('panel.finanzas.caja'))->assertInertia(fn (Assert $p) => $p
+        ->where('movimientos.data', fn ($m) => collect($m)->firstWhere('id', $caja->id)['sin_orden'] === true && collect($m)->firstWhere('id', $deVisible->id)['sin_orden'] === false));
+
+    // Exige motivo y la palabra REVERTIR; no toca lo que no es huérfano.
+    $ruta = route('panel.avatar.huerfanos.revertir', $caja->id);
+    avComo()->post($ruta, ['motivo' => 'x', 'confirmacion' => 'si'])->assertSessionHasErrors('confirmacion');
+    avComo()->post($ruta, ['motivo' => '', 'confirmacion' => 'REVERTIR'])->assertSessionHasErrors('motivo');
+    avComo()->post(route('panel.avatar.huerfanos.revertir', $deVisible->id), ['motivo' => 'x', 'confirmacion' => 'REVERTIR'])->assertSessionHasErrors('movimiento');
+    expect(CajaMovimiento::where('tipo', 'reversion')->count())->toBe(0);
+
+    avComo()->post($ruta, ['motivo' => 'Orden de prueba', 'confirmacion' => 'REVERTIR'])->assertSessionHasNoErrors();
+
+    expect(avCajaNeta($o->id))->toBe('0.00')->and(avCajaNeta($visible->id))->toBe('5000.00')->and(Huerfanos::consulta()->count())->toBe(0)
+        ->and(CajaMovimiento::where('tipo', 'reversion')->count())->toBe(1)
+        ->and($caja->fresh()->reversion()->exists())->toBeTrue();
+    $x = AvatarIntervencion::where('operacion', 'cobro_huerfano')->sole();
+    expect($x->motivo)->toBe('Orden de prueba')->and($x->referencia)->toBe($o->numero)->and($x->registro_id)->toBe($caja->id);
+    avComo()->post($ruta, ['motivo' => 'x', 'confirmacion' => 'REVERTIR'])->assertSessionHasErrors('movimiento');
+    avComo()->get(route('panel.avatar.index'))->assertInertia(fn (Assert $p) => $p->has('huerfanos', 0)->where('intervenciones.data.0.operacion', 'Reversión de cobro de orden eliminada'));
+    Contabilidad::sincronizar();
+    expect(Asiento::where('origen_clave', 'like', 'caja:%')->count())->toBeGreaterThanOrEqual(3);
+    avConcilia();
+});
+
+test('un cobro de una orden que ya no existe también se revierte sin tocar nada más', function () {
+    $caja = CajaMovimiento::create(['fecha' => now(), 'tipo' => 'cobro_orden', 'sentido' => 1, 'importe' => '7000.00', 'medio' => 'efectivo', 'concepto' => 'Pago OR-F-9999',
+        'user_id' => $this->admin->id, 'origen_type' => 'orden', 'origen_id' => 987654]);
+
+    avComo()->get(route('panel.avatar.index'))->assertInertia(fn (Assert $p) => $p->where('huerfanos.0.id', $caja->id)->where('huerfanos.0.orden', null)
+        ->where('huerfanos.0.motivo_huerfano', 'La orden ya no existe'));
+    avComo()->post(route('panel.avatar.huerfanos.revertir', $caja->id), ['motivo' => 'Se borró la orden', 'confirmacion' => 'REVERTIR'])->assertSessionHasNoErrors();
+
+    expect(avCajaNeta(987654))->toBe('0.00')->and(Huerfanos::consulta()->count())->toBe(0)
+        ->and(AvatarIntervencion::where('operacion', 'cobro_huerfano')->sole()->referencia)->toBe('orden #987654');
+    Contabilidad::sincronizar();
+});
+
+test('revertir ingresos huérfanos es solo del Programador con el modo encendido', function () {
+    $o = avOrdenConCobroEnPapelera();
+    $caja = CajaMovimiento::where('origen_id', $o->id)->where('tipo', 'cobro_orden')->sole();
+    $socio = e17Usuario('socio');
+    $ruta = route('panel.avatar.huerfanos.revertir', $caja->id);
+
+    avComo($socio)->post($ruta, ['motivo' => 'x', 'confirmacion' => 'REVERTIR'])->assertForbidden();
+    avEncender($this->admin, false);
+    avComo()->post($ruta, ['motivo' => 'x', 'confirmacion' => 'REVERTIR'])->assertForbidden();
+    expect(CajaMovimiento::where('tipo', 'reversion')->count())->toBe(0);
 });
 
 test('eliminar una venta conserva su dinero en los informes', function () {

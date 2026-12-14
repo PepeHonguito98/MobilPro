@@ -108,11 +108,11 @@ test('la pantalla muestra el entorno, los conjuntos con sus cantidades y lo que 
             ->has('token'));
 });
 
-test('el menú solo muestra la opción al rol admin_programador', function () {
+test('el reseteo no figura en el menú lateral (pedido del negocio): solo se llega por su dirección, protegida en el servidor', function () {
     $nav = file_get_contents(resource_path('js/layouts/admin/navigation.tsx'));
     $sidebar = file_get_contents(resource_path('js/layouts/admin/Sidebar.tsx'));
 
-    expect($nav)->toContain('route: "panel.reseteo.index"')->toContain('soloRol: "admin_programador"')
+    expect($nav)->not->toContain('panel.reseteo.index')
         ->and($sidebar)->toContain('item.soloRol === rol');
 });
 

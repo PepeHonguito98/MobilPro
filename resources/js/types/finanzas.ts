@@ -17,11 +17,27 @@ export type EconomiaPeriodo = {
 
 export type Opcion = { valor: string; texto: string };
 
+/** Cuenta financiera activa donde puede entrar un cobro (Cuentas::paraCobro). */
+export type CuentaCobro = {
+    id: number;
+    nombre: string;
+    medio: string;
+    por_defecto: boolean;
+    /** «Cuenta desconocida»: recibe los cobros por transferencia sin cuenta elegida. */
+    sistema?: boolean;
+    alias?: string | null;
+    cbu?: string | null;
+    /** A nombre de quién figura la cuenta. */
+    titular?: string | null;
+};
+
 /** Saldo de un medio de pago (caja). */
 export type SaldoMedio = { medio: string; nombre: string; saldo: string };
 
 export type MovimientoCaja = {
     id: number;
+    /** Venta de origen, si el usuario puede abrirla (el concepto lleva a ella). */
+    venta?: { id: number; numero: string; eliminada: boolean; abrible: boolean } | null;
     fecha: string;
     tipo: string;
     tipo_texto: string;
@@ -35,8 +51,27 @@ export type MovimientoCaja = {
     cuenta?: string | null;
     estado: 'vigente' | 'revertido' | 'reversion';
     historico: boolean;
+    sin_orden: boolean;
     anulable: boolean;
+    /** Solo con el MODO AVATAR activo: eliminar y recuperar (null en el bloqueo = se puede). */
+    avatar: { eliminado: boolean; bloqueo_eliminar: string | null; bloqueo_recuperar: string | null;
+        /** Pasar a otra cuenta del mismo medio (cobros y devoluciones de clientes). */
+        bloqueo_mover?: string | null;
+        medio?: string | null;
+        cuenta_id?: number | null;
+    } | null;
 };
+
+/** Resumen de la caja de un período (App\Support\Finanzas\ResumenCaja). */
+export type GrupoResumenCaja = {
+    clave: 'ingresos_reales' | 'cobros_eliminadas' | 'otros_ingresos' | 'devoluciones' | 'costos' | 'retiros' | 'otras_salidas' | 'entre_cuentas';
+    texto: string;
+    entradas: string;
+    salidas: string;
+    neto: string;
+    detalle: { texto: string; neto: string }[];
+};
+export type ResumenCaja = { grupos: GrupoResumenCaja[]; entradas: string; salidas: string; resultado: string };
 
 export type GastoFila = {
     id: number;
@@ -115,7 +150,15 @@ export type MovimientoProveedor = {
     usuario: string | null;
     revertido: boolean;
     revertible: boolean;
+    /** Caja, etapa C: compras ↔ pagos que las cancelan. */
+    vinculos?: { id: number; fecha: string; tipo: string; importe: string }[];
+    compra?: { pagado: string; pendiente: string; estado: 'pendiente' | 'parcial' | 'pagada' } | null;
+    sin_aplicar?: string | null;
+    stock_ingresado?: boolean;
 };
+
+/** Caja, etapa C: compra con saldo pendiente, para elegir a qué compras se aplica un pago. */
+export type CompraPendiente = { id: number; fecha: string; importe: string; pagado: string; pendiente: string; estado: string; descripcion: string; vencimiento: string | null };
 
 export type CuentaContable = {
     id: number;

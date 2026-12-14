@@ -31,6 +31,8 @@ declare module '@inertiajs/core' {
             vista_rol: {
                 propio: string;
                 activa: string;
+                estandar: string | null;
+                botones: { programador: boolean; selector: boolean };
                 roles: { valor: string; texto: string; descripcion: string }[];
             } | null;
             // Sonido de las notificaciones elegido por el usuario.

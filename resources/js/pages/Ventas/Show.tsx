@@ -11,6 +11,10 @@ import { route } from 'ziggy-js';
 import { AvisoExito, Campo, Modal, botonPeligro, botonPrimario, botonSecundario, inputClase } from '@/components/clientes/ui';
 import AsistenteDevolucion from '@/components/ventas/AsistenteDevolucion';
 import { BotonAvatar } from '@/components/avatar/Avatar';
+import { cuentaElegida, DatosTransferencia, opcionesCuenta } from '@/components/finanzas/LineasPago';
+import { faltaLlegada, ListaTransferencias, LlegadaTransferencia, MEDIO_TRANSFERENCIA } from '@/components/finanzas/LlegadaTransferencia';
+import type { Llegada } from '@/components/finanzas/LlegadaTransferencia';
+import type { CuentaCobro } from '@/types/finanzas';
 import AdminLayout from '@/layouts/AdminLayout';
 import { usePuede } from '@/lib/permisos';
 import { moneda } from '@/types/clientes';
@@ -21,6 +25,10 @@ import { soloImporte } from '@/lib/importe';
 type Props = {
     venta: VentaDetalle;
     medios: Record<string, string>;
+    /** Cuentas para elegir dónde entra el pago (Cobrar saldo). */
+    cuentas_cobro?: CuentaCobro[];
+    /** Con transferencia hay que elegir «Ya llegó» o «Llega más tarde». */
+    pide_llegada?: boolean;
     /** Etapa 22: flujo guiado de devolución (con la base actualizada). */
     devolucion_guiada?: boolean;
     modalidades?: Record<string, string>;
@@ -32,6 +40,8 @@ type Props = {
 export default function Show({
     venta,
     medios,
+    cuentas_cobro = [],
+    pide_llegada = false,
     devolucion_guiada = false,
     modalidades = {},
     destinos = {},
@@ -227,6 +237,12 @@ export default function Show({
                             ))}
                         </ul>
                     )}
+                    {(venta.transferencias ?? []).length > 0 && (
+                        <div className="-mx-5 mt-3 border-t border-gray-100 pt-2 md:-mx-6">
+                            <p className="px-4 text-xs font-semibold text-gray-600">Transferencias</p>
+                            <ListaTransferencias filas={venta.transferencias ?? []} />
+                        </div>
+                    )}
                 </section>
 
                 {venta.devoluciones.length > 0 && (
@@ -327,7 +343,7 @@ export default function Show({
                 </section>
             </div>
 
-            {modal === 'pago' && <ModalPago venta={venta} medios={medios} onClose={() => setModal(null)} />}
+            {modal === 'pago' && <ModalPago venta={venta} medios={medios} cuentas={cuentas_cobro} pideLlegada={pide_llegada} onClose={() => setModal(null)} />}
             {modal === 'devolucion' &&
                 (devolucion_guiada ? (
                     <AsistenteDevolucion
@@ -348,11 +364,27 @@ export default function Show({
     );
 }
 
-function ModalPago({ venta, medios, onClose }: { venta: VentaDetalle; medios: Record<string, string>; onClose: () => void }) {
+function ModalPago({
+    venta,
+    medios,
+    cuentas,
+    pideLlegada,
+    onClose,
+}: {
+    venta: VentaDetalle;
+    medios: Record<string, string>;
+    cuentas: CuentaCobro[];
+    pideLlegada: boolean;
+    onClose: () => void;
+}) {
     const { data, setData, post, processing, errors } = useForm({
         importe: venta.totales?.pendiente.replace('.', ',').replace(/,00$/, '') ?? '',
         medio: 'efectivo',
+        cuenta_financiera_id: '',
+        llegada: '' as Llegada,
     });
+    const cuenta = cuentaElegida(cuentas, data.medio, data.cuenta_financiera_id);
+    const falta = faltaLlegada([data], pideLlegada);
     const enviar = (e: FormEvent) => {
         e.preventDefault();
         post(route('panel.ventas.pagos', venta.id), { preserveScroll: true, onSuccess: onClose });
@@ -370,7 +402,11 @@ function ModalPago({ venta, medios, onClose }: { venta: VentaDetalle; medios: Re
                         />
                     </Campo>
                     <Campo label="Medio" error={errors.medio}>
-                        <select value={data.medio} onChange={(e) => setData('medio', soloImporte(e.target.value))} className={inputClase}>
+                        <select
+                            value={data.medio}
+                            onChange={(e) => setData((d) => ({ ...d, medio: e.target.value, cuenta_financiera_id: '', llegada: '' as Llegada }))}
+                            className={inputClase}
+                        >
                             {Object.entries(medios).map(([v, t]) => (
                                 <option key={v} value={v}>
                                     {t}
@@ -379,11 +415,26 @@ function ModalPago({ venta, medios, onClose }: { venta: VentaDetalle; medios: Re
                         </select>
                     </Campo>
                 </div>
+                {opcionesCuenta(cuentas, data.medio).length > 0 && (
+                    <Campo label="Cuenta" error={(errors as Record<string, string | undefined>).cuenta_financiera_id}>
+                        <select value={data.cuenta_financiera_id} onChange={(e) => setData('cuenta_financiera_id', e.target.value)} className={inputClase}>
+                            {opcionesCuenta(cuentas, data.medio).map((o) => (
+                                <option key={o.valor} value={o.valor}>
+                                    {o.texto}
+                                </option>
+                            ))}
+                        </select>
+                    </Campo>
+                )}
+                <DatosTransferencia cuenta={cuenta} />
+                {pideLlegada && data.medio === MEDIO_TRANSFERENCIA && (
+                    <LlegadaTransferencia valor={data.llegada} onChange={(v) => setData('llegada', v)} error={(errors as Record<string, string | undefined>).llegada} indice={0} importe={data.importe} />
+                )}
                 <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
                     <button type="button" onClick={onClose} className={botonSecundario}>
                         Cancelar
                     </button>
-                    <button type="submit" disabled={processing} className={botonPrimario}>
+                    <button type="submit" disabled={processing || falta} className={botonPrimario}>
                         {processing ? 'Guardando…' : 'Registrar pago'}
                     </button>
                 </div>

@@ -8,19 +8,27 @@ use App\Models\CuentaFinanciera;
 use App\Models\EntidadFinanciera;
 use App\Models\MedioPago;
 use App\Models\Socio;
+use App\Models\User;
+use App\Support\Avatar\CuentasFinancieras;
+use App\Support\Avatar\ModoAvatar;
+use App\Support\Avatar\Socios as SociosAvatar;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
 use App\Support\Demo\ModoDemo;
 use App\Support\Esquema\Etapa1Tesoreria;
+use App\Support\Finanzas\Informes;
+use App\Support\Finanzas\SeleccionCuentas;
 use App\Support\Finanzas\Tesoreria;
 use App\Support\Tesoreria\Acreditaciones;
 use App\Support\Tesoreria\Cierres;
+use App\Support\Tesoreria\CuentaDesconocida;
 use App\Support\Tesoreria\Cuentas;
 use App\Support\Tesoreria\Socios;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Attributes\Controllers\Middleware;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -33,9 +41,13 @@ use Inertia\Response;
 #[Middleware('verified')]
 class CuentasController extends Controller
 {
-    public function index(): Response
+    public function index(Request $request): Response
     {
         $migrada = Etapa1Tesoreria::migrada();
+        $periodo = $request->validate(['flujo' => ['nullable', Rule::in(array_keys(Informes::PERIODOS_FLUJO))]])['flujo'] ?? 'mes';
+        // MODO AVATAR: eliminar y cambiar tipo/medio solo sin uso; desactivar aunque tenga saldo.
+        $avatar = $migrada && ModoAvatar::activo($request->user());
+        $usos = $avatar ? CuentaFinanciera::query()->get()->mapWithKeys(fn (CuentaFinanciera $c) => [$c->id => CuentasFinancieras::enUso($c)]) : collect();
         $opciones = fn ($coleccion, string $v, string $t) => collect($coleccion)->map(fn ($x) => ['valor' => (string) $x[$v], 'texto' => $x[$t]])->values();
 
         return Inertia::render('Finanzas/Cuentas', [
@@ -43,19 +55,40 @@ class CuentasController extends Controller
             'entidades' => $migrada ? EntidadFinanciera::query()->orderByDesc('activa')->orderBy('nombre')->get()
                 ->map(fn ($e) => ['id' => $e->id, 'nombre' => $e->nombre, 'tipo' => $e->tipo, 'activa' => $e->activa])->values() : [],
             'entidad_tipos' => collect(EntidadFinanciera::TIPOS)->map(fn ($t, $v) => ['valor' => $v, 'texto' => $t])->values(),
-            'cuentas' => Cuentas::listar(),
+            'cuentas' => collect(Cuentas::listar())->map(fn (array $c) => $avatar ? $c + ['en_uso' => $usos[$c['id']] ?? null] : $c)->values()->all(),
             'cuenta_tipos' => collect(Cuentas::TIPOS)->map(fn ($t, $v) => ['valor' => $v, 'texto' => $t['texto']])->values(),
             'medios' => collect(MedioPago::opciones())->map(function ($texto, $clave) use ($migrada) {
                 return ['clave' => $clave, 'texto' => $texto, 'cuenta_id' => $migrada ? DB::table('medio_cuenta')->where('medio', $clave)->value('cuenta_financiera_id') : null];
             })->values(),
-            'socios' => $migrada ? Socio::query()->orderByDesc('activo')->orderBy('nombre')->get()->map(fn ($s) => ['id' => $s->id, 'nombre' => $s->nombre, 'activo' => $s->activo])->values() : [],
+            // MODO AVATAR: cuántos aportes o retiros tiene cada socio (eliminarlo pide a qué socio pasarlos).
+            'socios' => $migrada ? Socio::query()->orderByDesc('activo')->orderBy('nombre')->get()
+                ->map(fn ($s) => ['id' => $s->id, 'nombre' => $s->nombre, 'activo' => $s->activo] + ($avatar ? ['movimientos' => SociosAvatar::movimientos($s)] : []))->values() : [],
             'contrapartidas' => $migrada ? Socios::contrapartidas() : [],
+            'usuarios_socio' => $migrada ? self::usuariosParaSocio() : [],
             'cuentas_cargo' => $opciones(CuentaContable::query()->where('imputable', true)->where('activa', true)->whereIn('tipo', ['egreso', 'activo', 'pasivo'])
                 ->where('codigo', 'not like', '1.1%')->orderBy('codigo')->get(['id', 'codigo', 'nombre'])->map(fn ($c) => ['id' => $c->id, 'texto' => "{$c->codigo} · {$c->nombre}"]), 'id', 'texto'),
             'recientes' => $migrada ? $this->recientes() : ['acreditaciones' => [], 'socios' => [], 'cierres' => []],
             'ahora' => now(CuentaCorriente::ZONA)->format('Y-m-d\TH:i'),
             'demo' => ModoDemo::activo(),
+            // Tarjeta «Flujo de efectivo»: dinero que entró y salió (mismo criterio que Informes).
+            'flujo' => $migrada ? Informes::flujoComparado($periodo, now(CuentaCorriente::ZONA), SeleccionCuentas::filtro($request->user())) : null,
+            // Cuentas marcadas o no para los gráficos (Cuentas, Balances e Informes), con su color.
+            'seleccion' => SeleccionCuentas::opciones($request->user()),
+            'paleta' => Cuentas::PALETA,
         ]);
+    }
+
+    /**
+     * Nombres de los usuarios activos que todavía no figuran como socios.
+     *
+     * @return list<string>
+     */
+    private static function usuariosParaSocio(): array
+    {
+        $socios = Socio::query()->pluck('nombre')->map(fn ($n) => mb_strtolower(trim($n)))->all();
+
+        return User::query()->where('activo', true)->orderBy('name')->pluck('name')
+            ->reject(fn ($n) => in_array(mb_strtolower(trim($n)), $socios, true))->unique()->values()->all();
     }
 
     /** @return array{acreditaciones: list<array<string, mixed>>, socios: list<array<string, mixed>>, cierres: list<array<string, mixed>>} */
@@ -99,16 +132,26 @@ class CuentasController extends Controller
         return back()->with('success', 'Entidad guardada.');
     }
 
+    /** Cuentas que no se muestran en los gráficos (preferencia del usuario). */
+    public function seleccion(Request $request): RedirectResponse
+    {
+        $datos = $request->validate(['ocultas' => ['present', 'array'], 'ocultas.*' => ['integer', Rule::in(SeleccionCuentas::validas())]],
+            ['ocultas.*.in' => 'Esa cuenta no existe.']);
+        SeleccionCuentas::guardar($request->user(), $datos['ocultas']);
+
+        return back();
+    }
+
     public function cuentaStore(Request $request): RedirectResponse
     {
-        Cuentas::crearCuenta($request->only('nombre', 'tipo', 'entidad_id', 'medio', 'identificador', 'orden'), $request->user());
+        Cuentas::crearCuenta($request->only('nombre', 'tipo', 'entidad_id', 'medio', 'identificador', 'orden', 'alias', 'cbu', 'titular', 'color'), $request->user());
 
         return back()->with('success', 'Cuenta agregada. Todavía no tiene saldo: se carga con el inicio de la contabilidad.');
     }
 
     public function cuentaUpdate(Request $request, CuentaFinanciera $cuenta): RedirectResponse
     {
-        Cuentas::actualizarCuenta($cuenta, $request->only('nombre', 'entidad_id', 'identificador', 'orden', 'activa'), $request->user());
+        Cuentas::actualizarCuenta($cuenta, $request->only('nombre', 'entidad_id', 'identificador', 'orden', 'activa', 'alias', 'cbu', 'titular', 'color'), $request->user());
 
         return back()->with('success', 'Cuenta guardada.');
     }
@@ -121,8 +164,11 @@ class CuentasController extends Controller
         return back()->with('success', 'Cuenta por defecto guardada.');
     }
 
+    /** El socio se elige entre los usuarios activos del sistema (se guarda con el nombre del usuario). */
     public function socioStore(Request $request): RedirectResponse
     {
+        $request->validate(['nombre' => ['required', 'string', Rule::in(self::usuariosParaSocio())]],
+            ['nombre.required' => 'Elegí el usuario.', 'nombre.in' => 'Elegí un usuario activo del sistema que todavía no sea socio.']);
         Socios::crear((string) $request->input('nombre'), $request->user());
 
         return back()->with('success', 'Socio agregado.');
@@ -161,6 +207,18 @@ class CuentasController extends Controller
         Acreditaciones::registrar($d, $request->user());
 
         return back()->with('success', 'Acreditación registrada.');
+    }
+
+    /** Retiro de quien lo registra (Programador o Socio) desde «Cuenta desconocida». */
+    public function retiroDesconocida(Request $request): RedirectResponse
+    {
+        $d = $request->validate([
+            'importe' => ['required', 'string', 'max:20'], 'observaciones' => ['required', 'string', 'max:500'], 'fecha' => ['nullable', 'date_format:Y-m-d\TH:i'],
+        ]);
+        $d['importe'] = Dinero::desdeEntrada($d['importe']) ?? '0';
+        CuentaDesconocida::retirar($d, $request->user());
+
+        return back()->with('success', 'Retiro registrado desde «'.CuentaDesconocida::NOMBRE.'».');
     }
 
     public function socioMovimiento(Request $request): RedirectResponse

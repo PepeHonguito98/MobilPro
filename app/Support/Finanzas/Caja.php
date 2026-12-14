@@ -9,7 +9,9 @@ use App\Models\User;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
 use App\Support\Esquema\Etapa1Tesoreria;
+use App\Support\Tesoreria\CuentaDesconocida;
 use App\Support\Tesoreria\Cuentas;
+use App\Support\Tesoreria\Jornadas;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -45,6 +47,9 @@ final class Caja
         'aporte' => ['texto' => 'Aporte de socio', 'sentido' => 1],
         'retiro' => ['texto' => 'Retiro de socio', 'sentido' => -1],
         'ajuste' => ['texto' => 'Ajuste de caja', 'sentido' => null],
+        // Caja, etapa B: retiro de efectivo del personal (contra «Fondos a rendir») y devolución al rendirlo.
+        'retiro_personal' => ['texto' => 'Retiro de caja del personal', 'sentido' => -1],
+        'rendicion_fondos' => ['texto' => 'Devolución de un retiro', 'sentido' => 1],
         'reversion' => ['texto' => 'Reversión', 'sentido' => null],
     ];
 
@@ -57,7 +62,7 @@ final class Caja
     /**
      * @param  array{tipo: string, importe: string, medio: ?string, concepto: string, observaciones?: ?string, sentido?: int,
      *     origen?: ?Model, referencia?: ?Model, cliente_movimiento_id?: ?int, operacion?: ?string, fecha?: mixed, autorizado_por?: ?int,
-     *     cuenta_financiera_id?: ?int}  $d
+     *     cuenta_financiera_id?: ?int, llegada?: ?string}  $d  llegada: con transferencia, «llego» o «despues» (Transferencias)
      */
     public static function registrar(array $d, User $usuario): CajaMovimiento
     {
@@ -75,25 +80,40 @@ final class Caja
         }
         self::exigirMedio($d['medio'] ?? null);
         // Etapa 1: la cuenta financiera indicada o la que el medio tenga por defecto (null = sin asignar).
-        $cuenta = Etapa1Tesoreria::migrada() ? Cuentas::resolver($d['cuenta_financiera_id'] ?? null, $d['medio']) : null;
+        // Un cobro de venta u orden con transferencia sin cuenta (ni elegida ni por defecto) va a «Cuenta desconocida».
+        // sin_cuenta: el movimiento queda sin cuenta a propósito (traspaso del saldo sin asignar).
+        $cuenta = Etapa1Tesoreria::migrada() && ! ($d['sin_cuenta'] ?? false) ? Cuentas::resolver($d['cuenta_financiera_id'] ?? null, $d['medio']) : null;
+        if ($cuenta === null && ! ($d['sin_cuenta'] ?? false) && in_array($tipo, ['cobro_venta', 'cobro_orden'], true)) {
+            $cuenta = CuentaDesconocida::paraCobro($tipo, $d['medio'] ?? null);
+        }
 
-        return DB::transaction(fn () => CajaMovimiento::create([
-            'fecha' => CuentaCorriente::fecha($d['fecha'] ?? null),
-            'tipo' => $tipo,
-            'sentido' => $sentido,
-            'importe' => $importe,
-            'medio' => $d['medio'],
-            'concepto' => Str::limit($d['concepto'], 197),
-            'observaciones' => $d['observaciones'] ?? null,
-            'user_id' => $usuario->id,
-            'autorizado_por' => $d['autorizado_por'] ?? null,
-            'origen_type' => isset($d['origen']) ? $d['origen']->getMorphClass() : null,
-            'origen_id' => isset($d['origen']) ? $d['origen']->getKey() : null,
-            'referencia_type' => isset($d['referencia']) ? $d['referencia']->getMorphClass() : null,
-            'referencia_id' => isset($d['referencia']) ? $d['referencia']->getKey() : null,
-            'cliente_movimiento_id' => $d['cliente_movimiento_id'] ?? null,
-            'operacion' => $d['operacion'] ?? null,
-        ] + ($cuenta === null ? [] : ['cuenta_financiera_id' => $cuenta])));
+        $fecha = CuentaCorriente::fecha($d['fecha'] ?? null);
+
+        return DB::transaction(function () use ($d, $usuario, $tipo, $sentido, $importe, $cuenta, $fecha) {
+            // Caja, etapa B: no se registra dinero en un día cerrado ni durante el cierre que inició otra persona.
+            Jornadas::exigirOperable($fecha, $usuario);
+
+            $m = CajaMovimiento::create([
+                'fecha' => $fecha,
+                'tipo' => $tipo,
+                'sentido' => $sentido,
+                'importe' => $importe,
+                'medio' => $d['medio'],
+                'concepto' => Str::limit($d['concepto'], 197),
+                'observaciones' => $d['observaciones'] ?? null,
+                'user_id' => $usuario->id,
+                'autorizado_por' => $d['autorizado_por'] ?? null,
+                'origen_type' => isset($d['origen']) ? $d['origen']->getMorphClass() : null,
+                'origen_id' => isset($d['origen']) ? $d['origen']->getKey() : null,
+                'referencia_type' => isset($d['referencia']) ? $d['referencia']->getMorphClass() : null,
+                'referencia_id' => isset($d['referencia']) ? $d['referencia']->getKey() : null,
+                'cliente_movimiento_id' => $d['cliente_movimiento_id'] ?? null,
+                'operacion' => $d['operacion'] ?? null,
+            ] + ($cuenta === null ? [] : ['cuenta_financiera_id' => $cuenta]));
+            Transferencias::registrar($m, $d['llegada'] ?? null, $usuario);
+
+            return $m;
+        });
     }
 
     /** Revierte un movimiento (una sola vez): otra fila con el sentido opuesto. */
@@ -107,6 +127,8 @@ final class Caja
             if ($original->reversion()->exists()) {
                 throw ValidationException::withMessages(['motivo' => 'Este movimiento de caja ya fue revertido.']);
             }
+            // Caja, etapa B: la reversión entra en la jornada de hoy (bloqueada durante un cierre ajeno o cerrada).
+            Jornadas::exigirOperable(CuentaCorriente::fecha(null), $usuario);
 
             return CajaMovimiento::create([
                 'fecha' => CuentaCorriente::fecha(null),
@@ -133,17 +155,26 @@ final class Caja
      */
     public static function alRevertirCuenta(ClienteMovimiento $original, ClienteMovimiento $reversion, string $motivo, User $usuario): void
     {
-        $caja = CajaMovimiento::query()->where('cliente_movimiento_id', $original->id)->where('tipo', '!=', 'reversion')->first();
+        // El vigente: si el MODO AVATAR movió el cobro de cuenta, el primero ya está revertido.
+        $caja = CajaMovimiento::query()->where('cliente_movimiento_id', $original->id)->where('tipo', '!=', 'reversion')
+            ->whereDoesntHave('reversion')->orderByDesc('id')->first();
         if ($caja && ! $caja->reversion()->exists()) {
             self::revertir($caja, $motivo, $usuario, $reversion, $reversion->id);
         }
     }
 
-    /** Revierte el movimiento de caja generado por un registro (p. ej. un pago de venta), si existe y está vigente. */
+    /**
+     * Revierte el movimiento de caja generado por un registro (p. ej. un pago de venta), si existe y está vigente.
+     * Si el MODO AVATAR lo pasó a otra cuenta, el vigente es el que lo reemplazó (su referencia es el movimiento
+     * anterior): se sigue esa cadena.
+     */
     public static function revertirDe(Model $referencia, string $tipo, string $motivo, User $usuario): void
     {
         $caja = CajaMovimiento::query()->where('referencia_type', $referencia->getMorphClass())->where('referencia_id', $referencia->getKey())
             ->where('tipo', $tipo)->first();
+        for ($i = 0; $caja !== null && $i < 20 && $caja->reversion()->exists(); $i++) {
+            $caja = CajaMovimiento::query()->where('referencia_type', $caja->getMorphClass())->where('referencia_id', $caja->id)->where('tipo', $tipo)->first();
+        }
         if ($caja && ! $caja->reversion()->exists()) {
             self::revertir($caja, $motivo, $usuario);
         }

@@ -9,6 +9,8 @@ use App\Models\MedioPago;
 use App\Models\User;
 use App\Support\Actividad\RegistroActividad;
 use App\Support\Clientes\Dinero;
+use App\Support\Esquema\CuentasAliasCbu;
+use App\Support\Esquema\CuentasColor;
 use App\Support\Esquema\Etapa1Tesoreria;
 use App\Support\Finanzas\Contabilidad;
 use Illuminate\Support\Facades\DB;
@@ -26,6 +28,12 @@ use Illuminate\Validation\ValidationException;
 final class Cuentas
 {
     /** tipo => [texto, medio de pago con el que opera por defecto] */
+    /** Paleta para las cuentas sin color elegido (se asigna por orden) y para elegir en el formulario. */
+    public const PALETA = ['#22c55e', '#f97316', '#0ea5e9', '#a855f7', '#e11d48', '#14b8a6', '#eab308', '#1d4ed8', '#84cc16', '#ec4899', '#64748b', '#06b6d4'];
+
+    /** Color de los movimientos sin cuenta asignada (anteriores a las cuentas). */
+    public const COLOR_SIN_CUENTA = '#9ca3af';
+
     public const TIPOS = [
         'efectivo' => ['texto' => 'Caja física', 'medio' => 'efectivo'],
         'banco' => ['texto' => 'Cuenta bancaria', 'medio' => 'transferencia'],
@@ -34,16 +42,31 @@ final class Cuentas
     ];
 
     /** @return array<string, mixed> */
-    private static function validar(array $d, ?CuentaFinanciera $actual = null): array
+    private static function validar(array $d, ?CuentaFinanciera $actual = null, bool $sistema = false): array
     {
+        // Alias y CBU: se aceptan con espacios o guiones al pegarlos; se guardan limpios.
+        foreach (['alias' => '/\s+/', 'cbu' => '/[\s-]+/'] as $campo => $sobra) {
+            if (isset($d[$campo]) && is_string($d[$campo])) {
+                $d[$campo] = preg_replace($sobra, '', $d[$campo]) ?: null;
+            }
+        }
         $v = validator($d, [
+            'alias' => ['nullable', 'string', 'regex:/^[A-Za-z0-9.\-]{6,20}$/'],
+            'cbu' => ['nullable', 'string', 'regex:/^\d{22}$/'],
+            'titular' => ['nullable', 'string', 'max:120'],
             'nombre' => ['required', 'string', 'min:2', 'max:80', Rule::unique('cuentas_financieras', 'nombre')->ignore($actual?->id)],
-            'tipo' => ['required', Rule::in(array_keys(self::TIPOS))],
+            'tipo' => ['required', Rule::in($sistema ? [...array_keys(self::TIPOS), CuentaDesconocida::TIPO] : array_keys(self::TIPOS))],
             'entidad_id' => ['nullable', 'integer', Rule::exists('entidades_financieras', 'id')],
             'medio' => ['nullable', 'string'],
             'identificador' => ['nullable', 'string', 'max:80'],
             'orden' => ['nullable', 'integer', 'between:0,9999'],
-        ], ['nombre.unique' => 'Ya existe una cuenta con ese nombre.']);
+            'color' => ['nullable', 'string', 'regex:/^#[0-9a-fA-F]{6}$/'],
+        ], [
+            'color.regex' => 'Elegí un color válido.',
+            'nombre.unique' => 'Ya existe una cuenta con ese nombre.',
+            'alias.regex' => 'El alias tiene de 6 a 20 caracteres: letras, números, puntos o guiones.',
+            'cbu.regex' => 'El CBU o CVU tiene 22 números.',
+        ]);
 
         return $v->validate();
     }
@@ -75,11 +98,12 @@ final class Cuentas
     }
 
     /** Crea la cuenta y su cuenta contable (1.1.NN) en una sola transacción. */
-    public static function crearCuenta(array $d, User $u): CuentaFinanciera
+    /** @param  bool  $sistema  solo CuentaDesconocida: admite su tipo propio */
+    public static function crearCuenta(array $d, User $u, bool $sistema = false): CuentaFinanciera
     {
         self::exigir();
-        $datos = self::validar($d);
-        $medio = $datos['medio'] ?? self::TIPOS[$datos['tipo']]['medio'];
+        $datos = self::validar($d, null, $sistema);
+        $medio = $datos['medio'] ?? (self::TIPOS[$datos['tipo']]['medio'] ?? CuentaDesconocida::MEDIO);
         self::exigirMedio($medio);
 
         return DB::transaction(function () use ($datos, $medio, $u) {
@@ -91,7 +115,7 @@ final class Cuentas
                 'entidad_id' => $datos['entidad_id'] ?? null, 'nombre' => trim($datos['nombre']), 'tipo' => $datos['tipo'], 'medio' => $medio,
                 'cuenta_contable_id' => $contable->id, 'identificador' => $datos['identificador'] ?? null, 'moneda' => 'ARS',
                 'activa' => true, 'orden' => (int) ($datos['orden'] ?? 0),
-            ]);
+            ] + self::aliasCbu($datos) + self::color($datos));
             self::registrar('cuenta_financiera_creada', "Cuenta financiera «{$c->nombre}» creada (cuenta contable {$contable->codigo})", $u);
 
             return $c;
@@ -101,7 +125,13 @@ final class Cuentas
     /** Nombre, entidad, identificador, orden y estado. El tipo, el medio y la cuenta contable no cambian. */
     public static function actualizarCuenta(CuentaFinanciera $c, array $d, User $u): CuentaFinanciera
     {
-        $datos = self::validar($d + ['tipo' => $c->tipo], $c);
+        $sistema = CuentaDesconocida::es($c);
+        if ($sistema) {
+            // Cuenta del sistema: el nombre y el estado no cambian (los cobros sin cuenta dependen de ella).
+            $d['nombre'] = $c->nombre;
+            $d['activa'] = true;
+        }
+        $datos = self::validar($d + ['tipo' => $c->tipo], $c, $sistema);
         $activa = array_key_exists('activa', $d) ? (bool) $d['activa'] : $c->activa;
         if (! $activa && $c->activa) {
             $saldo = self::saldo($c->id);
@@ -112,7 +142,7 @@ final class Cuentas
 
         return DB::transaction(function () use ($c, $datos, $activa, $u) {
             $c->update(['nombre' => trim($datos['nombre']), 'entidad_id' => $datos['entidad_id'] ?? null, 'identificador' => $datos['identificador'] ?? null,
-                'orden' => (int) ($datos['orden'] ?? $c->orden), 'activa' => $activa]);
+                'orden' => (int) ($datos['orden'] ?? $c->orden), 'activa' => $activa] + self::aliasCbu($datos) + self::color($datos));
             CuentaContable::query()->whereKey($c->cuenta_contable_id)->update(['nombre' => $c->nombre, 'activa' => $activa]);
             self::registrar('cuenta_financiera_modificada', "Cuenta financiera «{$c->nombre}» modificada".($activa ? '' : ' (desactivada)'), $u);
 
@@ -204,7 +234,7 @@ final class Cuentas
         return $porCuenta;
     }
 
-    /** @return list<array{id: int, nombre: string, tipo: string, medio: string, saldo: string, activa: bool}> */
+    /** @return list<array{id: int, nombre: string, tipo: string, medio: string, saldo: string, activa: bool, alias: ?string, cbu: ?string, titular: ?string}> */
     public static function listar(bool $soloActivas = false): array
     {
         if (! Etapa1Tesoreria::migrada()) {
@@ -213,11 +243,60 @@ final class Cuentas
 
         return CuentaFinanciera::query()->with('entidad:id,nombre')->when($soloActivas, fn ($q) => $q->where('activa', true))
             ->orderByDesc('activa')->orderBy('orden')->orderBy('nombre')->get()
-            ->map(fn (CuentaFinanciera $c) => [
-                'id' => $c->id, 'nombre' => $c->nombre, 'tipo' => $c->tipo, 'tipo_texto' => self::TIPOS[$c->tipo]['texto'] ?? $c->tipo, 'medio' => $c->medio,
+            ->map(fn (CuentaFinanciera $c, int $i) => [
+                'id' => $c->id, 'nombre' => $c->nombre, 'color' => self::colorDe($c->getAttributes()['color'] ?? null, $i),
+                'color_elegido' => $c->getAttributes()['color'] ?? null, 'tipo' => $c->tipo, 'tipo_texto' => self::TIPOS[$c->tipo]['texto'] ?? 'Cuenta del sistema', 'sistema' => CuentaDesconocida::es($c), 'medio' => $c->medio,
                 'medio_texto' => MedioPago::nombre($c->medio), 'entidad_id' => $c->entidad_id, 'entidad' => $c->entidad?->nombre, 'identificador' => $c->identificador,
                 'orden' => $c->orden, 'activa' => $c->activa, 'saldo' => self::saldo($c->id), 'cuenta_contable' => $c->cuentaContable?->codigo,
+                'alias' => $c->getAttributes()['alias'] ?? null, 'cbu' => $c->getAttributes()['cbu'] ?? null, 'titular' => $c->getAttributes()['titular'] ?? null,
             ])->values()->all();
+    }
+
+    /**
+     * Cuentas activas para elegir dónde entra un cobro (venta, entrega u otro pago), con la del medio
+     * por defecto marcada. Sin saldos: la ven también quienes no acceden a Finanzas.
+     *
+     * Con alias, CBU y titular, para mostrarle al cliente a dónde transferir.
+     *
+     * @return list<array{id: int, nombre: string, medio: string, por_defecto: bool, alias: ?string, cbu: ?string, titular: ?string}>
+     */
+    public static function paraCobro(): array
+    {
+        if (! Etapa1Tesoreria::migrada()) {
+            return [];
+        }
+        $porDefecto = DB::table('medio_cuenta')->pluck('cuenta_financiera_id', 'medio')->map(fn ($id) => (int) $id);
+
+        return CuentaFinanciera::query()->where('activa', true)->orderBy('orden')->orderBy('nombre')->get()
+            ->map(fn (CuentaFinanciera $c) => ['id' => $c->id, 'nombre' => $c->nombre, 'medio' => $c->medio, 'por_defecto' => ($porDefecto[$c->medio] ?? null) === $c->id, 'sistema' => CuentaDesconocida::es($c),
+                'alias' => $c->getAttributes()['alias'] ?? null, 'cbu' => $c->getAttributes()['cbu'] ?? null, 'titular' => $c->getAttributes()['titular'] ?? null])
+            ->values()->all();
+    }
+
+    /**
+     * Alias, CBU y titular para guardar: solo los que vinieron en el pedido (así activar o desactivar no los borra).
+     * Nada en una base sin la migración 2026_12_29_100000.
+     */
+    private static function aliasCbu(array $datos): array
+    {
+        if (isset($datos['titular'])) {
+            $datos['titular'] = trim($datos['titular']) ?: null;
+        }
+        $campos = CuentasAliasCbu::migrada() ? ['alias' => true, 'cbu' => true] + (CuentasAliasCbu::conTitular() ? ['titular' => true] : []) : [];
+
+        return array_intersect_key($datos, $campos);
+    }
+
+    /** Color elegido (en minúsculas), solo en bases con la migración 2026_12_29_160000. @return array{color?: ?string} */
+    private static function color(array $datos): array
+    {
+        return CuentasColor::migrada() && array_key_exists('color', $datos) ? ['color' => $datos['color'] ? strtolower($datos['color']) : null] : [];
+    }
+
+    /** Color de una cuenta: el elegido o el de la paleta según su posición. */
+    public static function colorDe(?string $color, int $posicion): string
+    {
+        return $color ?: self::PALETA[$posicion % count(self::PALETA)];
     }
 
     private static function exigir(): void

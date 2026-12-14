@@ -1,0 +1,1295 @@
+{
+ "proveedor": "CHINA",
+ "moneda": "USDT",
+ "fecha": "2026-12-01",
+ "origen": "David_Balmaceda-Argentina-Cotizacion_de_Pedido10_Modulos-MS_Sally_2026-12-01.pdf (RUNTA TECHNOLOGY CO., LIMITED)",
+ "totales": {
+  "productos": "12097.52",
+  "envio": "1774.32",
+  "comision": "416.16",
+  "final": "14288.00"
+ },
+ "gastos": [
+  {
+   "nombre": "Envío DHL China → Argentina",
+   "porcentaje": "14.6668"
+  },
+  {
+   "nombre": "Comisión Binance",
+   "porcentaje": "3"
+  }
+ ],
+ "lineas": [
+  {
+   "linea": 1,
+   "marca": "Samsung",
+   "modelos": "A24 4G con Marco(6.52)",
+   "color": "Negro",
+   "precio": "25.25",
+   "cantidad": 10,
+   "especificacion": "(MS BD)OLED con Marco(tamaño original)",
+   "articulo_id": 39
+  },
+  {
+   "linea": 2,
+   "marca": "Samsung",
+   "modelos": "A15 con Marco(6.46)",
+   "color": "Negro",
+   "precio": "23.05",
+   "cantidad": 10,
+   "especificacion": "(MS BD)OLED con Marco(tamaño original)",
+   "articulo_id": 26
+  },
+  {
+   "linea": 3,
+   "marca": "Samsung",
+   "modelos": "A20 con Marco(6.36)",
+   "color": "Negro",
+   "precio": "17.96",
+   "cantidad": 6,
+   "especificacion": "(MS BD)OLED con Marco(tamaño original)",
+   "articulo_id": 33
+  },
+  {
+   "linea": 4,
+   "marca": "Samsung",
+   "modelos": "A25 5G con Marco(6.46)",
+   "color": "Negro",
+   "precio": "23.05",
+   "cantidad": 5,
+   "especificacion": "(MS BD)OLED con Marco(tamaño original)",
+   "articulo_id": 40,
+   "dudoso": "el artículo no indica OLED"
+  },
+  {
+   "linea": 5,
+   "marca": "Samsung",
+   "modelos": "A30 con Marco(6.36)",
+   "color": "Negro",
+   "precio": "17.96",
+   "cantidad": 5,
+   "especificacion": "(MS BD)OLED con Marco(tamaño original)",
+   "articulo_id": 43
+  },
+  {
+   "linea": 6,
+   "marca": "Samsung",
+   "modelos": "A50 con Marco(6.36)",
+   "color": "Negro",
+   "precio": "17.96",
+   "cantidad": 10,
+   "especificacion": "(MS BD Hard)OLED con Marco(tamaño original)",
+   "articulo_id": 58,
+   "dudoso": "GOLD EDITION"
+  },
+  {
+   "linea": 7,
+   "marca": "Samsung",
+   "modelos": "S20 Plus con Marco",
+   "color": "Negro",
+   "precio": "17.96",
+   "cantidad": 3,
+   "especificacion": "(MS QA Soft)OLED con Marco(tamaño original)",
+   "articulo_id": 77
+  },
+  {
+   "linea": 8,
+   "marca": "Samsung",
+   "modelos": "S20 5G con Marco",
+   "color": "Negro",
+   "precio": "39.15",
+   "cantidad": 1,
+   "especificacion": "(MS QA Soft)OLED con Marco(tamaño original)",
+   "articulo_id": 75
+  },
+  {
+   "linea": 9,
+   "marca": "Samsung",
+   "modelos": "S21 Ultra con Marco(6.78)",
+   "color": "Negro",
+   "precio": "52.36",
+   "cantidad": 2,
+   "especificacion": "(MS QA Soft)OLED con Marco(tamaño original)",
+   "articulo_id": 82,
+   "dudoso": "se eligió ITECNICO y no ORIGINAL"
+  },
+  {
+   "linea": 10,
+   "marca": "Samsung",
+   "modelos": "S22 con Marco(1:1)",
+   "color": "Negro",
+   "precio": "74.73",
+   "cantidad": 3,
+   "especificacion": "(MS QA Soft)OLED con Marco(tamaño original)",
+   "articulo_id": 84
+  },
+  {
+   "linea": 11,
+   "marca": "Samsung",
+   "modelos": "S22 Plus con Marco",
+   "color": "Negro",
+   "precio": "47.62",
+   "cantidad": 2,
+   "especificacion": "(MS QA Soft)OLED con Marco(tamaño original)",
+   "articulo_id": 85,
+   "dudoso": "el artículo es sin marco"
+  },
+  {
+   "linea": 12,
+   "marca": "Samsung",
+   "modelos": "A23 4G con Marco",
+   "color": "Negro",
+   "precio": "7.29",
+   "cantidad": 5,
+   "especificacion": "(SS)Original con Marco(alto brillo)",
+   "articulo_id": null,
+   "sin_articulo": "no hay A23 4G con marco"
+  },
+  {
+   "linea": 13,
+   "marca": "Samsung",
+   "modelos": "A06 5G",
+   "color": "Negro",
+   "precio": "5.93",
+   "cantidad": 5,
+   "especificacion": "(SS)Original(alto brillo)",
+   "articulo_id": 15
+  },
+  {
+   "linea": 14,
+   "marca": "Samsung",
+   "modelos": "A13 4G/A23 4G",
+   "color": "Negro",
+   "precio": "5.59",
+   "cantidad": 80,
+   "especificacion": "(MS)Original",
+   "articulo_id": 21,
+   "dudoso": "el artículo dice A23 5G"
+  },
+  {
+   "linea": 15,
+   "marca": "Samsung",
+   "modelos": "A22 5G",
+   "color": "Negro",
+   "precio": "5.59",
+   "cantidad": 10,
+   "especificacion": "(MS)Original",
+   "articulo_id": 37
+  },
+  {
+   "linea": 16,
+   "marca": "Samsung",
+   "modelos": "A06 4G",
+   "color": "Negro",
+   "precio": "5.51",
+   "cantidad": 20,
+   "especificacion": "(MS)Original",
+   "articulo_id": 14
+  },
+  {
+   "linea": 17,
+   "marca": "Samsung",
+   "modelos": "A03 Core",
+   "color": "Negro",
+   "precio": "5.34",
+   "cantidad": 20,
+   "especificacion": "(MS)Crown LCD",
+   "articulo_id": 5
+  },
+  {
+   "linea": 18,
+   "marca": "Samsung",
+   "modelos": "A03S",
+   "color": "Negro",
+   "precio": "5.42",
+   "cantidad": 30,
+   "especificacion": "(MS)Crown LCD",
+   "articulo_id": 3
+  },
+  {
+   "linea": 19,
+   "marca": "Samsung",
+   "modelos": "A12",
+   "color": "Negro",
+   "precio": "5.42",
+   "cantidad": 100,
+   "especificacion": "(MS)Crown LCD",
+   "articulo_id": 20
+  },
+  {
+   "linea": 20,
+   "marca": "Samsung",
+   "modelos": "A15 con Marco",
+   "color": "Negro",
+   "precio": "7.37",
+   "cantidad": 5,
+   "especificacion": "(MS)Incell con Marco",
+   "articulo_id": 24
+  },
+  {
+   "linea": 21,
+   "marca": "Samsung",
+   "modelos": "A20 con Marco",
+   "color": "Negro",
+   "precio": "6.86",
+   "cantidad": 10,
+   "especificacion": "(MS)Incell con Marco",
+   "articulo_id": 32
+  },
+  {
+   "linea": 22,
+   "marca": "Samsung",
+   "modelos": "A30S con Marco",
+   "color": "Negro",
+   "precio": "6.86",
+   "cantidad": 5,
+   "especificacion": "(MS)Incell con Marco",
+   "articulo_id": 45
+  },
+  {
+   "linea": 23,
+   "marca": "Samsung",
+   "modelos": "M10",
+   "color": "Negro",
+   "precio": "4.83",
+   "cantidad": 5,
+   "especificacion": "Crown LCD",
+   "articulo_id": 74
+  },
+  {
+   "linea": 24,
+   "marca": "Motorola",
+   "modelos": "Moto G10/G20/G30",
+   "color": "Negro",
+   "precio": "5.17",
+   "cantidad": 20,
+   "especificacion": "Crown LCD",
+   "articulo_id": 162
+  },
+  {
+   "linea": 25,
+   "marca": "Motorola",
+   "modelos": "Moto E30/E40",
+   "color": "Negro",
+   "precio": "5.42",
+   "cantidad": 20,
+   "especificacion": "(MS)Crown LCD",
+   "articulo_id": 134
+  },
+  {
+   "linea": 26,
+   "marca": "Motorola",
+   "modelos": "Moto G04S",
+   "color": "Negro",
+   "precio": "5.68",
+   "cantidad": 60,
+   "especificacion": "(MS)Crown LCD",
+   "articulo_id": 141
+  },
+  {
+   "linea": 27,
+   "marca": "Motorola",
+   "modelos": "Moto E22",
+   "color": "Negro",
+   "precio": "5.59",
+   "cantidad": 50,
+   "especificacion": "(MS)Crown LCD",
+   "articulo_id": 132
+  },
+  {
+   "linea": 28,
+   "marca": "Motorola",
+   "modelos": "Moto G55",
+   "color": "Negro",
+   "precio": "5.93",
+   "cantidad": 20,
+   "especificacion": "(MS)QT Incell",
+   "articulo_id": 185
+  },
+  {
+   "linea": 29,
+   "marca": "Motorola",
+   "modelos": "Moto G75",
+   "color": "Negro",
+   "precio": "6.35",
+   "cantidad": 20,
+   "especificacion": "(MS)QM Incell",
+   "articulo_id": 189
+  },
+  {
+   "linea": 30,
+   "marca": "Motorola",
+   "modelos": "Moto E7 con Marco",
+   "color": "Negro",
+   "precio": "6.78",
+   "cantidad": 5,
+   "especificacion": "Original con Marco",
+   "articulo_id": 122
+  },
+  {
+   "linea": 31,
+   "marca": "Motorola",
+   "modelos": "Moto E7i Power con Marco",
+   "color": "Negro",
+   "precio": "6.78",
+   "cantidad": 5,
+   "especificacion": "Original con Marco",
+   "articulo_id": 124
+  },
+  {
+   "linea": 32,
+   "marca": "Motorola",
+   "modelos": "Moto E22 con Marco",
+   "color": "Negro",
+   "precio": "6.95",
+   "cantidad": 5,
+   "especificacion": "Original con Marco",
+   "articulo_id": 131
+  },
+  {
+   "linea": 33,
+   "marca": "Motorola",
+   "modelos": "Moto G22 con Marco",
+   "color": "Negro",
+   "precio": "6.95",
+   "cantidad": 10,
+   "especificacion": "Original con Marco",
+   "articulo_id": 167
+  },
+  {
+   "linea": 34,
+   "marca": "Motorola",
+   "modelos": "Moto G13 con Marco",
+   "color": "Negro",
+   "precio": "6.95",
+   "cantidad": 40,
+   "especificacion": "Original con Marco",
+   "articulo_id": null,
+   "sin_articulo": "no hay G13 con marco"
+  },
+  {
+   "linea": 35,
+   "marca": "Motorola",
+   "modelos": "Moto G84 con Marco",
+   "color": "Negro",
+   "precio": "25.42",
+   "cantidad": 5,
+   "especificacion": "OLED con Marco",
+   "articulo_id": 192
+  },
+  {
+   "linea": 36,
+   "marca": "Motorola",
+   "modelos": "Moto G85 con Marco",
+   "color": "Negro",
+   "precio": "24.57",
+   "cantidad": 5,
+   "especificacion": "Original con Marco",
+   "articulo_id": 194,
+   "dudoso": "el artículo es INCELL y el PDF dice Original"
+  },
+  {
+   "linea": 37,
+   "marca": "Motorola",
+   "modelos": "Moto G84",
+   "color": "Negro",
+   "precio": "21.18",
+   "cantidad": 10,
+   "especificacion": "OLED",
+   "articulo_id": 191
+  },
+  {
+   "linea": 38,
+   "marca": "Motorola",
+   "modelos": "Moto G85",
+   "color": "Negro",
+   "precio": "19.83",
+   "cantidad": 10,
+   "especificacion": "Original",
+   "articulo_id": 208,
+   "dudoso": "se eligió EDGE 50 FUSION/G85 (el PDF dice Original)"
+  },
+  {
+   "linea": 39,
+   "marca": "Motorola",
+   "modelos": "Moto G9 Power",
+   "color": "Negro",
+   "precio": "6.27",
+   "cantidad": 10,
+   "especificacion": "Original",
+   "articulo_id": 159
+  },
+  {
+   "linea": 40,
+   "marca": "Motorola",
+   "modelos": "Moto Edge 30 Ultra",
+   "color": "Negro",
+   "precio": "21.18",
+   "cantidad": 3,
+   "especificacion": "Original",
+   "articulo_id": 204
+  },
+  {
+   "linea": 41,
+   "marca": "Motorola",
+   "modelos": "Moto G35",
+   "color": "Negro",
+   "precio": "8.47",
+   "cantidad": 20,
+   "especificacion": "Original",
+   "articulo_id": 173
+  },
+  {
+   "linea": 42,
+   "marca": "Motorola",
+   "modelos": "Moto Edge 20 Lite",
+   "color": "Negro",
+   "precio": "19.49",
+   "cantidad": 2,
+   "especificacion": "OLED",
+   "articulo_id": 198
+  },
+  {
+   "linea": 43,
+   "marca": "Xiaomi",
+   "modelos": "Redmi Note 9 4G",
+   "color": "Negro",
+   "precio": "5.68",
+   "cantidad": 10,
+   "especificacion": "(MS)Crown LCD",
+   "articulo_id": 229
+  },
+  {
+   "linea": 44,
+   "marca": "Xiaomi",
+   "modelos": "Redmi 9A/9C",
+   "color": "Negro",
+   "precio": "5.17",
+   "cantidad": 15,
+   "especificacion": "(MS)Crown LCD",
+   "articulo_id": 227
+  },
+  {
+   "linea": 45,
+   "marca": "Xiaomi",
+   "modelos": "Redmi Note 14(6.67)",
+   "color": "Negro",
+   "precio": "19.32",
+   "cantidad": 15,
+   "especificacion": "OLED",
+   "articulo_id": 265,
+   "dudoso": "artículo compartido con Note 13 4G"
+  },
+  {
+   "linea": 46,
+   "marca": "Xiaomi",
+   "modelos": "Redmi Note 11 4G",
+   "color": "Negro",
+   "precio": "20.34",
+   "cantidad": 10,
+   "especificacion": "OLED",
+   "articulo_id": 253
+  },
+  {
+   "linea": 47,
+   "marca": "Xiaomi",
+   "modelos": "Redmi Note 13 4G",
+   "color": "Negro",
+   "precio": "6.19",
+   "cantidad": 10,
+   "especificacion": "Incell",
+   "articulo_id": 264
+  },
+  {
+   "linea": 48,
+   "marca": "Xiaomi",
+   "modelos": "Redmi Note 12 Pro Plus 5G",
+   "color": "Negro",
+   "precio": "17.79",
+   "cantidad": 5,
+   "especificacion": "Original",
+   "articulo_id": null,
+   "sin_articulo": "no hay Redmi Note 12 Pro Plus"
+  },
+  {
+   "linea": 49,
+   "marca": "Xiaomi",
+   "modelos": "Redmi Note 8 Pro",
+   "color": "Negro",
+   "precio": "8.64",
+   "cantidad": 5,
+   "especificacion": "Original",
+   "articulo_id": 240
+  },
+  {
+   "linea": 50,
+   "marca": "Xiaomi",
+   "modelos": "Redmi Note 10 5G",
+   "color": "Negro",
+   "precio": "5.93",
+   "cantidad": 10,
+   "especificacion": "Original",
+   "articulo_id": 246
+  },
+  {
+   "linea": 51,
+   "marca": "Xiaomi",
+   "modelos": "Redmi Note 10 Pro 4G(6.67)",
+   "color": "Negro",
+   "precio": "19.32",
+   "cantidad": 10,
+   "especificacion": "OLED",
+   "articulo_id": 248,
+   "dudoso": "el artículo no indica OLED"
+  },
+  {
+   "linea": 52,
+   "marca": "Xiaomi",
+   "modelos": "Redmi Note 12 4G(6.67)",
+   "color": "Negro",
+   "precio": "19.32",
+   "cantidad": 10,
+   "especificacion": "OLED",
+   "articulo_id": 258,
+   "dudoso": "el artículo no indica OLED"
+  },
+  {
+   "linea": 53,
+   "marca": "Xiaomi",
+   "modelos": "Redmi Note 13 5G",
+   "color": "Negro",
+   "precio": "18.64",
+   "cantidad": 5,
+   "especificacion": "Original",
+   "articulo_id": 262,
+   "dudoso": "el artículo es OLED y el PDF dice Original"
+  },
+  {
+   "linea": 54,
+   "marca": "Xiaomi",
+   "modelos": "Redmi Note 13 Pro 4G",
+   "color": "Negro",
+   "precio": "17.79",
+   "cantidad": 4,
+   "especificacion": "Original",
+   "articulo_id": 266
+  },
+  {
+   "linea": 55,
+   "marca": "Xiaomi",
+   "modelos": "Redmi Note 13 Pro 5G",
+   "color": "Negro",
+   "precio": "17.79",
+   "cantidad": 4,
+   "especificacion": "Original",
+   "articulo_id": 269
+  },
+  {
+   "linea": 56,
+   "marca": "Xiaomi",
+   "modelos": "Redmi Note 14 Pro 4G",
+   "color": "Negro",
+   "precio": "19.49",
+   "cantidad": 5,
+   "especificacion": "Original",
+   "articulo_id": 271
+  },
+  {
+   "linea": 57,
+   "marca": "Apple",
+   "modelos": "iPhone 7 Plus",
+   "color": "Negro",
+   "precio": "8.73",
+   "cantidad": 10,
+   "especificacion": "(MS HD+)Incell(alto brillo)",
+   "articulo_id": 293
+  },
+  {
+   "linea": 58,
+   "marca": "Apple",
+   "modelos": "iPhone 7 Plus",
+   "color": "Blanco",
+   "precio": "8.73",
+   "cantidad": 5,
+   "especificacion": "(MS HD+)Incell(alto brillo)",
+   "articulo_id": 292
+  },
+  {
+   "linea": 59,
+   "marca": "Apple",
+   "modelos": "iPhone 8 Plus",
+   "color": "Blanco",
+   "precio": "8.73",
+   "cantidad": 5,
+   "especificacion": "(MS HD+)Incell(alto brillo)",
+   "articulo_id": 296
+  },
+  {
+   "linea": 60,
+   "marca": "Apple",
+   "modelos": "iPhone 11",
+   "color": "Negro",
+   "precio": "10.51",
+   "cantidad": 20,
+   "especificacion": "(MS FHD)Incell, COF, IC puede mover",
+   "articulo_id": 302
+  },
+  {
+   "linea": 61,
+   "marca": "Apple",
+   "modelos": "iPhone XS",
+   "color": "Negro",
+   "precio": "18.30",
+   "cantidad": 5,
+   "especificacion": "(MS Hard)OLED",
+   "articulo_id": 300
+  },
+  {
+   "linea": 62,
+   "marca": "Apple",
+   "modelos": "iPhone 11 Pro",
+   "color": "Negro",
+   "precio": "20.00",
+   "cantidad": 5,
+   "especificacion": "(MS Hard)OLED, IC puede mover",
+   "articulo_id": 303
+  },
+  {
+   "linea": 63,
+   "marca": "Apple",
+   "modelos": "iPhone 13 Pro",
+   "color": "Negro",
+   "precio": "27.28",
+   "cantidad": 10,
+   "especificacion": "(MS Hard)OLED, IC puede mover",
+   "articulo_id": 309,
+   "dudoso": "se eligió ITECNICO y no INCELL"
+  },
+  {
+   "linea": 64,
+   "marca": "Apple",
+   "modelos": "iPhone 14",
+   "color": "Negro",
+   "precio": "25.08",
+   "cantidad": 2,
+   "especificacion": "(MS Hard)OLED, IC puede mover",
+   "articulo_id": 311
+  },
+  {
+   "linea": 65,
+   "marca": "Apple",
+   "modelos": "iPhone 15",
+   "color": "Negro",
+   "precio": "27.28",
+   "cantidad": 3,
+   "especificacion": "(MS Hard)OLED, IC puede mover",
+   "articulo_id": 314
+  },
+  {
+   "linea": 66,
+   "marca": "Apple",
+   "modelos": "iPhone 16",
+   "color": "Negro",
+   "precio": "27.28",
+   "cantidad": 3,
+   "especificacion": "(MS Hard)OLED, IC puede mover",
+   "articulo_id": 317
+  },
+  {
+   "linea": 67,
+   "marca": "TCL",
+   "modelos": "TCL 10 SE",
+   "color": "Negro",
+   "precio": "5.76",
+   "cantidad": 10,
+   "especificacion": "Original",
+   "articulo_id": 361
+  },
+  {
+   "linea": 68,
+   "marca": "TCL",
+   "modelos": "TCL 20Y",
+   "color": "Negro",
+   "precio": "5.76",
+   "cantidad": 15,
+   "especificacion": "Original",
+   "articulo_id": 364
+  },
+  {
+   "linea": 69,
+   "marca": "TCL",
+   "modelos": "TCL 40 Nxtpaper 4G",
+   "color": "Negro",
+   "precio": "7.12",
+   "cantidad": 15,
+   "especificacion": "Original",
+   "articulo_id": 366
+  },
+  {
+   "linea": 70,
+   "marca": "TCL",
+   "modelos": "TCL 50 5G",
+   "color": "Negro",
+   "precio": "6.27",
+   "cantidad": 10,
+   "especificacion": "Original",
+   "articulo_id": 369
+  },
+  {
+   "linea": 71,
+   "marca": "TCL",
+   "modelos": "TCL 405/406",
+   "color": "Negro",
+   "precio": "5.76",
+   "cantidad": 15,
+   "especificacion": "Original",
+   "articulo_id": 372
+  },
+  {
+   "linea": 72,
+   "marca": "LG",
+   "modelos": "K22 con Marco",
+   "color": "Negro",
+   "precio": "7.20",
+   "cantidad": 5,
+   "especificacion": "Original con Marco",
+   "articulo_id": 341
+  },
+  {
+   "linea": 73,
+   "marca": "LG",
+   "modelos": "K40S",
+   "color": "Negro",
+   "precio": "6.27",
+   "cantidad": 5,
+   "especificacion": "Original",
+   "articulo_id": 343
+  },
+  {
+   "linea": 74,
+   "marca": "LG",
+   "modelos": "K41S",
+   "color": "Negro",
+   "precio": "6.02",
+   "cantidad": 10,
+   "especificacion": "Original",
+   "articulo_id": 346
+  },
+  {
+   "linea": 75,
+   "marca": "LG",
+   "modelos": "K51 con Marco",
+   "color": "Negro",
+   "precio": "11.95",
+   "cantidad": 5,
+   "especificacion": "Original con Marco",
+   "articulo_id": 351
+  },
+  {
+   "linea": 76,
+   "marca": "LG",
+   "modelos": "K62",
+   "color": "Negro",
+   "precio": "6.02",
+   "cantidad": 5,
+   "especificacion": "Original",
+   "articulo_id": 356
+  },
+  {
+   "linea": 77,
+   "marca": "LG",
+   "modelos": "Q60",
+   "color": "Negro",
+   "precio": "6.44",
+   "cantidad": 5,
+   "especificacion": "Incell",
+   "articulo_id": 358
+  },
+  {
+   "linea": 78,
+   "marca": "LG",
+   "modelos": "Q60 con Marco",
+   "color": "Negro",
+   "precio": "9.49",
+   "cantidad": 5,
+   "especificacion": "Incell con Marco",
+   "articulo_id": 359
+  },
+  {
+   "linea": 79,
+   "marca": "Huawei",
+   "modelos": "Y7A",
+   "color": "Negro",
+   "precio": "6.27",
+   "cantidad": 5,
+   "especificacion": "Original",
+   "articulo_id": 330
+  },
+  {
+   "linea": 80,
+   "marca": "Huawei",
+   "modelos": "Mate 20 Lite",
+   "color": "Negro",
+   "precio": "5.42",
+   "cantidad": 10,
+   "especificacion": "Incell",
+   "articulo_id": 321
+  },
+  {
+   "linea": 81,
+   "marca": "Huawei",
+   "modelos": "P30 Lite",
+   "color": "Negro",
+   "precio": "8.81",
+   "cantidad": 10,
+   "especificacion": "Original",
+   "articulo_id": 324
+  },
+  {
+   "linea": 82,
+   "marca": "Huawei",
+   "modelos": "P Smart 2019",
+   "color": "Negro",
+   "precio": "8.64",
+   "cantidad": 10,
+   "especificacion": "Original",
+   "articulo_id": 326
+  },
+  {
+   "linea": 83,
+   "marca": "Huawei",
+   "modelos": "Y8P",
+   "color": "Negro",
+   "precio": "7.20",
+   "cantidad": 10,
+   "especificacion": "Incell",
+   "articulo_id": 331
+  },
+  {
+   "linea": 84,
+   "marca": "Huawei",
+   "modelos": "Y9 Prime 2019",
+   "color": "Negro",
+   "precio": "8.81",
+   "cantidad": 10,
+   "especificacion": "Original",
+   "articulo_id": 334,
+   "dudoso": "se eligió Y9S/Y PRIME"
+  },
+  {
+   "linea": 85,
+   "marca": "Tecno",
+   "modelos": "Tecno Spark Go 2",
+   "color": "Negro",
+   "precio": "5.76",
+   "cantidad": 10,
+   "especificacion": "(MS)Original",
+   "articulo_id": null,
+   "sin_articulo": "no hay Spark Go 2"
+  },
+  {
+   "linea": 86,
+   "marca": "Tecno",
+   "modelos": "Tecno Spark 10C",
+   "color": "Negro",
+   "precio": "5.08",
+   "cantidad": 10,
+   "especificacion": "(MS)Crown LCD",
+   "articulo_id": 433,
+   "dudoso": "hay dos artículos con 10C/GO 2023"
+  },
+  {
+   "linea": 87,
+   "marca": "Tecno",
+   "modelos": "Tecno Spark 20C",
+   "color": "Negro",
+   "precio": "5.25",
+   "cantidad": 20,
+   "especificacion": "(MS)Crown LCD",
+   "articulo_id": 435
+  },
+  {
+   "linea": 88,
+   "marca": "Tecno",
+   "modelos": "Tecno Spark Go 2023",
+   "color": "Negro",
+   "precio": "5.08",
+   "cantidad": 5,
+   "especificacion": "(MS)Crown LCD",
+   "articulo_id": 440,
+   "dudoso": "hay dos artículos con 10C/GO 2023"
+  },
+  {
+   "linea": 89,
+   "marca": "Tecno",
+   "modelos": "Tecno Spark 20 Pro",
+   "color": "Negro",
+   "precio": "5.85",
+   "cantidad": 5,
+   "especificacion": "(MS)Original",
+   "articulo_id": 434
+  },
+  {
+   "linea": 90,
+   "marca": "ZTE",
+   "modelos": "ZTE Blade A74 4G",
+   "color": "Negro",
+   "precio": "0.00",
+   "cantidad": 10,
+   "especificacion": "No Stock",
+   "articulo_id": null,
+   "sin_articulo": "precio 0 (sin stock del proveedor)"
+  },
+  {
+   "linea": 91,
+   "marca": "ZTE",
+   "modelos": "ZTE A53 Plus",
+   "color": "Negro",
+   "precio": "6.27",
+   "cantidad": 5,
+   "especificacion": "Original",
+   "articulo_id": 442
+  },
+  {
+   "linea": 92,
+   "marca": "ZTE",
+   "modelos": "ZTE Blade A52",
+   "color": "Negro",
+   "precio": "6.27",
+   "cantidad": 5,
+   "especificacion": "Original",
+   "articulo_id": 447
+  },
+  {
+   "linea": 93,
+   "marca": "ZTE",
+   "modelos": "ZTE Blade A72S",
+   "color": "Negro",
+   "precio": "6.27",
+   "cantidad": 5,
+   "especificacion": "Original",
+   "articulo_id": 450
+  },
+  {
+   "linea": 94,
+   "marca": "ZTE",
+   "modelos": "ZTE Blade A73 4G",
+   "color": "Negro",
+   "precio": "6.27",
+   "cantidad": 5,
+   "especificacion": "Original",
+   "articulo_id": 451
+  },
+  {
+   "linea": 95,
+   "marca": "ZTE",
+   "modelos": "ZTE Blade A75 4G",
+   "color": "Negro",
+   "precio": "6.44",
+   "cantidad": 5,
+   "especificacion": "Original",
+   "articulo_id": 452
+  },
+  {
+   "linea": 96,
+   "marca": "ZTE",
+   "modelos": "ZTE Blade A75 5G",
+   "color": "Negro",
+   "precio": "6.78",
+   "cantidad": 5,
+   "especificacion": "Original",
+   "articulo_id": 453
+  },
+  {
+   "linea": 97,
+   "marca": "ZTE",
+   "modelos": "ZTE V40 5G",
+   "color": "Negro",
+   "precio": "7.29",
+   "cantidad": 10,
+   "especificacion": "Original",
+   "articulo_id": 464
+  },
+  {
+   "linea": 98,
+   "marca": "ZTE",
+   "modelos": "ZTE Nubia Focus 2",
+   "color": "Negro",
+   "precio": "6.61",
+   "cantidad": 10,
+   "especificacion": "Original",
+   "articulo_id": 456
+  },
+  {
+   "linea": 99,
+   "marca": "ZTE",
+   "modelos": "ZTE V70 Max",
+   "color": "Negro",
+   "precio": "7.12",
+   "cantidad": 10,
+   "especificacion": "Original",
+   "articulo_id": 467
+  },
+  {
+   "linea": 100,
+   "marca": "ZTE",
+   "modelos": "ZTE Nubia Neo 3",
+   "color": "Negro",
+   "precio": "8.81",
+   "cantidad": 10,
+   "especificacion": "Original",
+   "articulo_id": 461
+  },
+  {
+   "linea": 101,
+   "marca": "ZTE",
+   "modelos": "ZTE Blade V60",
+   "color": "Negro",
+   "precio": "8.81",
+   "cantidad": 5,
+   "especificacion": "Original",
+   "articulo_id": 466
+  },
+  {
+   "linea": 102,
+   "marca": "Huawei",
+   "modelos": "Honor X5C",
+   "color": "Negro",
+   "precio": "5.68",
+   "cantidad": 10,
+   "especificacion": "Original",
+   "articulo_id": 404
+  },
+  {
+   "linea": 103,
+   "marca": "Huawei",
+   "modelos": "Honor X6",
+   "color": "Negro",
+   "precio": "5.25",
+   "cantidad": 10,
+   "especificacion": "Original",
+   "articulo_id": 405
+  },
+  {
+   "linea": 104,
+   "marca": "Huawei",
+   "modelos": "Honor 70",
+   "color": "Negro",
+   "precio": "21.01",
+   "cantidad": 10,
+   "especificacion": "Original",
+   "articulo_id": 398
+  },
+  {
+   "linea": 105,
+   "marca": "Huawei",
+   "modelos": "Honor X6A",
+   "color": "Negro",
+   "precio": "5.25",
+   "cantidad": 10,
+   "especificacion": "Original",
+   "articulo_id": 406
+  },
+  {
+   "linea": 106,
+   "marca": "Huawei",
+   "modelos": "Honor X8B",
+   "color": "Negro",
+   "precio": "19.49",
+   "cantidad": 10,
+   "especificacion": "Original",
+   "articulo_id": 414
+  },
+  {
+   "linea": 107,
+   "marca": "Huawei",
+   "modelos": "Honor X6B",
+   "color": "Negro",
+   "precio": "5.34",
+   "cantidad": 10,
+   "especificacion": "(MS)QT Incell",
+   "articulo_id": 407
+  },
+  {
+   "linea": 108,
+   "marca": "Huawei",
+   "modelos": "Honor X7C",
+   "color": "Negro",
+   "precio": "6.19",
+   "cantidad": 10,
+   "especificacion": "Original",
+   "articulo_id": 411
+  },
+  {
+   "linea": 109,
+   "marca": "Vivo",
+   "modelos": "Vivo Y03",
+   "color": "Negro",
+   "precio": "5.42",
+   "cantidad": 20,
+   "especificacion": "Original",
+   "articulo_id": 419
+  },
+  {
+   "linea": 110,
+   "marca": "Vivo",
+   "modelos": "Vivo Y17S",
+   "color": "Negro",
+   "precio": "5.08",
+   "cantidad": 20,
+   "especificacion": "Original",
+   "articulo_id": 421
+  },
+  {
+   "linea": 111,
+   "marca": "Vivo",
+   "modelos": "Vivo Y19S",
+   "color": "Negro",
+   "precio": "5.76",
+   "cantidad": 10,
+   "especificacion": "Original",
+   "articulo_id": 422
+  },
+  {
+   "linea": 112,
+   "marca": "Vivo",
+   "modelos": "Vivo Y33S",
+   "color": "Negro",
+   "precio": "5.08",
+   "cantidad": 10,
+   "especificacion": "(MS)Crown LCD",
+   "articulo_id": 426
+  },
+  {
+   "linea": 113,
+   "marca": "Vivo",
+   "modelos": "Vivo Y38 5G",
+   "color": "Negro",
+   "precio": "5.76",
+   "cantidad": 10,
+   "especificacion": "Original",
+   "articulo_id": 429
+  },
+  {
+   "linea": 114,
+   "marca": "Vivo",
+   "modelos": "Vivo Y53S",
+   "color": "Negro",
+   "precio": "5.93",
+   "cantidad": 10,
+   "especificacion": "(MS)Crown LCD",
+   "articulo_id": 430
+  },
+  {
+   "linea": 115,
+   "marca": "Vivo",
+   "modelos": "Vivo Y55 5G",
+   "color": "Negro",
+   "precio": "5.08",
+   "cantidad": 10,
+   "especificacion": "(MS)Crown LCD",
+   "articulo_id": 431
+  },
+  {
+   "linea": 116,
+   "marca": "Oppo",
+   "modelos": "Reno 6 Lite",
+   "color": "Negro",
+   "precio": "26.44",
+   "cantidad": 10,
+   "especificacion": "OLED",
+   "articulo_id": 395
+  },
+  {
+   "linea": 117,
+   "marca": "Oppo",
+   "modelos": "Oppo A16",
+   "color": "Negro",
+   "precio": "5.25",
+   "cantidad": 10,
+   "especificacion": "(MS)Crown LCD",
+   "articulo_id": 384
+  },
+  {
+   "linea": 118,
+   "marca": "Oppo",
+   "modelos": "Oppo A17",
+   "color": "Negro",
+   "precio": "5.25",
+   "cantidad": 10,
+   "especificacion": "(MS)Crown LCD",
+   "articulo_id": 385
+  },
+  {
+   "linea": 119,
+   "marca": "Oppo",
+   "modelos": "Oppo A40",
+   "color": "Negro",
+   "precio": "5.68",
+   "cantidad": 5,
+   "especificacion": "(MS)Crown LCD",
+   "articulo_id": 386
+  },
+  {
+   "linea": 120,
+   "marca": "Oppo",
+   "modelos": "Oppo A53",
+   "color": "Negro",
+   "precio": "5.34",
+   "cantidad": 5,
+   "especificacion": "(MS)Crown LCD",
+   "articulo_id": 387
+  },
+  {
+   "linea": 121,
+   "marca": "Oppo",
+   "modelos": "Oppo A53S",
+   "color": "Negro",
+   "precio": "5.34",
+   "cantidad": 5,
+   "especificacion": "(MS)Crown LCD",
+   "articulo_id": 388
+  },
+  {
+   "linea": 122,
+   "marca": "Infinix",
+   "modelos": "Infinix Smart 9",
+   "color": "Negro",
+   "precio": "5.76",
+   "cantidad": 10,
+   "especificacion": "(MS)Original",
+   "articulo_id": null,
+   "sin_articulo": "no hay Infinix Smart 9"
+  },
+  {
+   "linea": 123,
+   "marca": "Oppo",
+   "modelos": "Realme C65",
+   "color": "Negro",
+   "precio": "5.68",
+   "cantidad": 10,
+   "especificacion": "(MS)Crown LCD",
+   "articulo_id": 377
+  },
+  {
+   "linea": 124,
+   "marca": "Oppo",
+   "modelos": "Realme C51",
+   "color": "Negro",
+   "precio": "5.25",
+   "cantidad": 10,
+   "especificacion": "Original",
+   "articulo_id": 376
+  },
+  {
+   "linea": 125,
+   "marca": "Oppo",
+   "modelos": "Realme 8 5G",
+   "color": "Negro",
+   "precio": "5.93",
+   "cantidad": 10,
+   "especificacion": "Original",
+   "articulo_id": 379
+  }
+ ]
+}

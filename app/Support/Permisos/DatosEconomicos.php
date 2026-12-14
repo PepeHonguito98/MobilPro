@@ -34,6 +34,12 @@ final class DatosEconomicos
         return VistaPreviaRol::muestra($usuario, 'inventario.precios');
     }
 
+    /** ¿La pantalla muestra costo y ganancia de los módulos? Respeta la vista de trabajo elegida. */
+    public static function mostrarCostos(?User $usuario): bool
+    {
+        return VistaPreviaRol::muestra($usuario, 'inventario.costos');
+    }
+
     /** ¿La pantalla muestra importes de órdenes? Como verImportes(), pero respeta la vista de trabajo elegida. */
     public static function mostrarImportes(?User $usuario): bool
     {

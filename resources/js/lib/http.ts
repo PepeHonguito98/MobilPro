@@ -15,7 +15,7 @@ export type RespuestaJson<T> = { ok: boolean; status: number; datos: T & { messa
 
 export async function enviarJson<T = Record<string, unknown>>(
     url: string,
-    metodo: 'POST' | 'PUT' | 'DELETE',
+    metodo: 'POST' | 'PUT' | 'PATCH' | 'DELETE',
     cuerpo?: unknown,
 ): Promise<RespuestaJson<T>> {
     const r = await fetch(url, {

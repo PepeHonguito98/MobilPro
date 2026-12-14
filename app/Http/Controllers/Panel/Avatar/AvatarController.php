@@ -5,19 +5,36 @@ namespace App\Http\Controllers\Panel\Avatar;
 use App\Http\Controllers\Controller;
 use App\Models\Auditoria;
 use App\Models\AvatarIntervencion;
+use App\Models\CajaMovimiento;
 use App\Models\ClienteMovimiento;
+use App\Models\CuentaFinanciera;
+use App\Models\Divisa;
+use App\Models\DivisaCotizacion;
+use App\Models\EntidadFinanciera;
 use App\Models\Gasto;
 use App\Models\MedioPago;
 use App\Models\OrdenCotizacion;
 use App\Models\OrdenPago;
 use App\Models\OrdenReparacion;
+use App\Models\Proveedor;
+use App\Models\RecuentoStock;
+use App\Models\RecuentoStockItem;
+use App\Models\Socio;
 use App\Models\Venta;
+use App\Support\Avatar\CuentasFinancieras;
+use App\Support\Avatar\Divisas as DivisasAvatar;
 use App\Support\Avatar\Edicion;
+use App\Support\Avatar\Entidades;
 use App\Support\Avatar\Gastos;
+use App\Support\Avatar\Huerfanos;
 use App\Support\Avatar\Importes;
 use App\Support\Avatar\Intervencion;
 use App\Support\Avatar\ModoAvatar;
+use App\Support\Avatar\MovimientosCaja;
 use App\Support\Avatar\Papelera;
+use App\Support\Avatar\Proveedores as ProveedoresAvatar;
+use App\Support\Avatar\Recuentos as RecuentosAvatar;
+use App\Support\Avatar\Socios as SociosAvatar;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
 use App\Support\Demo\Entorno;
@@ -66,6 +83,7 @@ class AvatarController extends Controller
 
         return Inertia::render('Avatar/Index', [
             'papelera' => $papelera,
+            'huerfanos' => Huerfanos::listar(),
             'intervenciones' => AvatarIntervencion::query()->orderByDesc('id')->paginate(50)->through(fn ($x) => self::fila($x)),
         ]);
     }
@@ -225,6 +243,194 @@ class AvatarController extends Controller
         return back()->with('success', 'Movimiento revertido.');
     }
 
+    /** Revierte un cobro de caja cuya orden está en la papelera o ya no existe (exige la palabra de confirmación). */
+    public function revertirHuerfano(Request $request, int $caja): RedirectResponse
+    {
+        $this->exigir($request);
+        $datos = $request->validate([
+            'motivo' => ['required', 'string', 'max:450'],
+            'confirmacion' => ['required', 'string', Rule::in(['REVERTIR'])],
+        ], ['confirmacion.in' => 'Escribí REVERTIR para confirmar.', 'confirmacion.required' => 'Escribí REVERTIR para confirmar.']);
+        Huerfanos::revertir($caja, $this->intervencion($request));
+
+        return back()->with('success', 'Ingreso revertido: la caja, la cuenta corriente y la contabilidad quedaron al día.');
+    }
+
+    /** Elimina un movimiento de caja: lo revierte por su módulo (exige la palabra de confirmación). */
+    public function cajaEliminar(Request $request, CajaMovimiento $movimiento): RedirectResponse
+    {
+        $this->exigir($request);
+        $request->validate([
+            'motivo' => ['required', 'string', 'min:5', 'max:450'],
+            'confirmacion' => ['required', 'string', Rule::in(['ELIMINAR'])],
+        ], ['confirmacion.in' => 'Escribí ELIMINAR para confirmar.', 'confirmacion.required' => 'Escribí ELIMINAR para confirmar.', 'motivo.min' => 'Explicá el motivo (mínimo 5 caracteres).']);
+        MovimientosCaja::eliminar($movimiento, $this->intervencion($request));
+
+        return back()->with('success', "Movimiento #{$movimiento->id} eliminado: quedó su reversión y se puede recuperar.");
+    }
+
+    /** Recupera un movimiento de caja eliminado: registra otro igual por su módulo. */
+    public function cajaRecuperar(Request $request, CajaMovimiento $movimiento): RedirectResponse
+    {
+        $this->exigir($request);
+        $request->validate(['motivo' => ['required', 'string', 'min:5', 'max:450']], ['motivo.min' => 'Explicá el motivo (mínimo 5 caracteres).']);
+        MovimientosCaja::recuperar($movimiento, $this->intervencion($request));
+
+        return back()->with('success', "Movimiento #{$movimiento->id} recuperado.");
+    }
+
+    /** Mueve un cobro o una devolución a otra cuenta del mismo medio (revierte y registra uno igual). */
+    public function cajaMover(Request $request, CajaMovimiento $movimiento): RedirectResponse
+    {
+        $this->exigir($request);
+        $datos = $request->validate([
+            'motivo' => ['required', 'string', 'min:5', 'max:450'],
+            'cuenta_financiera_id' => ['required', 'integer'],
+        ], ['motivo.min' => 'Explicá el motivo (mínimo 5 caracteres).', 'cuenta_financiera_id.required' => 'Elegí la cuenta.']);
+        $nuevo = CuentasFinancieras::moverMovimiento($movimiento, (int) $datos['cuenta_financiera_id'], $this->intervencion($request));
+
+        return back()->with('success', "Movimiento #{$movimiento->id} pasado a otra cuenta: quedó su reversión y el nuevo #{$nuevo->id}.");
+    }
+
+    /** Elimina una cuenta financiera y su cuenta contable; lo que la usa pasa a la cuenta destino (exige escribir su nombre). */
+    public function cuentaEliminar(Request $request, CuentaFinanciera $cuenta): RedirectResponse
+    {
+        $this->exigir($request);
+        $datos = $request->validate([
+            'motivo' => ['required', 'string', 'min:5', 'max:450'],
+            'confirmacion' => ['required', 'string'],
+            'destino_id' => ['nullable', 'integer'],
+        ], ['motivo.min' => 'Explicá el motivo (mínimo 5 caracteres).', 'confirmacion.required' => "Escribí {$cuenta->nombre} para confirmar."]);
+        if (trim($datos['confirmacion']) !== $cuenta->nombre) {
+            throw ValidationException::withMessages(['confirmacion' => "Escribí {$cuenta->nombre} para confirmar."]);
+        }
+        $pasados = array_sum(CuentasFinancieras::eliminar($cuenta, isset($datos['destino_id']) ? (int) $datos['destino_id'] : null, $this->intervencion($request)));
+
+        return back()->with('success', "Cuenta «{$cuenta->nombre}» eliminada".($pasados > 0 ? " ({$pasados} registros pasados)." : '.'));
+    }
+
+    /** Elimina una entidad financiera; las cuentas que la tenían quedan sin entidad. */
+    public function entidadEliminar(Request $request, EntidadFinanciera $entidad): RedirectResponse
+    {
+        $this->exigir($request);
+        $datos = $request->validate([
+            'motivo' => ['required', 'string', 'min:5', 'max:450'],
+            'confirmacion' => ['required', 'string'],
+        ], ['motivo.min' => 'Explicá el motivo (mínimo 5 caracteres).', 'confirmacion.required' => "Escribí {$entidad->nombre} para confirmar."]);
+        if (trim($datos['confirmacion']) !== $entidad->nombre) {
+            throw ValidationException::withMessages(['confirmacion' => "Escribí {$entidad->nombre} para confirmar."]);
+        }
+        $cuentas = Entidades::eliminar($entidad, $this->intervencion($request));
+
+        return back()->with('success', "Entidad «{$entidad->nombre}» eliminada".($cuentas > 0 ? " ({$cuentas} cuentas quedaron sin entidad)." : '.'));
+    }
+
+    /** Deshace un conteo de un recuento de stock: revierte su ajuste y el artículo vuelve a estar sin contar. */
+    public function conteoDeshacer(Request $request, RecuentoStockItem $conteo): RedirectResponse
+    {
+        $this->exigir($request);
+        $request->validate(['motivo' => ['required', 'string', 'min:5', 'max:450']], ['motivo.min' => 'Explicá el motivo (mínimo 5 caracteres).']);
+        RecuentosAvatar::deshacerConteo($conteo, $this->intervencion($request));
+
+        return back()->with('success', 'Conteo deshecho: el producto vuelve a estar sin contar.');
+    }
+
+    /** Elimina un recuento de stock entero: revierte los ajustes de todos sus conteos. */
+    public function recuentoEliminar(Request $request, RecuentoStock $recuento): RedirectResponse
+    {
+        $this->exigir($request);
+        $datos = $request->validate([
+            'motivo' => ['required', 'string', 'min:5', 'max:450'],
+            'confirmacion' => ['required', 'string'],
+        ], ['motivo.min' => 'Explicá el motivo (mínimo 5 caracteres).', 'confirmacion.required' => 'Escribí ELIMINAR para confirmar.']);
+        if (mb_strtoupper(trim($datos['confirmacion'])) !== 'ELIMINAR') {
+            throw ValidationException::withMessages(['confirmacion' => 'Escribí ELIMINAR para confirmar.']);
+        }
+        $n = RecuentosAvatar::eliminar($recuento, $this->intervencion($request));
+
+        return back()->with('success', "Recuento eliminado ({$n} conteos deshechos).");
+    }
+
+    /** Elimina una divisa con todo su historial de valores (ningún otro registro la usa). */
+    public function proveedorEliminar(Request $request, Proveedor $proveedor): RedirectResponse
+    {
+        $this->exigir($request);
+        $datos = $request->validate([
+            'motivo' => ['required', 'string', 'min:5', 'max:450'],
+            'confirmacion' => ['required', 'string'],
+        ], ['motivo.min' => 'Explicá el motivo (mínimo 5 caracteres).', 'confirmacion.required' => "Escribí {$proveedor->nombre} para confirmar."]);
+        if (mb_strtoupper(trim($datos['confirmacion'])) !== mb_strtoupper($proveedor->nombre)) {
+            throw ValidationException::withMessages(['confirmacion' => "Escribí {$proveedor->nombre} para confirmar."]);
+        }
+        $vinculos = ProveedoresAvatar::eliminar($proveedor, $this->intervencion($request));
+
+        return back()->with('success', "Proveedor {$proveedor->nombre} eliminado".($vinculos > 0 ? " ({$vinculos} artículos quedaron sin ese proveedor)." : '.'));
+    }
+
+    public function divisaEliminar(Request $request, Divisa $divisa): RedirectResponse
+    {
+        $this->exigir($request);
+        $datos = $request->validate([
+            'motivo' => ['required', 'string', 'min:5', 'max:450'],
+            'confirmacion' => ['required', 'string'],
+        ], ['motivo.min' => 'Explicá el motivo (mínimo 5 caracteres).', 'confirmacion.required' => "Escribí {$divisa->codigo} para confirmar."]);
+        if (mb_strtoupper(trim($datos['confirmacion'])) !== $divisa->codigo) {
+            throw ValidationException::withMessages(['confirmacion' => "Escribí {$divisa->codigo} para confirmar."]);
+        }
+        $valores = DivisasAvatar::eliminar($divisa, $this->intervencion($request));
+
+        return back()->with('success', "Divisa {$divisa->codigo} eliminada".($valores > 0 ? " con {$valores} valores del historial." : '.'));
+    }
+
+    /** Elimina un valor del historial de una divisa (si era el actual, pasa a valer el anterior). */
+    public function cotizacionEliminar(Request $request, DivisaCotizacion $cotizacion): RedirectResponse
+    {
+        $this->exigir($request);
+        $request->validate(['motivo' => ['required', 'string', 'min:5', 'max:450']], ['motivo.min' => 'Explicá el motivo (mínimo 5 caracteres).']);
+        DivisasAvatar::eliminarValor($cotizacion, $this->intervencion($request));
+
+        return back()->with('success', 'Valor eliminado del historial.');
+    }
+
+    /** Elimina un socio; si tiene aportes o retiros, pasan antes al socio elegido. */
+    public function socioEliminar(Request $request, Socio $socio): RedirectResponse
+    {
+        $this->exigir($request);
+        $datos = $request->validate([
+            'motivo' => ['required', 'string', 'min:5', 'max:450'],
+            'confirmacion' => ['required', 'string'],
+            'destino_id' => ['nullable', 'integer'],
+        ], ['motivo.min' => 'Explicá el motivo (mínimo 5 caracteres).', 'confirmacion.required' => "Escribí {$socio->nombre} para confirmar."]);
+        if (trim($datos['confirmacion']) !== $socio->nombre) {
+            throw ValidationException::withMessages(['confirmacion' => "Escribí {$socio->nombre} para confirmar."]);
+        }
+        $pasados = SociosAvatar::eliminar($socio, isset($datos['destino_id']) ? (int) $datos['destino_id'] : null, $this->intervencion($request));
+
+        return back()->with('success', "Socio «{$socio->nombre}» eliminado".($pasados > 0 ? " ({$pasados} aportes o retiros pasados)." : '.'));
+    }
+
+    public function cuentaTipo(Request $request, CuentaFinanciera $cuenta): RedirectResponse
+    {
+        $this->exigir($request);
+        $datos = $request->validate([
+            'motivo' => ['required', 'string', 'min:5', 'max:450'],
+            'tipo' => ['required', 'string'],
+            'medio' => ['required', 'string'],
+        ], ['motivo.min' => 'Explicá el motivo (mínimo 5 caracteres).']);
+        CuentasFinancieras::cambiarTipo($cuenta, $datos['tipo'], $datos['medio'], $this->intervencion($request));
+
+        return back()->with('success', "Cuenta «{$cuenta->nombre}»: tipo y medio cambiados.");
+    }
+
+    public function cuentaDesactivar(Request $request, CuentaFinanciera $cuenta): RedirectResponse
+    {
+        $this->exigir($request);
+        $request->validate(['motivo' => ['required', 'string', 'min:5', 'max:450']], ['motivo.min' => 'Explicá el motivo (mínimo 5 caracteres).']);
+        CuentasFinancieras::desactivar($cuenta, $this->intervencion($request));
+
+        return back()->with('success', "Cuenta «{$cuenta->nombre}» desactivada con su saldo.");
+    }
+
     public function eliminar(Request $request, string $modulo, int $id): RedirectResponse
     {
         $this->exigir($request);
@@ -235,7 +441,7 @@ class AvatarController extends Controller
         }
         Papelera::eliminar($base, $this->intervencion($request));
 
-        return redirect()->route('panel.avatar.index')->with('success', "{$base->numero} quedó en la papelera. No se revirtió ningún movimiento.");
+        return redirect()->route('panel.avatar.index')->with('success', "{$base->numero} quedó en la papelera.");
     }
 
     public function restaurar(Request $request, string $modulo, int $id): RedirectResponse
@@ -266,7 +472,7 @@ class AvatarController extends Controller
     /** Motivo y confirmaciones del pedido (el motivo ya está validado). */
     private function intervencion(Request $request, ?int $recuperaId = null): Intervencion
     {
-        return new Intervencion($request->user(), (string) $request->input('motivo'), $recuperaId, $request->boolean('confirma_saldo'), $request->boolean('confirma_cargo'));
+        return new Intervencion($request->user(), (string) $request->input('motivo'), $recuperaId, $request->boolean('confirma_saldo'), $request->boolean('confirma_cargo'), $request->boolean('revertir_cobros'));
     }
 
     /** Solo lo que no está en la papelera. */
@@ -314,7 +520,8 @@ class AvatarController extends Controller
             'id' => $x->id, 'fecha' => self::hora($x->created_at), 'usuario' => $x->usuario, 'entorno' => $x->entorno, 'modulo' => $x->modulo, 'modulo_id' => $x->modulo_id,
             'referencia' => $x->referencia, 'operacion' => AvatarIntervencion::OPERACIONES[$x->operacion] ?? $x->operacion,
             'campo' => match ($x->operacion) {
-                'editar' => Edicion::etiquetaDe($x->entidad, $x->campo), 'reversion', 'gasto_editar' => $x->campo, default => null
+                'editar' => Edicion::etiquetaDe($x->entidad, $x->campo), 'reversion', 'gasto_editar', 'cobro_huerfano', 'caja_eliminar', 'caja_recuperar', 'caja_cuenta',
+                'cuenta_eliminar', 'cuenta_tipo', 'cuenta_desactivar', 'socio_eliminar', 'entidad_eliminar', 'divisa_eliminar', 'cotizacion_eliminar', 'conteo_deshacer', 'recuento_eliminar', 'proveedor_eliminar' => $x->campo, default => null
             },
             'anterior' => $texto($x->anterior), 'nuevo' => $x->operacion === 'reversion' ? 'Revertido' : $texto($x->nuevo),
             'motivo' => $x->motivo, 'recupera_id' => $x->recupera_id,

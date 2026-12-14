@@ -32,14 +32,17 @@ final class Excedente
     public const DESTINOS = [self::VUELTO => 'Vuelto en efectivo', self::A_CUENTA => 'A cuenta del cliente'];
 
     /**
-     * @param  list<array{medio: string, importe: string}>  $pagos
-     * @return array{pagos: list<array{medio: string, importe: string, nota?: string}>, excedente: string, vuelto: string, a_cuenta: list<array{medio: string, importe: string}>}
+     * La cuenta financiera elegida en cada línea (si la hay) acompaña a su importe, también en lo que queda a cuenta.
+     *
+     * @param  list<array{medio: string, importe: string, cuenta_financiera_id?: ?int}>  $pagos
+     * @return array{pagos: list<array{medio: string, importe: string, cuenta_financiera_id: ?int, nota?: string}>, excedente: string, vuelto: string, a_cuenta: list<array{medio: string, importe: string, cuenta_financiera_id: ?int}>}
      *
      * @throws ValidationException
      */
     public static function repartir(array $pagos, string $debe, ?string $destino, bool $conCliente, string $campo = 'pagos'): array
     {
-        $pagos = array_values(array_map(fn ($p) => ['medio' => (string) $p['medio'], 'importe' => Dinero::normalizar($p['importe'])], $pagos));
+        $pagos = array_values(array_map(fn ($p) => ['medio' => (string) $p['medio'], 'importe' => Dinero::normalizar($p['importe']),
+            'cuenta_financiera_id' => isset($p['cuenta_financiera_id']) ? (int) $p['cuenta_financiera_id'] : null, 'llegada' => $p['llegada'] ?? null], $pagos));
         $suma = array_reduce($pagos, fn ($s, $p) => Dinero::sumar($s, $p['importe']), '0.00');
         $debe = Dinero::comparar($debe, '0') > 0 ? Dinero::normalizar($debe) : '0.00';
         $excedente = Dinero::comparar($suma, $debe) > 0 ? Dinero::restar($suma, $debe) : '0.00';
@@ -83,7 +86,7 @@ final class Excedente
         for ($i = count($pagos) - 1; $i >= 0 && Dinero::esPositivo($resto); $i--) {
             $sale = Dinero::minimo($pagos[$i]['importe'], $resto);
             $pagos[$i]['importe'] = Dinero::restar($pagos[$i]['importe'], $sale);
-            array_unshift($partes, ['medio' => $pagos[$i]['medio'], 'importe' => $sale]);
+            array_unshift($partes, ['medio' => $pagos[$i]['medio'], 'importe' => $sale, 'cuenta_financiera_id' => $pagos[$i]['cuenta_financiera_id'], 'llegada' => $pagos[$i]['llegada']]);
             $resto = Dinero::restar($resto, $sale);
         }
 
@@ -94,7 +97,7 @@ final class Excedente
      * Registra el dinero a cuenta: «Dinero a favor» en la cuenta corriente y cobro en la caja,
      * enlazados entre sí y con la operación de origen. Llamar dentro de la transacción de la operación.
      *
-     * @param  list<array{medio: string, importe: string}>  $partes
+     * @param  list<array{medio: string, importe: string, cuenta_financiera_id?: ?int}>  $partes
      */
     public static function acreditar(Cliente $cliente, array $partes, string $operacionTexto, User $usuario, Model $origen, ?string $operacionCaja = null): void
     {
@@ -113,6 +116,7 @@ final class Excedente
                 'tipo' => 'cobro_cuenta', 'importe' => $p['importe'], 'medio' => $p['medio'],
                 'concepto' => "Dinero a cuenta del cliente · {$operacionTexto}",
                 'origen' => $origen, 'referencia' => $movimiento, 'cliente_movimiento_id' => $movimiento->id, 'operacion' => $operacionCaja,
+                'cuenta_financiera_id' => $p['cuenta_financiera_id'] ?? null, 'llegada' => $p['llegada'] ?? null,
             ], $usuario);
         }
     }

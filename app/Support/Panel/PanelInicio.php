@@ -13,12 +13,14 @@ use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
 use App\Support\Estadisticas\Rendimiento;
 use App\Support\Finanzas\Indicadores;
+use App\Support\Finanzas\Transferencias;
 use App\Support\Ordenes\Pactos;
 use App\Support\Ordenes\TableroTaller;
 use App\Support\Ordenes\Tecnicos;
 use App\Support\Permisos\Permisos;
 use App\Support\Permisos\VistaPreviaRol;
 use App\Support\Simulacion\Tiempo\RelojNegocio;
+use App\Support\Ventas\HistorialVentas;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
@@ -198,6 +200,10 @@ final class PanelInicio
         if ($viejas > 0 && ($puede('ordenes.entregar') || $puede('analisis.ver'))) {
             $a[] = ['nivel' => 'alerta', 'texto' => "{$viejas} ".($viejas === 1 ? 'equipo listo' : 'equipos listos').' sin retirar hace más de 30 días', 'ruta' => 'panel.ordenes.index', 'params' => ['estado' => 'listo_para_retirar']];
         }
+        // Transferencias que «llegan más tarde»: se confirman (o se informa que no llegaron) en Caja del día.
+        if (($puede('ventas.cobrar') || $puede('ordenes.cobrar')) && $puede('caja.cerrar') && ($tr = Transferencias::cantidadPendientes()) > 0) {
+            $a[] = ['nivel' => 'alerta', 'texto' => "{$tr} ".($tr === 1 ? 'transferencia sin confirmar' : 'transferencias sin confirmar').': revisá si llegaron', 'ruta' => 'panel.caja_dia.index', 'params' => []];
+        }
         if ($puede('inventario.ver')) {
             $sin = ArticuloInventario::query()->where('activo', true)->where('stock', 0)->count();
             if ($sin > 0) {
@@ -232,13 +238,18 @@ final class PanelInicio
         [$ini, $fin] = Indicadores::limites($hoy, $hoy);
         $q = DB::table('ventas')->where('user_id', $u->id)->where('estado', '!=', 'anulada')->whereBetween('fecha', [$ini, $fin]);
 
-        return [
+        $res = [
             'cantidad' => (clone $q)->count(),
             'total' => Dinero::normalizar((string) ((clone $q)->sum('total') ?: '0')),
             'cobrado' => Indicadores::caja($ini, $fin, $u->id)['neto'],
             'ultimas' => DB::table('ventas')->tap(Papelera::sin('ventas'))->where('user_id', $u->id)->orderByDesc('fecha')->orderByDesc('id')->limit(5)->get(['id', 'numero', 'fecha', 'total', 'estado'])
                 ->map(fn ($v) => ['id' => $v->id, 'numero' => $v->numero, 'fecha' => Carbon::parse($v->fecha)->format('d/m H:i'), 'total' => Dinero::normalizar((string) $v->total), 'estado' => $v->estado])->all(),
         ];
+        // Caja, etapa D: sin el historial completo, las ventas de otros días no se abren.
+        $abribles = HistorialVentas::abribles(array_column($res['ultimas'], 'id'), $u);
+        $res['ultimas'] = array_map(fn ($v) => $v + ['abrible' => isset($abribles[$v['id']])], $res['ultimas']);
+
+        return $res;
     }
 
     /** Equipos que se pueden entregar ya (quien atiende el mostrador). @return list<array<string, mixed>> */

@@ -51,6 +51,32 @@ class VistaPreviaRol
         return $propio === null ? [] : VistasPorRol::de($propio);
     }
 
+    /**
+     * Qué controles flotantes se muestran. Es solo de interfaz: ocultarlos no cambia permisos ni funciones.
+     *
+     * @return array{programador: bool, selector: bool}
+     */
+    public static function botones(User $usuario): array
+    {
+        $preferencias = (array) $usuario->preferencias;
+
+        return [
+            'programador' => Permisos::rol($usuario) === 'admin_programador' && (bool) ($preferencias['boton_programador'] ?? false),
+            'selector' => (bool) ($preferencias['selector_roles'] ?? false),
+        ];
+    }
+
+    /**
+     * @param  list<string>  $elegibles
+     */
+    private static function estandar(string $propio, array $elegibles): ?string
+    {
+        $otras = array_values(array_filter($elegibles, fn (string $r) => $r !== $propio));
+        usort($otras, fn (string $a, string $b) => Jerarquia::nivelDeRol($b) <=> Jerarquia::nivelDeRol($a));
+
+        return $otras[0] ?? null;
+    }
+
     /** @return list<string> capacidades del rol (sin permisos individuales de nadie) */
     public static function capacidadesDe(string $rol): array
     {
@@ -87,7 +113,11 @@ class VistaPreviaRol
     /**
      * Datos del selector para la interfaz, o null si la persona no tiene rol.
      *
-     * @return array{propio: string, activa: string, roles: list<array{valor: string, texto: string, descripcion: string}>}|null
+     * «estandar» es la vista de nivel más alto distinta de la propia (a la que lleva el botón de Programador al apagarse), o null.
+     *
+     * «botones»: cuáles de los dos controles flotantes eligió ver la persona (Preferencias; ambos ocultos por defecto).
+     *
+     * @return array{propio: string, activa: string, estandar: ?string, botones: array{programador: bool, selector: bool}, roles: list<array{valor: string, texto: string, descripcion: string}>}|null
      */
     public static function paraFrontend(User $usuario): ?array
     {
@@ -96,6 +126,8 @@ class VistaPreviaRol
         return $propio === null ? null : [
             'propio' => $propio,
             'activa' => self::de($usuario) ?? $propio,
+            'botones' => self::botones($usuario),
+            'estandar' => self::estandar($propio, self::elegibles($usuario)),
             'roles' => array_map(fn (string $r) => ['valor' => $r, 'texto' => Permisos::ROLES[$r][0], 'descripcion' => Permisos::ROLES[$r][1]], self::elegibles($usuario)),
         ];
     }

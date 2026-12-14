@@ -67,9 +67,11 @@ test('la matriz de roles es la acordada y deniega por defecto', function () {
     $socio = Permisos::ROLES['socio'][2];
     expect($socio)->not->toContain('usuarios.administrar', 'ajustes.sistema', 'credenciales.ver', 'cuentas.ajustar', 'cuentas.anular', 'ventas.anular', 'simulacion.usar')
         // Solo consulta fuera del taller (16B: incluye ordenes.importes e inventario.precios). Excepciones:
-        // etapa 18 (pacta) y etapa 22 (supervisa, asigna, trabaja, corrige datos y resuelve solicitudes).
+        // etapa 18 (pacta), etapa 22 (supervisa, asigna, trabaja, corrige datos y resuelve solicitudes) y caja etapa B
+        // (retira, abre y cierra la caja del día y supervisa cierres y retiros), retiros propios desde «Cuenta desconocida»
+        // divisas (crea y carga su valor en pesos) y recuentos de stock.
         ->and(collect($socio)->reject(fn ($c) => in_array($c, ['ordenes.pactar', 'ordenes.editar', 'ordenes.trabajar', 'ordenes.tomar',
-            'ordenes.asignar', 'ordenes.supervisar', 'solicitudes.resolver'], true))->every(fn ($c) => Permisos::CAPACIDADES[$c][1] === 'ver'))->toBeTrue()
+            'ordenes.asignar', 'ordenes.supervisar', 'solicitudes.resolver', 'caja.retirar', 'caja.cerrar', 'caja.supervisar', 'tesoreria.retiro_desconocida', 'divisas.editar', 'inventario.recuento', 'inventario.valores'], true))->every(fn ($c) => Permisos::CAPACIDADES[$c][1] === 'ver'))->toBeTrue()
         ->and($socio)->not->toContain('ventas.crear', 'cuentas.cobrar', 'ordenes.cobrar', 'ordenes.asignar_superior');
 
     $vendedor = Permisos::ROLES['vendedor'][2];
@@ -162,14 +164,22 @@ test('cada ruta del panel exige una capacidad, salvo una lista corta y revisada'
         // Sonido de las notificaciones: preferencia propia (no cambia cuáles recibe).
         'panel.preferencias.sonido',
         // Vista de trabajo: el controlador acepta solo el rol propio y los inferiores habilitados.
-        'panel.vista-previa-rol',
+        'panel.vista-previa-rol', 'panel.preferencias.vista-botones',
         // Reseteo de datos: el controlador exige el rol admin_programador sin vista previa
         // (no es una capacidad, para que no se pueda dar como permiso individual). Ver ReseteoDatosTest.
         'panel.reseteo.index', 'panel.reseteo.ejecutar',
         // MODO AVATAR: por el mismo motivo, el controlador exige el rol Programador y el interruptor encendido
         // en cada acción. Ver ModoAvatarTest, que recorre todas con los demás roles.
         'panel.preferencias.avatar', 'panel.avatar.index', 'panel.avatar.show', 'panel.avatar.editar', 'panel.avatar.estado', 'panel.avatar.importe',
-        'panel.avatar.revertir', 'panel.avatar.cobro', 'panel.avatar.gasto.historial', 'panel.avatar.gasto.editar', 'panel.avatar.gasto.anular', 'panel.avatar.gasto.recuperar', 'panel.avatar.restaurar', 'panel.avatar.eliminar', 'panel.avatar.deshacer',
+        'panel.avatar.revertir', 'panel.avatar.huerfanos.revertir', 'panel.avatar.caja.eliminar', 'panel.avatar.caja.recuperar', 'panel.avatar.cobro', 'panel.avatar.gasto.historial', 'panel.avatar.gasto.editar', 'panel.avatar.gasto.anular', 'panel.avatar.gasto.recuperar', 'panel.avatar.restaurar', 'panel.avatar.eliminar', 'panel.avatar.deshacer',
+        // Cuentas financieras y cambio de cuenta de un cobro. Ver AvatarCuentasTest, que las recorre con los demás roles.
+        'panel.avatar.caja.mover', 'panel.avatar.cuentas.eliminar', 'panel.avatar.cuentas.tipo', 'panel.avatar.cuentas.desactivar', 'panel.avatar.socios.eliminar', 'panel.avatar.entidades.eliminar',
+        // Divisas: eliminar una divisa o un valor del historial. Ver DivisasTest.
+        'panel.avatar.divisas.eliminar', 'panel.avatar.divisas.valores.eliminar',
+        // Recuentos de stock: deshacer un conteo o eliminar un recuento. Ver RecuentoStockTest.
+        'panel.avatar.recuentos.conteos.deshacer', 'panel.avatar.recuentos.eliminar', 'panel.avatar.proveedores.eliminar',
+        // Confirmar una transferencia: ventas.cobrar u ordenes.cobrar según su origen (en el controlador). Ver TransferenciasLlegadaTest.
+        'panel.transferencias.confirmar',
     ];
     $sinCan = collect(Route::getRoutes()->getRoutes())
         ->filter(fn ($r) => str_starts_with((string) $r->getName(), 'panel'))

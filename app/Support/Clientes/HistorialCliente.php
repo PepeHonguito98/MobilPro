@@ -11,6 +11,7 @@ use App\Support\Esquema\Correcciones;
 use App\Support\Esquema\Etapa22;
 use App\Support\Permisos\VistaPreviaRol;
 use App\Support\Ventas\Devoluciones;
+use App\Support\Ventas\HistorialVentas;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
@@ -30,11 +31,20 @@ final class HistorialCliente
         $ordenes = VistaPreviaRol::muestra($usuario, 'ordenes.ver');
         $ventas = VistaPreviaRol::muestra($usuario, 'ventas.ver');
 
+        $compras = $ventas ? self::compras($cliente) : null;
+        $pagos = ($ordenes || $ventas) ? self::pagos($cliente, $ordenes, $ventas) : null;
+        $devoluciones = $ventas ? self::devoluciones($cliente) : null;
+        // Caja, etapa D: sin el historial completo, las ventas viejas se listan pero no se abren (darían 403).
+        $abribles = HistorialVentas::abribles(array_merge(array_column($compras ?? [], 'id'), array_column($devoluciones ?? [], 'venta_id'),
+            array_column(array_filter($pagos ?? [], fn ($p) => $p['origen'] === 'venta'), 'origen_id')), $usuario);
+        $marcar = fn (?array $filas, string $col, ?string $soloOrigen = null) => $filas === null ? null : array_map(
+            fn ($f) => $f + ['abrible' => ($soloOrigen !== null && $f['origen'] !== $soloOrigen) || isset($abribles[$f[$col]])], $filas);
+
         return [
             'ordenes' => $ordenes ? self::ordenes($cliente) : null,
-            'compras' => $ventas ? self::compras($cliente) : null,
-            'pagos' => ($ordenes || $ventas) ? self::pagos($cliente, $ordenes, $ventas) : null,
-            'devoluciones' => $ventas ? self::devoluciones($cliente) : null,
+            'compras' => $marcar($compras, 'id'),
+            'pagos' => $marcar($pagos, 'origen_id', 'venta'),
+            'devoluciones' => $marcar($devoluciones, 'venta_id'),
             'saldo_aplicado' => VistaPreviaRol::muestra($usuario, 'cuentas.ver') && Etapa22::migrada() ? Devoluciones::aplicaciones($cliente->id) : null,
         ];
     }

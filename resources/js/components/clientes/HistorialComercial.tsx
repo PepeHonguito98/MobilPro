@@ -10,15 +10,38 @@ import { moneda } from '@/types/clientes';
 
 export type HistorialCliente = {
     ordenes: { id: number; numero: string; fecha: string | null; equipo: string; estado: string; estado_texto: string }[] | null;
-    compras: { id: number; numero: string; fecha: string | null; productos: number; total: string; estado: string; estado_texto: string }[] | null;
-    pagos: { clave: string; origen: 'venta' | 'orden'; origen_id: number; numero: string; medio: string; importe: string; fecha: string | null }[] | null;
+    compras: { id: number; numero: string; fecha: string | null; productos: number; total: string; estado: string; estado_texto: string; abrible?: boolean }[] | null;
+    pagos: { clave: string; origen: 'venta' | 'orden'; origen_id: number; numero: string; medio: string; importe: string; fecha: string | null; abrible?: boolean }[] | null;
     devoluciones:
-        | { id: number; venta_id: number; numero: string; fecha: string | null; motivo: string | null; importe: string; modalidad: string | null; estado_texto: string | null }[]
+        | {
+              id: number;
+              venta_id: number;
+              numero: string;
+              fecha: string | null;
+              motivo: string | null;
+              importe: string;
+              modalidad: string | null;
+              estado_texto: string | null;
+              abrible?: boolean;
+          }[]
         | null;
     saldo_aplicado: { id: number; fecha: string | null; concepto: string; importe: string; venta_id: number | null; revertido: boolean }[] | null;
 };
 
 type Pestaña = 'cuenta' | 'ordenes' | 'compras' | 'pagos' | 'devoluciones';
+
+/** Caja, etapa D: sin el historial completo de ventas, las ventas de otros días se muestran sin enlace. */
+function Enlace({ abrible = true, href, className, children }: { abrible?: boolean; href: string; className: string; children: ReactNode }) {
+    return abrible ? (
+        <Link href={href} className={className}>
+            {children}
+        </Link>
+    ) : (
+        <span className={className.replace(/text-brand-\d+|hover:underline/g, '').concat(' text-gray-700')} title="Solo socios y Programador ven el historial completo de ventas.">
+            {children}
+        </span>
+    );
+}
 
 const vacio = (texto: string) => <p className="px-5 py-6 text-center text-sm text-gray-500">{texto}</p>;
 
@@ -97,9 +120,9 @@ function Compras({ filas }: { filas: NonNullable<HistorialCliente['compras']> })
             {filas.map((v) => (
                 <li key={v.id} className="flex flex-wrap items-center justify-between gap-2 px-5 py-3 text-sm">
                     <span>
-                        <Link href={route('panel.ventas.show', v.id)} className="font-mono font-semibold text-brand-700 hover:underline">
+                        <Enlace abrible={v.abrible} href={route('panel.ventas.show', v.id)} className="font-mono font-semibold text-brand-700 hover:underline">
                             {v.numero}
-                        </Link>
+                        </Enlace>
                         <span className="ml-2 text-gray-600">
                             {v.productos} {v.productos === 1 ? 'producto' : 'productos'}
                         </span>
@@ -127,9 +150,13 @@ function Pagos({ filas }: { filas: NonNullable<HistorialCliente['pagos']> }) {
                         <span className="text-gray-800">{p.medio}</span>
                         <span className="ml-2 text-xs text-gray-500">
                             {p.origen === 'venta' ? 'Venta' : 'Orden'}{' '}
-                            <Link href={route(p.origen === 'venta' ? 'panel.ventas.show' : 'panel.ordenes.show', p.origen_id)} className="font-mono text-brand-700 hover:underline">
+                            <Enlace
+                                abrible={p.abrible}
+                                href={route(p.origen === 'venta' ? 'panel.ventas.show' : 'panel.ordenes.show', p.origen_id)}
+                                className="font-mono text-brand-700 hover:underline"
+                            >
                                 {p.numero}
-                            </Link>
+                            </Enlace>
                         </span>
                     </span>
                     <span className="flex items-center gap-3">
@@ -154,9 +181,9 @@ function Devoluciones({ filas, aplicado }: { filas: NonNullable<HistorialCliente
                             <div className="flex flex-wrap items-center justify-between gap-2">
                                 <span>
                                     Devolución de la venta{' '}
-                                    <Link href={route('panel.ventas.show', d.venta_id)} className="font-mono font-semibold text-brand-700 hover:underline">
+                                    <Enlace abrible={d.abrible} href={route('panel.ventas.show', d.venta_id)} className="font-mono font-semibold text-brand-700 hover:underline">
                                         {d.numero}
-                                    </Link>
+                                    </Enlace>
                                     {d.modalidad && <span className="ml-2 rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-700">{d.modalidad}</span>}
                                     {d.estado_texto && <span className="ml-1.5 text-xs text-gray-500">{d.estado_texto}</span>}
                                 </span>

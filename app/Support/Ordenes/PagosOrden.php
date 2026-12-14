@@ -42,7 +42,7 @@ final class PagosOrden
     /**
      * Registra uno o varios pagos (pago combinado) en una sola transacción.
      *
-     * @param  list<array{medio: string, importe: string}>  $lista
+     * @param  list<array{medio: string, importe: string, cuenta_financiera_id?: ?int, llegada?: ?string}>  $lista
      * @return list<OrdenPago>
      */
     public static function registrar(OrdenReparacion $orden, ?string $tipo, array $lista, User $usuario, ?string $token = null, ?string $observaciones = null, ?string $excedente = null): array
@@ -118,7 +118,7 @@ final class PagosOrden
                 Caja::registrar([
                     'tipo' => 'cobro_orden', 'importe' => $total, 'medio' => $p['medio'], 'concepto' => $concepto,
                     'origen' => $orden, 'referencia' => $movimiento, 'cliente_movimiento_id' => $movimiento->id, 'operacion' => $operacion,
-                    'observaciones' => $p['nota'] ?? null,
+                    'observaciones' => $p['nota'] ?? null, 'cuenta_financiera_id' => $p['cuenta_financiera_id'] ?? null, 'llegada' => $p['llegada'] ?? null,
                 ], $usuario);
                 EventosNegocio::pagoRegistrado($orden, $total, $p['medio'], $usuario);
                 if (! $migrada) {

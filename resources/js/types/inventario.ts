@@ -64,6 +64,18 @@ export type Paginado<T> = {
     total: number;
 };
 
+/** Valores editables de un artículo (ValoresArticulo::edicion): respuesta del modo edición y del recuento. */
+export type ValoresArticulo = {
+    precio: string | null;
+    costo_moneda: string;
+    costo_valor: string | null;
+    costo_proveedor: string | null;
+    costo: string | null;
+    ganancia: string | null;
+    ganancia_pct: string | null;
+    aviso: string | null;
+};
+
 /** Fila del listado de inventario (InventarioController::index). */
 export type ArticuloListado = {
     id: number;
@@ -75,7 +87,20 @@ export type ArticuloListado = {
     nombre: NombreArticuloDatos;
     codigos_tecnicos: string[]; // columna "Modelos técnicos"
     precio: number | null; // null = sin permiso "inventario.precios" (etapa 16B)
+    /** Solo con «inventario.costos» (si no, el servidor no envía las claves). null = sin costo o sin precio. */
+    costo?: string | null;
+    ganancia?: string | null;
+    /** Porcentaje sobre el costo («33.3»). */
+    ganancia_pct?: string | null;
+    /** Solo con «inventario.valores» (modo edición): moneda en que se carga el costo (la del proveedor o ARS) y su valor. */
+    costo_moneda?: string;
+    costo_valor?: string | null;
+    costo_proveedor?: string | null;
+    /** Ej. falta el valor de la divisa para pasar el costo a pesos. */
+    costo_aviso?: string | null;
     stock: number;
+    /** Recuento de stock abierto en su categoría: contado (verde) o pendiente (rojo); null sin recuento. */
+    recuento?: 'contado' | 'pendiente' | null;
     stock_minimo: number;
     en_camino: number;
     estado: 'disponible' | 'bajo' | 'sin_stock';

@@ -345,7 +345,7 @@ export default function Form({
                 </Seccion>
 
                 <Seccion
-                    titulo="Proveedores (coste en USDT)"
+                    titulo="Proveedores (precio en la moneda de cada proveedor)"
                     abierta={data.proveedores.length > 0}
                     conError={hayError(err, 'proveedores', 'proveedores.')}
                     resumen={data.proveedores.length > 0 ? `${data.proveedores.length} asignados` : 'Sin proveedores'}
@@ -381,7 +381,7 @@ export default function Form({
                                         type="number"
                                         min={0}
                                         step="0.01"
-                                        placeholder="Coste USDT"
+                                        placeholder="Precio"
                                         value={p.coste_usdt ?? ''}
                                         onChange={(e) =>
                                             cambiarProveedor(i, {
@@ -389,7 +389,7 @@ export default function Form({
                                             })
                                         }
                                         className={inputClase}
-                                        aria-label="Coste USDT"
+                                        aria-label="Precio del proveedor"
                                     />
                                     {err[`proveedores.${i}.coste_usdt`] && (
                                         <span className="mt-1 block text-xs text-red-500">{err[`proveedores.${i}.coste_usdt`]}</span>

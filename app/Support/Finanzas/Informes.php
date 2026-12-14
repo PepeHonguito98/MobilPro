@@ -6,6 +6,7 @@ use App\Models\MedioPago;
 use App\Models\Proveedor;
 use App\Support\Clientes\Dinero;
 use App\Support\Estadisticas\Rendimiento;
+use Carbon\CarbonInterface;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
@@ -17,8 +18,11 @@ use Illuminate\Support\Facades\DB;
  */
 final class Informes
 {
-    /** @return array<string, mixed> */
-    public static function periodo(Carbon $desde, Carbon $hasta): array
+    /**
+     * @param  array{ids: list<int>, sin_cuenta: bool}|null  $filtro  cuentas marcadas para el flujo (SeleccionCuentas)
+     * @return array<string, mixed>
+     */
+    public static function periodo(Carbon $desde, Carbon $hasta, ?array $filtro = null): array
     {
         [$ini, $fin] = Indicadores::limites($desde, $hasta);
         $d = $desde->format('Y-m-d');
@@ -26,7 +30,7 @@ final class Informes
 
         return [
             'resultado' => Contabilidad::resultado($d, $h),
-            'flujo' => self::flujo($ini, $fin),
+            'flujo' => self::flujo($ini, $fin, $filtro),
             'caja_por_medio' => self::saldosPorMedio($fin),
             'deudas' => self::deudas(),
             'margenes' => self::margenes($ini, $fin),
@@ -34,12 +38,13 @@ final class Informes
     }
 
     /** Entradas y salidas de dinero por tipo (las transferencias entre medios no son flujo). */
-    public static function flujo(string $ini, string $fin): array
+    public static function flujo(string $ini, string $fin, ?array $filtro = null): array
     {
-        $filas = DB::table('caja_movimientos as c')->leftJoin('caja_movimientos as o', 'o.id', '=', 'c.revierte_id')
+        $q = DB::table('caja_movimientos as c')->leftJoin('caja_movimientos as o', 'o.id', '=', 'c.revierte_id')
             ->whereBetween('c.fecha', [$ini, $fin])->whereNotIn('c.tipo', ['transferencia', 'acreditacion', 'apertura'])
-            ->where(fn ($q) => $q->where('c.tipo', '!=', 'reversion')->orWhereNotIn('o.tipo', ['transferencia', 'acreditacion']))
-            ->get(['c.tipo', 'c.sentido', 'c.importe', 'o.tipo AS tipo_original']);
+            ->where(fn ($q) => $q->where('c.tipo', '!=', 'reversion')->orWhereNotIn('o.tipo', ['transferencia', 'acreditacion']));
+        // Cuentas marcadas para los gráficos (SeleccionCuentas); null = todas.
+        $filas = SeleccionCuentas::aplicar($q, $filtro, 'c.cuenta_financiera_id')->get(['c.tipo', 'c.sentido', 'c.importe', 'o.tipo AS tipo_original']);
         $entradas = $salidas = '0.00';
         $porTipo = [];
         foreach ($filas as $f) {
@@ -142,13 +147,53 @@ final class Informes
         return $res;
     }
 
+    /** Períodos de la tarjeta «Flujo de efectivo» de Cuentas. */
+    public const PERIODOS_FLUJO = ['mes' => 'Este mes', 'mes_anterior' => 'Mes pasado', 'anio' => 'Este año'];
+
+    /**
+     * Flujo del período contra el mismo tramo del período anterior (1–14 de diciembre contra 1–14 de noviembre; un mes
+     * cerrado contra el mes previo completo). Variación en % sobre el valor absoluto del neto anterior (null sin neto
+     * anterior).
+     *
+     * @return array{periodo: string, desde: string, hasta: string, actual: array<string, mixed>, anterior: array{desde: string, hasta: string, neto: string}, variacion: ?string}
+     */
+    public static function flujoComparado(string $periodo, CarbonInterface $hoy, ?array $filtro = null): array
+    {
+        $hoy = Carbon::instance($hoy)->startOfDay();
+        [$desde, $hasta, $desdeAnt, $hastaAnt] = match ($periodo) {
+            'mes_anterior' => [
+                $hoy->copy()->startOfMonth()->subMonthNoOverflow(), $hoy->copy()->startOfMonth()->subDay(),
+                $hoy->copy()->startOfMonth()->subMonthsNoOverflow(2), $hoy->copy()->startOfMonth()->subMonthNoOverflow()->subDay(),
+            ],
+            'anio' => [$hoy->copy()->startOfYear(), $hoy, $hoy->copy()->startOfYear()->subYear(), $hoy->copy()->subYearNoOverflow()],
+            default => [$hoy->copy()->startOfMonth(), $hoy, $hoy->copy()->startOfMonth()->subMonthNoOverflow(), $hoy->copy()->subMonthNoOverflow()],
+        };
+        $actual = self::flujo(...[...Indicadores::limites($desde, $hasta), $filtro]);
+        // En la tarjeta, una reversión anula su movimiento: ingresos y egresos salen del neto de cada tipo (un gasto
+        // revertido no aparece como ingreso). El neto es el mismo que en Informes.
+        $actual['entradas'] = collect($actual['por_tipo'])->filter(fn ($t) => Dinero::esPositivo($t['neto']))->reduce(fn ($a, $t) => Dinero::sumar($a, $t['neto']), '0.00');
+        $actual['salidas'] = Dinero::restar($actual['entradas'], $actual['neto']);
+        $anterior = self::flujo(...[...Indicadores::limites($desdeAnt, $hastaAnt), $filtro]);
+        $base = ltrim($anterior['neto'], '-');
+        $variacion = bccomp($base, '0', 2) === 0 ? null
+            : bcdiv(bcmul(Dinero::restar($actual['neto'], $anterior['neto']), '100', 4), $base, 0);
+
+        return [
+            'periodo' => array_key_exists($periodo, self::PERIODOS_FLUJO) ? $periodo : 'mes',
+            'desde' => $desde->format('Y-m-d'), 'hasta' => $hasta->format('Y-m-d'),
+            'actual' => $actual,
+            'anterior' => ['desde' => $desdeAnt->format('Y-m-d'), 'hasta' => $hastaAnt->format('Y-m-d'), 'neto' => $anterior['neto']],
+            'variacion' => $variacion,
+        ];
+    }
+
     /** Comparación con el período anterior de igual duración (resultado y flujo). */
-    public static function comparacion(Carbon $desde, Carbon $hasta): array
+    public static function comparacion(Carbon $desde, Carbon $hasta, ?array $filtro = null): array
     {
         [$d, $h] = Rendimiento::anterior($desde, $hasta);
         [$ini, $fin] = Indicadores::limites($d, $h);
 
         return ['desde' => $d->format('Y-m-d'), 'hasta' => $h->format('Y-m-d'),
-            'resultado' => Contabilidad::resultado($d->format('Y-m-d'), $h->format('Y-m-d')), 'flujo' => self::flujo($ini, $fin)];
+            'resultado' => Contabilidad::resultado($d->format('Y-m-d'), $h->format('Y-m-d')), 'flujo' => self::flujo($ini, $fin, $filtro)];
     }
 }

@@ -10,7 +10,12 @@
  */
 
 use App\Http\Controllers\Panel\Simulacion\CorridasController;
+use App\Support\Demo\ModoDemo;
 use App\Support\Demo\PreparadorDemo;
+use App\Support\Simulacion\Corridas\Corridas;
+use App\Support\Simulacion\Escenarios\CatalogoEscenarios;
+use App\Support\Simulacion\Motor\EjecutorCiclo;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Route;
 use Inertia\Testing\AssertableInertia as Assert;
 
@@ -30,7 +35,7 @@ function r11Admin(bool $simulacion = true)
 function r11Corrida(): void
 {
     $semana = array_fill_keys(range(1, 5), ['apertura' => '09:00', 'cierre' => '18:00']) + [6 => null, 7 => null];
-    \App\Support\Demo\ModoDemo::usar(fn () => \App\Support\Simulacion\Corridas\Corridas::iniciar(\App\Support\Simulacion\Corridas\Corridas::crear([
+    ModoDemo::usar(fn () => Corridas::iniciar(Corridas::crear([
         'nombre' => 'R11', 'inicio' => '2026-12-07T09:00', 'escenario' => 'jornada', 'velocidad' => 1, 'operaciones_por_hora' => 1, 'ritmo' => 'tiempo',
         'fuera_de_horario' => false, 'calendario' => ['semana' => $semana, 'feriados' => [], 'especiales' => []],
     ])));
@@ -135,7 +140,7 @@ test('el JSON del panel flotante sigue en GET /panel/simulacion y el panel enlaz
 test('las 41 rutas del simulador exigen simulacion.usar y todas se usan desde la interfaz', function () {
     $rutas = r11Rutas();
     expect($rutas)->toHaveCount(41);
-    $front = collect(\Illuminate\Support\Facades\File::allFiles(resource_path('js')))
+    $front = collect(File::allFiles(resource_path('js')))
         ->filter(fn ($f) => in_array($f->getExtension(), ['ts', 'tsx'], true) && ! str_contains($f->getPathname(), DIRECTORY_SEPARATOR.'actions'.DIRECTORY_SEPARATOR)
             && ! str_contains($f->getPathname(), DIRECTORY_SEPARATOR.'routes'.DIRECTORY_SEPARATOR))
         ->map(fn ($f) => $f->getContents())->implode("\n");
@@ -157,7 +162,7 @@ test('el catálogo de condiciones entrega la clave en «valor» y un escenario a
     r11Corrida();
 
     $cat = $this->getJson('/panel/simulacion/negocio')->assertOk()->json('catalogo.condiciones.condiciones');
-    $claves = array_keys(\App\Support\Simulacion\Escenarios\CatalogoEscenarios::CONDICIONES);
+    $claves = array_keys(CatalogoEscenarios::CONDICIONES);
     expect(array_column($cat, 'valor'))->toBe($claves);
     $porClave = collect($cat)->keyBy('valor');
     expect($porClave['promociones']['campo_valor'])->toBe('Descuento %');
@@ -171,13 +176,13 @@ test('el catálogo de condiciones entrega la clave en «valor» y un escenario a
 test('el código de operación de un ciclo entra en la columna aunque la tarea tenga nombre largo (falla de PostgreSQL)', function () {
     $largo = 'empleado.control_calidad.inicio';
     expect(mb_strlen($largo))->toBeGreaterThan(30);
-    expect(\App\Support\Simulacion\Motor\EjecutorCiclo::recortar($largo))->toBe('empleado.control_calidad.inici')
-        ->and(\App\Support\Simulacion\Motor\EjecutorCiclo::recortar('empleado.venta'))->toBe('empleado.venta')
-        ->and(\App\Support\Simulacion\Motor\EjecutorCiclo::recortar(null))->toBeNull();
+    expect(EjecutorCiclo::recortar($largo))->toBe('empleado.control_calidad.inici')
+        ->and(EjecutorCiclo::recortar('empleado.venta'))->toBe('empleado.venta')
+        ->and(EjecutorCiclo::recortar(null))->toBeNull();
     expect(file_get_contents(app_path('Support/Simulacion/Motor/EjecutorCiclo.php')))->toContain("'operacion' => self::recortar(");
 });
 
-test('el menú lateral tiene una entrada estable al Centro solo para quien tiene simulacion.usar', function () {
+test('el Centro no figura en el menú lateral (pedido del negocio): se llega desde el panel flotante', function () {
     $nav = file_get_contents(resource_path('js/layouts/admin/navigation.tsx'));
-    expect(preg_match('/label: "Centro de simulación",\s*route: "panel\.simulacion\.centro",.*?capacidad: "simulacion\.usar"/s', $nav))->toBe(1);
+    expect($nav)->not->toContain('panel.simulacion.centro');
 });

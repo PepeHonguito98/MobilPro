@@ -367,7 +367,7 @@ test('seña, pagos y devolución quedan en la cuenta corriente con origen en la 
 
     opEstado($o, 'en_diagnostico');
     opDecidir($o, opCotizar($o, '30000'));
-    $this->actingAs($this->user)->post(route('panel.ordenes.pagos', $o), ['importe' => '5000', 'medio' => 'transferencia'])->assertSessionHasNoErrors();
+    $this->actingAs($this->user)->post(route('panel.ordenes.pagos', $o), ['importe' => '5000', 'medio' => 'transferencia', 'llegada' => 'llego'])->assertSessionHasNoErrors();
 
     $t = CuentaCorriente::totalesDeOrigen($o);
     expect($t['cargado'])->toBe('30000.00')->and($t['pagado'])->toBe('11000.00')->and($t['pendiente'])->toBe('19000.00')

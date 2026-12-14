@@ -36,6 +36,7 @@ class Auditoria extends Model
         'avatar.modo' => 'Encendió o apagó el MODO AVATAR',
         'config.vistas' => 'Cambió las vistas por rol',
         'config.notificaciones' => 'Cambió las notificaciones por rol',
+        'inventario.importar' => 'Importó un artículo al inventario',
     ];
 
     public const UPDATED_AT = null;

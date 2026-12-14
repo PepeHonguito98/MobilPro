@@ -77,12 +77,12 @@ test('vuelto: entra a la caja solo el total y la diferencia queda anotada como v
 });
 
 test('el vuelto solo sale del efectivo recibido', function () {
-    exVender(['pagos' => [['medio' => 'transferencia', 'importe' => '20000']], 'excedente' => 'vuelto'])
+    exVender(['pagos' => [['medio' => 'transferencia', 'llegada' => 'llego', 'importe' => '20000']], 'excedente' => 'vuelto'])
         ->assertSessionHasErrors(['pagos' => 'El vuelto ($ 1.000,00) se entrega en efectivo y supera lo recibido en efectivo ($ 0,00).']);
     expect(Venta::count())->toBe(0);
 
     // Pago combinado: el vuelto se descuenta de la línea en efectivo.
-    exVender(['pagos' => [['medio' => 'transferencia', 'importe' => '15000'], ['medio' => 'efectivo', 'importe' => '5000']], 'excedente' => 'vuelto'])
+    exVender(['pagos' => [['medio' => 'transferencia', 'llegada' => 'llego', 'importe' => '15000'], ['medio' => 'efectivo', 'importe' => '5000']], 'excedente' => 'vuelto'])
         ->assertSessionHasNoErrors();
     expect(Venta::sole()->pagos()->orderBy('id')->pluck('importe', 'medio')->all())->toBe(['transferencia' => '15000.00', 'efectivo' => '4000.00'])
         ->and(exCajaNeta())->toBe('19000.00');

@@ -14,6 +14,7 @@ use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
 use App\Support\Demo\ModoDemo;
 use App\Support\Impuestos\Desglose;
+use App\Support\Tesoreria\Compras;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -175,8 +176,12 @@ final class Tesoreria
 
     /**
      * Compra, pago, devolución o nota de crédito. El pago sale de la caja (con medio).
-     * Una compra puede traer líneas con costo unitario: actualizan el costo de cada ítem
-     * (no el stock ni el precio de venta).
+     * Una compra puede traer líneas con costo unitario: actualizan el costo de cada ítem (no el precio de venta).
+     *
+     * Caja, etapa C:
+     * - `ingresar_stock`: la compra ingresa sus ítems al stock.
+     * - `pagar_ahora` (medio): la compra se paga en el momento con un único pago imputado a ella.
+     * - `imputaciones`: a qué compras se aplica un pago, devolución o nota de crédito (vacío = las más antiguas).
      */
     public static function movimientoProveedor(Proveedor $p, array $d, User $u): ProveedorMovimiento
     {
@@ -191,6 +196,12 @@ final class Tesoreria
         if ($tipo === 'pago') {
             Caja::exigirMedio($d['medio'] ?? null);
         }
+        $pagarAhora = $tipo === 'compra' && ($d['pagar_ahora'] ?? null) !== null && $d['pagar_ahora'] !== '' ? (string) $d['pagar_ahora'] : null;
+        if ($pagarAhora !== null) {
+            if (! in_array($pagarAhora, MedioPago::claves(), true)) {
+                throw ValidationException::withMessages(['pagar_ahora' => 'Elegí con qué medio se pagó la compra.']);
+            }
+        }
         // Etapa 3A: el desglose se carga en las compras, con la alícuota elegida a mano.
         if ($tipo !== 'compra' && ($d['alicuota_id'] ?? null) !== null && ($d['alicuota_id'] ?? '') !== '') {
             throw ValidationException::withMessages(['alicuota_id' => 'El desglose impositivo se carga solo en las compras.']);
@@ -198,7 +209,7 @@ final class Tesoreria
         $desglose = $tipo === 'compra' ? Desglose::plan($importe, $d['alicuota_id'] ?? null, $d['importe_modo'] ?? null) : null;
         $importe = $desglose['total'] ?? $importe;
 
-        return DB::transaction(function () use ($p, $d, $u, $tipo, $importe, $desglose) {
+        return DB::transaction(function () use ($p, $d, $u, $tipo, $importe, $desglose, $pagarAhora) {
             $lineas = $tipo === 'compra' ? self::lineasCompra($d['lineas'] ?? []) : null;
             $m = ProveedorMovimiento::create([
                 'proveedor_id' => $p->id, 'tipo' => $tipo, 'fecha' => CuentaCorriente::fecha($d['fecha'] ?? null),
@@ -218,6 +229,23 @@ final class Tesoreria
             }
             if ($desglose !== null) {
                 Desglose::registrar($m, $desglose['lineas'], $desglose['total'], $u);
+            }
+            if ($tipo === 'compra' && ! empty($d['ingresar_stock'])) {
+                if (($lineas ?? []) === []) {
+                    throw ValidationException::withMessages(['lineas' => 'Para ingresar al stock, agregá los ítems comprados.']);
+                }
+                Compras::ingresarStock($m, $lineas, $p->nombre, $u);
+            }
+            if ($m->efecto < 0) {
+                $elegidas = array_key_exists('imputaciones', $d) && is_array($d['imputaciones']) && $d['imputaciones'] !== [] ? $d['imputaciones'] : null;
+                Compras::imputar($m, $elegidas, $u);
+            }
+            if ($pagarAhora !== null) {
+                // Un único pago, imputado a esta compra: un solo movimiento de proveedor y uno de caja.
+                $pago = self::movimientoProveedor($p, ['tipo' => 'pago', 'importe' => $importe, 'medio' => $pagarAhora, 'fecha' => $d['fecha'] ?? null,
+                    'descripcion' => 'Pago de la compra'.($m->comprobante_numero ? " {$m->comprobante_numero}" : ''),
+                    'imputaciones' => [['compra_id' => $m->id, 'importe' => $importe]]], $u);
+                unset($pago);
             }
 
             return $m;
@@ -242,6 +270,9 @@ final class Tesoreria
             ]);
             if ($m->tipo === 'pago') {
                 Caja::revertirDe($m, 'pago_proveedor', 'Reversión del pago: '.trim($motivo), $u);
+            }
+            if ($m->tipo === 'compra') {
+                Compras::revertirStock($m, trim($motivo), $u);
             }
 
             return $r;

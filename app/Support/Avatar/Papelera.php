@@ -18,8 +18,9 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
- * Papelera del MODO AVATAR. Lo eliminado deja de verse y de operarse, pero no se borra ni se
- * revierte nada: cobros, caja, cuenta corriente, stock y asientos quedan como están.
+ * Papelera del MODO AVATAR. Lo eliminado deja de verse y de operarse, pero no se borra nada:
+ * caja, cuenta corriente, stock y asientos quedan como están. Una orden con cobros vigentes solo se
+ * elimina revirtiéndolos antes (Huerfanos::alEliminar), para no dejar ingresos sin orden.
  */
 final class Papelera
 {
@@ -51,6 +52,7 @@ final class Papelera
         DB::transaction(function () use ($base, $i) {
             $base = ModoAvatar::bloquear($base);
             if ($base instanceof OrdenReparacion) {
+                Huerfanos::alEliminar($base, $i);
                 Cronometro::cerrarDeOrden($base);
             }
             $base->forceFill(['avatar_eliminada_at' => now(), 'avatar_eliminada_por' => $i->usuario->id])->save();

@@ -18,6 +18,25 @@ use Symfony\Component\HttpKernel\Exception\HttpException;
  */
 class VistaPreviaRolController extends Controller
 {
+    /**
+     * Preferencias → botones flotantes: elige cuáles ver. Solo interfaz. Si no queda ninguno con el que
+     * volver a la vista propia, se la restablece para no dejar a la persona atrapada en otra vista.
+     */
+    public function botones(Request $request): RedirectResponse
+    {
+        $usuario = $request->user();
+        abort_if(Permisos::rol($usuario) === null, 403);
+        $datos = $request->validate(['boton_programador' => ['sometimes', 'boolean'], 'selector_roles' => ['sometimes', 'boolean']]);
+        $usuario->forceFill(['preferencias' => array_merge((array) $usuario->preferencias, $datos)])->save();
+
+        $botones = VistaPreviaRol::botones($usuario);
+        if (! $botones['programador'] && ! $botones['selector']) {
+            $request->session()->forget(VistaPreviaRol::CLAVE);
+        }
+
+        return back();
+    }
+
     public function update(Request $request): RedirectResponse
     {
         $propio = Permisos::rol($request->user());

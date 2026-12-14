@@ -4,29 +4,35 @@
  * Libro de movimientos de dinero: saldos por medio, filtros (fechas, medio, tipo, usuario),
  * entradas y salidas del período y alta de ingresos, ajustes y transferencias manuales. Los
  * movimientos no se editan ni se borran: se anulan con una reversión que queda a la vista.
+ *
+ * Vista normal: resumen del período (ingresos reales, costos de repuestos, mercadería y gastos,
+ * resultado) y solo los movimientos vigentes. MODO AVATAR: todos los registros, uno por uno, con
+ * eliminar (reversión por su módulo) y recuperar.
  */
-import { router, useForm } from '@inertiajs/react';
+import { Link, router, useForm, usePage } from '@inertiajs/react';
 import { ArrowLeftRight, Plus } from 'lucide-react';
 import { useState } from 'react';
 import { route } from 'ziggy-js';
 import { AvisoExito, botonPrimario, botonSecundario, Campo, inputClase, Modal } from '@/components/clientes/ui';
 import { AvisoDemo, Importe, ModalMotivo, Opciones, Paginacion, PestanasFinanzas, SelectorPeriodo } from '@/components/finanzas/Comun';
 import Filtros from '@/components/ui/Filtros';
+import BuscadorVentas from '@/components/ventas/BuscadorVentas';
 import AdminLayout from '@/layouts/AdminLayout';
 import { SoloAvanzado, useAvanzado } from '@/lib/modo';
 import { usePuede } from '@/lib/permisos';
 import { moneda } from '@/types/clientes';
-import type { MovimientoCaja, Opcion, SaldoMedio } from '@/types/finanzas';
+import type { MovimientoCaja, Opcion, ResumenCaja, SaldoMedio } from '@/types/finanzas';
 import type { Paginado } from '@/types/inventario';
 import { soloImporte } from '@/lib/importe';
 
-type Filtro = { desde: string; hasta: string; medio: string; tipo: string; usuario: string };
+type Filtro = { desde: string; hasta: string; medio: string; tipo: string; usuario: string; anulados: string };
 type Props = {
     filtros: Filtro;
     movimientos: Paginado<MovimientoCaja>;
     totales: { entradas: string; salidas: string };
+    resumen: ResumenCaja;
     saldos: SaldoMedio[];
-    opciones: { medios: Opcion[]; tipos: Opcion[]; usuarios: Opcion[] };
+    opciones: { medios: Opcion[]; tipos: Opcion[]; usuarios: Opcion[]; cuentas: (Opcion & { medio: string })[] };
     ahora: string;
     demo: boolean;
 };
@@ -37,8 +43,10 @@ const ESTADO = {
     reversion: { texto: 'Reversión', clase: 'bg-amber-50 text-amber-800' },
 } as const;
 
-export default function Caja({ filtros, movimientos, totales, saldos, opciones, ahora, demo }: Props) {
+export default function Caja({ filtros, movimientos, totales, resumen, saldos, opciones, ahora, demo }: Props) {
     const puede = usePuede();
+    const avatarActivo = Boolean(usePage().props.avatar?.activo);
+    const [intervenir, setIntervenir] = useState<{ movimiento: MovimientoCaja; accion: AccionAvatar } | null>(null);
     // Etapa 20: en modo simple, solo el filtro por medio y sin ajustes de arqueo (los permisos no cambian).
     const avanzado = useAvanzado();
     const [alta, setAlta] = useState<null | 'ingreso' | 'ajuste' | 'transferencia'>(null);
@@ -53,6 +61,7 @@ export default function Caja({ filtros, movimientos, totales, saldos, opciones, 
             <PestanasFinanzas actual="panel.finanzas.caja" />
             <AvisoDemo demo={demo} />
             <AvisoExito />
+            {puede('ventas.ver') && <BuscadorVentas />}
 
             <section aria-labelledby="saldos" className="mb-4 rounded-2xl border border-gray-200 bg-white p-4">
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -97,6 +106,15 @@ export default function Caja({ filtros, movimientos, totales, saldos, opciones, 
 
             <SelectorPeriodo ruta="panel.finanzas.caja" filtros={filtros} />
 
+            <ResumenPeriodo resumen={resumen} />
+
+            {avatarActivo && (
+                <p className="mb-3 rounded-xl border border-fuchsia-200 bg-fuchsia-50 px-4 py-2 text-sm text-fuchsia-800">
+                    MODO AVATAR: se ven todos los registros, uno por uno. Eliminar no borra: revierte el movimiento por su módulo (caja, cuenta
+                    corriente y contabilidad quedan al día) y queda en el historial de intervenciones. Lo eliminado se puede recuperar.
+                </p>
+            )}
+
             <div className="rounded-2xl border border-gray-200 bg-white">
                 <div className="flex flex-col gap-3 border-b border-gray-200 p-4">
                     <Filtros activos={activos} onLimpiar={() => aplicar({ medio: '', tipo: '', usuario: '' })}>
@@ -122,6 +140,17 @@ export default function Caja({ filtros, movimientos, totales, saldos, opciones, 
                             )}
                         </div>
                     </Filtros>
+                    {!avatarActivo && (
+                        <label className="inline-flex items-center gap-2 text-sm text-gray-700">
+                            <input
+                                type="checkbox"
+                                checked={filtros.anulados === '1'}
+                                onChange={(e) => aplicar({ anulados: e.target.checked ? '1' : '' })}
+                                className="rounded border-gray-300"
+                            />
+                            Incluir anulados y sus reversiones
+                        </label>
+                    )}
                     <p className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-gray-700">
                         <span>
                             Entradas: <strong className="text-emerald-700 tabular-nums">{moneda(totales.entradas)}</strong>
@@ -149,9 +178,41 @@ export default function Caja({ filtros, movimientos, totales, saldos, opciones, 
                                 >
                                     <div className="min-w-0">
                                         <p className="text-sm font-medium text-gray-800">
-                                            {m.concepto}
+                                            {m.venta?.abrible ? (
+                                                <Link
+                                                    href={
+                                                        m.venta.eliminada
+                                                            ? route('panel.avatar.show', { modulo: 'venta', id: m.venta.id })
+                                                            : route('panel.ventas.show', m.venta.id)
+                                                    }
+                                                    className="text-brand-700 hover:underline"
+                                                    title={m.venta.eliminada ? `Abrir ${m.venta.numero} en el Modo avatar (está en la papelera)` : `Abrir la venta ${m.venta.numero}`}
+                                                >
+                                                    {m.concepto}
+                                                </Link>
+                                            ) : (
+                                                m.concepto
+                                            )}
+                                            {m.venta?.eliminada && (
+                                                <span className="ml-2 rounded bg-fuchsia-50 px-1.5 py-0.5 text-[11px] font-medium text-fuchsia-700">
+                                                    Venta en la papelera
+                                                </span>
+                                            )}
                                             {est && (
                                                 <span className={`ml-2 rounded px-1.5 py-0.5 text-[11px] font-medium ${est.clase}`}>{est.texto}</span>
+                                            )}
+                                            {m.sin_orden && (
+                                                <span
+                                                    title="La orden de este cobro está en la papelera o ya no existe. Se revierte desde Modo Avatar."
+                                                    className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-800"
+                                                >
+                                                    Orden eliminada
+                                                </span>
+                                            )}
+                                            {m.avatar?.eliminado && (
+                                                <span className="ml-2 rounded bg-fuchsia-100 px-1.5 py-0.5 text-[11px] font-medium text-fuchsia-800">
+                                                    Eliminado en MODO AVATAR
+                                                </span>
                                             )}
                                             {m.historico && (
                                                 <span className="ml-2 rounded bg-gray-100 px-1.5 py-0.5 text-[11px] text-gray-600">Histórico</span>
@@ -166,7 +227,8 @@ export default function Caja({ filtros, movimientos, totales, saldos, opciones, 
                                     </div>
                                     <div className="flex shrink-0 items-center gap-3">
                                         <Importe valor={m.importe} signo={m.sentido} fuerte />
-                                        {m.anulable && puede('finanzas.anular') && (
+                                        {avatarActivo && m.avatar && <AccionesAvatar movimiento={m} onAccion={(accion) => setIntervenir({ movimiento: m, accion })} />}
+                                        {!avatarActivo && m.anulable && puede('finanzas.anular') && (
                                             <button
                                                 type="button"
                                                 onClick={() => setAnular(m)}
@@ -184,6 +246,12 @@ export default function Caja({ filtros, movimientos, totales, saldos, opciones, 
                 <Paginacion datos={movimientos} onPagina={(page) => aplicar({ page })} />
             </div>
 
+            {intervenir && intervenir.accion === 'mover' && (
+                <ModalMoverCuenta movimiento={intervenir.movimiento} cuentas={opciones.cuentas} onClose={() => setIntervenir(null)} />
+            )}
+            {intervenir && intervenir.accion !== 'mover' && (
+                <ModalAvatarCaja movimiento={intervenir.movimiento} accion={intervenir.accion} onClose={() => setIntervenir(null)} />
+            )}
             {alta && <ModalAlta tipo={alta} medios={opciones.medios} ahora={ahora} onClose={() => setAlta(null)} />}
             {anular && (
                 <ModalMotivo
@@ -315,6 +383,207 @@ function ModalAlta({
                     </button>
                     <button type="button" onClick={enviar} disabled={form.processing} className={botonPrimario}>
                         {form.processing ? 'Guardando…' : 'Registrar'}
+                    </button>
+                </div>
+            </div>
+        </Modal>
+    );
+}
+
+/** Resumen del período: ingresos reales, costos de repuestos, mercadería y gastos, y el resultado. */
+function ResumenPeriodo({ resumen }: { resumen: ResumenCaja }) {
+    const grupo = (clave: ResumenCaja['grupos'][number]['clave']) => resumen.grupos.find((g) => g.clave === clave);
+    const ingresos = grupo('ingresos_reales');
+    const costos = grupo('costos');
+    const visibles = resumen.grupos.filter((g) => Number(g.entradas) !== 0 || Number(g.salidas) !== 0);
+    return (
+        <section aria-labelledby="resumen-caja" className="mb-4 rounded-2xl border border-gray-200 bg-white p-4">
+            <h2 id="resumen-caja" className="mb-3 text-sm font-semibold text-gray-800">
+                Resumen del período
+            </h2>
+            <dl className="grid gap-3 sm:grid-cols-3">
+                <div className="rounded-xl border border-emerald-100 bg-emerald-50 px-3 py-2">
+                    <dt className="text-xs text-emerald-800">Ingresos reales (cobros)</dt>
+                    <dd className="text-lg font-semibold text-emerald-800 tabular-nums">{moneda(ingresos?.neto ?? '0')}</dd>
+                </div>
+                <div className="rounded-xl border border-red-100 bg-red-50 px-3 py-2">
+                    <dt className="text-xs text-red-800">Costos de repuestos, mercadería y gastos</dt>
+                    <dd className="text-lg font-semibold text-red-800 tabular-nums">{moneda(Math.abs(Number(costos?.neto ?? 0)).toFixed(2))}</dd>
+                </div>
+                <div className="rounded-xl border border-brand-100 bg-brand-50 px-3 py-2">
+                    <dt className="text-xs text-brand-700">Resultado del período (entradas − salidas)</dt>
+                    <dd className={`text-lg font-semibold tabular-nums ${Number(resumen.resultado) < 0 ? 'text-red-700' : 'text-brand-800'}`}>
+                        {moneda(resumen.resultado)}
+                    </dd>
+                </div>
+            </dl>
+            {visibles.length > 0 && (
+                <ul className="mt-3 divide-y divide-gray-100 text-sm">
+                    {visibles.map((g) => (
+                        <li key={g.clave} className="py-2">
+                            <div className="flex items-center justify-between gap-3">
+                                <span className="text-gray-700">{g.texto}</span>
+                                <Importe valor={g.neto} />
+                            </div>
+                            {g.clave === 'cobros_eliminadas' && (
+                                <p className="text-xs text-amber-700">
+                                    Cobros de órdenes que están en la papelera o ya no existen: no cuentan como ingresos reales, pero siguen en el
+                                    saldo hasta que se reviertan desde MODO AVATAR.
+                                </p>
+                            )}
+                            {g.detalle.length > 0 && (
+                                <ul className="mt-1 space-y-0.5 pl-4 text-xs text-gray-600">
+                                    {g.detalle.map((d) => (
+                                        <li key={d.texto} className="flex justify-between gap-3">
+                                            <span>{d.texto}</span>
+                                            <Importe valor={d.neto} />
+                                        </li>
+                                    ))}
+                                </ul>
+                            )}
+                        </li>
+                    ))}
+                </ul>
+            )}
+            <p className="mt-2 text-xs text-gray-500">Lo anulado se compensa con su reversión dentro de cada grupo.</p>
+        </section>
+    );
+}
+
+type AccionAvatar = 'eliminar' | 'recuperar' | 'mover';
+
+function AccionesAvatar({ movimiento, onAccion }: { movimiento: MovimientoCaja; onAccion: (a: AccionAvatar) => void }) {
+    const av = movimiento.avatar;
+    if (!av || movimiento.estado === 'reversion') return null;
+    if (movimiento.estado === 'vigente') {
+        return (
+            <>
+                {av.bloqueo_mover === null && (
+                    <button type="button" onClick={() => onAccion('mover')} className="text-xs font-medium text-fuchsia-700 hover:underline">
+                        Cambiar cuenta
+                    </button>
+                )}
+                {av.bloqueo_eliminar ? (
+                    <span title={av.bloqueo_eliminar} className="cursor-help text-xs text-gray-400">
+                        No se elimina
+                    </span>
+                ) : (
+                    <button type="button" onClick={() => onAccion('eliminar')} className="text-xs font-medium text-red-700 hover:underline">
+                        Eliminar
+                    </button>
+                )}
+            </>
+        );
+    }
+    return av.bloqueo_recuperar ? (
+        <span title={av.bloqueo_recuperar} className="cursor-help text-xs text-gray-400">
+            No se recupera
+        </span>
+    ) : (
+        <button type="button" onClick={() => onAccion('recuperar')} className="text-xs font-medium text-fuchsia-700 hover:underline">
+            Recuperar
+        </button>
+    );
+}
+
+/** MODO AVATAR: pasa un cobro o una devolución a otra cuenta del mismo medio (revierte y registra uno igual). */
+function ModalMoverCuenta({
+    movimiento,
+    cuentas,
+    onClose,
+}: {
+    movimiento: MovimientoCaja;
+    cuentas: (Opcion & { medio: string })[];
+    onClose: () => void;
+}) {
+    const actual = movimiento.avatar?.cuenta_id ?? null;
+    const destinos = cuentas.filter((c) => c.medio === movimiento.avatar?.medio && c.valor !== String(actual));
+    const form = useForm({ motivo: '', cuenta_financiera_id: destinos[0]?.valor ?? '' });
+    const listo = form.data.motivo.trim().length >= 5 && form.data.cuenta_financiera_id !== '';
+    const enviar = () => form.post(route('panel.avatar.caja.mover', movimiento.id), { preserveScroll: true, onSuccess: onClose });
+    return (
+        <Modal abierto titulo="Cambiar de cuenta (MODO AVATAR)" onClose={onClose}>
+            <div className="space-y-3 text-sm text-gray-700">
+                <p>
+                    #{movimiento.id} · {movimiento.tipo_texto} · «{movimiento.concepto}» por {moneda(movimiento.importe)} ·{' '}
+                    {movimiento.cuenta ?? 'sin asignar'}.
+                </p>
+                <p className="text-xs text-gray-600">
+                    Se revierte este movimiento y se registra uno igual en la cuenta elegida, con la fecha de hoy. La cuenta corriente del
+                    cliente no cambia y los dos quedan a la vista y en el historial de intervenciones.
+                </p>
+                {destinos.length === 0 ? (
+                    <p className="text-sm text-amber-800">No hay otra cuenta activa que opere con {movimiento.medio}.</p>
+                ) : (
+                    <Campo label="Cuenta nueva" error={form.errors.cuenta_financiera_id}>
+                        <select
+                            value={form.data.cuenta_financiera_id}
+                            onChange={(e) => form.setData('cuenta_financiera_id', e.target.value)}
+                            className={inputClase}
+                        >
+                            {destinos.map((c) => (
+                                <option key={c.valor} value={c.valor}>
+                                    {c.texto}
+                                </option>
+                            ))}
+                        </select>
+                    </Campo>
+                )}
+                <Campo label="Motivo" error={form.errors.motivo}>
+                    <input value={form.data.motivo} onChange={(e) => form.setData('motivo', e.target.value)} className={inputClase} maxLength={450} />
+                </Campo>
+                <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">
+                    <button type="button" onClick={onClose} className={botonSecundario}>
+                        Cancelar
+                    </button>
+                    <button type="button" onClick={enviar} disabled={form.processing || !listo} className={botonPrimario}>
+                        {form.processing ? 'Procesando…' : 'Cambiar cuenta'}
+                    </button>
+                </div>
+            </div>
+        </Modal>
+    );
+}
+
+function ModalAvatarCaja({ movimiento, accion, onClose }: { movimiento: MovimientoCaja; accion: 'eliminar' | 'recuperar'; onClose: () => void }) {
+    const form = useForm({ motivo: '', confirmacion: '' });
+    const eliminar = accion === 'eliminar';
+    const enviar = () =>
+        form.post(route(eliminar ? 'panel.avatar.caja.eliminar' : 'panel.avatar.caja.recuperar', movimiento.id), { preserveScroll: true, onSuccess: onClose });
+    const listo = form.data.motivo.trim().length >= 5 && (!eliminar || form.data.confirmacion.trim() === 'ELIMINAR');
+    return (
+        <Modal abierto titulo={eliminar ? 'Eliminar movimiento (MODO AVATAR)' : 'Recuperar movimiento (MODO AVATAR)'} onClose={onClose}>
+            <div className="space-y-3 text-sm text-gray-700">
+                <p>
+                    #{movimiento.id} · {movimiento.tipo_texto} · «{movimiento.concepto}» por {moneda(movimiento.importe)}.
+                </p>
+                <p className="text-xs text-gray-600">
+                    {eliminar
+                        ? 'Se revierte por su módulo (gasto, proveedor, cuenta corriente o caja): el original y su reversión quedan a la vista y en la auditoría.'
+                        : 'Se registra otro movimiento igual por su módulo. El eliminado queda como está, enlazado en el historial.'}
+                </p>
+                {/* Cualquier error que no sea de un campo de esta ventana (por ejemplo, de la cuenta corriente). */}
+                {Object.entries(form.errors as Record<string, string>)
+                    .filter(([campo]) => campo !== 'motivo' && campo !== 'confirmacion')
+                    .map(([campo, mensaje]) => (
+                        <p key={campo} role="alert" className="text-sm text-red-700">
+                            {mensaje}
+                        </p>
+                    ))}
+                <Campo label="Motivo" error={form.errors.motivo}>
+                    <input value={form.data.motivo} onChange={(e) => form.setData('motivo', e.target.value)} className={inputClase} maxLength={450} />
+                </Campo>
+                {eliminar && (
+                    <Campo label="Escribí ELIMINAR para confirmar" error={form.errors.confirmacion}>
+                        <input value={form.data.confirmacion} onChange={(e) => form.setData('confirmacion', e.target.value)} className={inputClase} />
+                    </Campo>
+                )}
+                <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">
+                    <button type="button" onClick={onClose} className={botonSecundario}>
+                        Cancelar
+                    </button>
+                    <button type="button" onClick={enviar} disabled={form.processing || !listo} className={botonPrimario}>
+                        {form.processing ? 'Procesando…' : eliminar ? 'Eliminar' : 'Recuperar'}
                     </button>
                 </div>
             </div>

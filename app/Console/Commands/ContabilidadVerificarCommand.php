@@ -37,6 +37,7 @@ class ContabilidadVerificarCommand extends Command
         'transferencia' => ['caja_movimientos', 'operacion'], 'transferencia_rev' => ['caja_movimientos', 'operacion'],
         'acreditacion' => ['caja_movimientos', 'operacion'], 'acreditacion_rev' => ['caja_movimientos', 'operacion'],
         'cc_manual' => ['cliente_movimientos', 'id'],
+        'rendicion' => ['retiro_rendiciones', 'id'],
         'avatar_venta' => ['ventas', 'id'], 'avatar_venta_anulada' => ['ventas', 'id'],
         'avatar_orden' => ['ordenes_reparacion', 'id'], 'avatar_orden_anulada' => ['ordenes_reparacion', 'id'],
     ];

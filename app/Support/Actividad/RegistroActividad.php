@@ -141,6 +141,7 @@ final class RegistroActividad
         $relevante = match ($m->tipo) {
             'ingreso_mercaderia' => ['mercaderia_ingresada', 'Ingresó mercadería', 'info'],
             'ajuste_manual' => ['stock_ajustado', 'Ajuste de stock', 'info'],
+            'recuento' => ['stock_recontado', 'Ajuste por recuento de stock', 'info'],
             'uso_reparacion' => ['modulo_usado', 'Se usó un módulo en una reparación', 'info'],
             default => null,
         };

@@ -25,6 +25,8 @@ class InventarioMovimiento extends Model
         'devolucion_reparacion' => 'Devolución de repuesto',
         'ajuste_manual' => 'Ajuste manual',
         'ingreso_mercaderia' => 'Ingreso de mercadería',
+        'reversion_compra' => 'Reversión de compra',
+        'recuento' => 'Ajuste por recuento',
     ];
 
     protected $guarded = ['id'];

@@ -498,7 +498,7 @@ function ModalRevertir({ registro, m, onClose }: { registro: R; m: MovimientoAva
 }
 
 function Eliminar({ registro, dependencias }: { registro: R; dependencias: Props['dependencias'] }) {
-    const { data, setData, delete: borrar, processing, errors } = useForm({ motivo: '', confirmacion: '' });
+    const { data, setData, delete: borrar, processing, errors } = useForm({ motivo: '', confirmacion: '', revertir_cobros: false });
     const enviar = (e: FormEvent) => {
         e.preventDefault();
         borrar(route('panel.avatar.eliminar', [registro.modulo, registro.id]));
@@ -507,8 +507,8 @@ function Eliminar({ registro, dependencias }: { registro: R; dependencias: Props
         <PanelNeon titulo="Enviar a la papelera">
             <form onSubmit={enviar} className="max-w-xl space-y-4 text-sm text-gray-700">
                 <p>
-                    Deja de verse y de poder operarse, y se puede recuperar. <strong>No se revierte nada</strong>: si hay que devolver dinero o deshacer
-                    un cargo, hacelo antes en la pestaña Movimientos.
+                    Deja de verse y de poder operarse, y se puede recuperar. <strong>No se borra nada</strong>. Una orden con cobros vigentes en la caja
+                    no se elimina sin revertirlos: hacelo antes en la pestaña Movimientos o marcá la opción de abajo.
                 </p>
                 {dependencias.length === 0 ? (
                     <p>No tiene movimientos ni datos relacionados.</p>
@@ -526,6 +526,18 @@ function Eliminar({ registro, dependencias }: { registro: R; dependencias: Props
                     </div>
                 )}
                 <Motivo valor={data.motivo} onChange={(v) => setData('motivo', v)} error={errors.motivo} />
+                {registro.modulo === 'orden' && (
+                    <label className="flex items-start gap-2">
+                        <input
+                            type="checkbox"
+                            checked={data.revertir_cobros}
+                            onChange={(e) => setData('revertir_cobros', e.target.checked)}
+                            className="mt-1"
+                        />
+                        <span>Revertir también los cobros vigentes de la orden (con su caja y su cuenta corriente), con este mismo motivo.</span>
+                    </label>
+                )}
+                <OtrosErrores errores={errors as Record<string, string>} menos={['motivo', 'confirmacion']} />
                 <Campo label={`Escribí ${registro.numero} para confirmar`} error={errors.confirmacion}>
                     <input value={data.confirmacion} onChange={(e) => setData('confirmacion', e.target.value)} className={inputClase} />
                 </Campo>

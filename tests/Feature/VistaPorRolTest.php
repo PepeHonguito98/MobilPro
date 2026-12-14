@@ -265,3 +265,64 @@ test('sin rol o sin sesión no hay selector', function () {
     $this->actingAs($sinRol)->put(route('panel.vista-previa-rol'), ['rol' => 'tecnico'])->assertForbidden();
     expect(VistaPreviaRol::paraFrontend($sinRol))->toBeNull();
 });
+
+// ------------------------------------------------------------------ Botón «Admin programador»
+
+test('el botón Admin programador apaga y enciende la vista sin tocar permisos', function () {
+    $this->actingAs($this->programador);
+    $props = vrProps(route('panel'));
+    expect($props['vista_rol']['propio'])->toBe('admin_programador')->and($props['vista_rol']['estandar'])->toBe('socio')
+        ->and($props['vista_rol']['activa'])->toBe('admin_programador');
+
+    // Apagado: se ve como el rol estándar.
+    $this->put(route('panel.vista-previa-rol'), ['rol' => $props['vista_rol']['estandar']])->assertRedirect();
+    $apagado = vrProps(route('panel'));
+    expect($apagado['vista_rol']['activa'])->toBe('socio')->and($apagado['rol']['clave'])->toBe('socio')
+        ->and($apagado['capacidades'])->not->toContain('simulacion.usar');
+
+    // Los permisos reales siguen siendo todos, y las rutas de Programador responden.
+    foreach (array_keys(Permisos::CAPACIDADES) as $capacidad) {
+        expect($this->programador->can($capacidad))->toBeTrue($capacidad);
+    }
+    expect(Permisos::rol($this->programador))->toBe('admin_programador');
+    $this->get(route('panel.reseteo.index'))->assertOk();
+
+    // Encendido: vuelve la vista completa.
+    $this->put(route('panel.vista-previa-rol'), ['rol' => 'admin_programador'])->assertRedirect();
+    $encendido = vrProps(route('panel'));
+    expect($encendido['vista_rol']['activa'])->toBe('admin_programador')
+        ->and(vrOrdenadas($encendido['capacidades']))->toBe(vrOrdenadas(array_keys(Permisos::CAPACIDADES)));
+});
+
+test('la vista estándar de cada rol es la inferior de mayor nivel y los demás no la ven alterada', function () {
+    expect(VistaPreviaRol::paraFrontend(e17Usuario('socio'))['estandar'])->toBe('vendedor')
+        ->and(VistaPreviaRol::paraFrontend(e17Usuario('tecnico'))['estandar'])->toBeNull();
+});
+
+test('los botones flotantes están ocultos por defecto y se activan por separado desde Preferencias, sin tocar permisos', function () {
+    $this->actingAs($this->programador);
+    expect(vrProps(route('panel'))['vista_rol']['botones'])->toBe(['programador' => false, 'selector' => false]);
+
+    $this->put(route('panel.preferencias.vista-botones'), ['boton_programador' => true])->assertRedirect();
+    expect(vrProps(route('panel'))['vista_rol']['botones'])->toBe(['programador' => true, 'selector' => false]);
+    $this->put(route('panel.preferencias.vista-botones'), ['selector_roles' => true])->assertRedirect();
+    expect(vrProps(route('panel'))['vista_rol']['botones'])->toBe(['programador' => true, 'selector' => true]);
+
+    // Con otra vista elegida, ocultar el último control la restablece (no queda atrapado).
+    $this->put(route('panel.vista-previa-rol'), ['rol' => 'socio'])->assertRedirect();
+    $this->put(route('panel.preferencias.vista-botones'), ['selector_roles' => false])->assertRedirect();
+    expect(vrProps(route('panel'))['vista_rol']['activa'])->toBe('socio');
+    $this->put(route('panel.preferencias.vista-botones'), ['boton_programador' => false])->assertRedirect();
+    $props = vrProps(route('panel'));
+    expect($props['vista_rol']['activa'])->toBe('admin_programador')->and($props['vista_rol']['botones'])->toBe(['programador' => false, 'selector' => false]);
+    foreach (array_keys(Permisos::CAPACIDADES) as $capacidad) {
+        expect($this->programador->can($capacidad))->toBeTrue($capacidad);
+    }
+});
+
+test('el botón Admin programador es solo de Programador; el selector lo puede activar cualquiera con rol', function () {
+    $socio = e17Usuario('socio');
+    $this->actingAs($socio);
+    $this->put(route('panel.preferencias.vista-botones'), ['boton_programador' => true, 'selector_roles' => true])->assertRedirect();
+    expect(vrProps(route('panel'))['vista_rol']['botones'])->toBe(['programador' => false, 'selector' => true]);
+});

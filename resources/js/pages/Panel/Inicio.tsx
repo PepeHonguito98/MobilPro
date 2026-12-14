@@ -42,7 +42,7 @@ type Bloques = {
     inventario?: { sin_stock: number; bajo: number };
     alertas?: Alerta[];
     accesos?: Enlace[];
-    mis_ventas?: { cantidad: number; total: string; cobrado: string; ultimas: { id: number; numero: string; fecha: string; total: string; estado: string }[] };
+    mis_ventas?: { cantidad: number; total: string; cobrado: string; ultimas: { id: number; numero: string; fecha: string; total: string; estado: string; abrible?: boolean }[] };
     mis_ordenes?: Recibidas | { asignadas: number; tomadas: number; en_proceso: number; pendientes: number; finalizadas: number; tarjetas: Tarjeta[] };
     tareas?: { texto: string; ruta: string; params: Record<string, string> }[];
     disponibles?: { cantidad: number; tarjetas: Tarjeta[] };
@@ -388,9 +388,13 @@ function PanelVendedor({ b }: { b: Bloques }) {
                             <ul className="divide-y divide-gray-100 text-sm">
                                 {b.mis_ventas.ultimas.map((v) => (
                                     <li key={v.id} className="flex justify-between py-1.5">
-                                        <Link href={route('panel.ventas.show', v.id)} className="font-mono hover:underline">
-                                            {v.numero}
-                                        </Link>
+                                        {v.abrible === false ? (
+                                            <span className="font-mono">{v.numero}</span>
+                                        ) : (
+                                            <Link href={route('panel.ventas.show', v.id)} className="font-mono hover:underline">
+                                                {v.numero}
+                                            </Link>
+                                        )}
                                         <span className="text-gray-500">{v.fecha}</span>
                                         <span className={`tabular-nums ${v.estado === 'anulada' ? 'text-gray-400 line-through' : ''}`}>{moneda(v.total)}</span>
                                     </li>

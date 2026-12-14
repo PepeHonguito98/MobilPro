@@ -102,7 +102,7 @@ class ArticuloInventarioRequest extends FormRequest
             'en_camino' => 'en camino',
             'dispositivos.*' => 'dispositivo',
             'proveedores.*.proveedor_id' => 'proveedor',
-            'proveedores.*.coste_usdt' => 'coste USDT',
+            'proveedores.*.coste_usdt' => 'precio del proveedor',
         ];
     }
 

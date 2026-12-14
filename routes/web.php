@@ -30,16 +30,21 @@ use App\Http\Controllers\Panel\Finanzas\ConciliacionController;
 use App\Http\Controllers\Panel\Finanzas\ContabilidadController;
 use App\Http\Controllers\Panel\Finanzas\CostoController;
 use App\Http\Controllers\Panel\Finanzas\CuentasController;
+use App\Http\Controllers\Panel\Finanzas\DivisaController;
 use App\Http\Controllers\Panel\Finanzas\GastoController;
 use App\Http\Controllers\Panel\Finanzas\ImpuestosController;
 use App\Http\Controllers\Panel\Finanzas\InformeController;
+use App\Http\Controllers\Panel\Finanzas\JornadaController;
 use App\Http\Controllers\Panel\Finanzas\NominaController;
 use App\Http\Controllers\Panel\Finanzas\PorPagarController;
 use App\Http\Controllers\Panel\Finanzas\ProveedorCuentaController;
 use App\Http\Controllers\Panel\Finanzas\RentabilidadController;
+use App\Http\Controllers\Panel\Finanzas\TransferenciaController;
 use App\Http\Controllers\Panel\Inventario\ArticuloInventarioController;
 use App\Http\Controllers\Panel\Inventario\ColumnasInventarioController;
+use App\Http\Controllers\Panel\Inventario\ImportacionHerramientasController;
 use App\Http\Controllers\Panel\Inventario\InventarioController;
+use App\Http\Controllers\Panel\Inventario\RecuentoController;
 use App\Http\Controllers\Panel\NotificacionController;
 use App\Http\Controllers\Panel\Operaciones\AnalisisController;
 use App\Http\Controllers\Panel\Operaciones\FotosDemoController;
@@ -132,13 +137,32 @@ Route::get('/auth/sesion-vencida', fn () => view('auth.sesion-vencida'))->name('
 // Panel administrativo MobilPro (Inertia + AdminLayout)
 Route::get('/panel', [PanelController::class, 'index'])->name('panel');
 // Panel flotante del programador: vista previa de roles (solo superadministrador; se controla en el controlador).
+Route::put('/panel/preferencias/vista-botones', [VistaPreviaRolController::class, 'botones'])->middleware('auth')->name('panel.preferencias.vista-botones');
 Route::put('/panel/vista-previa-rol', [VistaPreviaRolController::class, 'update'])->middleware('auth')->name('panel.vista-previa-rol');
 Route::get('/panel/inventario', [InventarioController::class, 'index'])->can('inventario.ver')->name('panel.inventario');
 
 // Artículos de inventario (crear / editar con compatibilidades y proveedores).
 // create y edit aceptan ?volver=URL-del-listado: al guardar se vuelve ahí con un cartel de éxito.
 // Los controladores de /panel/* exigen sesión iniciada (atributos #[Middleware('auth')]).
+// Importación del catálogo de herramientas (vista previa, correcciones y confirmación manual).
+Route::prefix('/panel/inventario/importar-herramientas')->name('panel.inventario.importar-herramientas')->group(function () {
+    Route::get('/', [ImportacionHerramientasController::class, 'index'])->can('inventario.editar');
+    Route::post('/confirmar', [ImportacionHerramientasController::class, 'confirmar'])->can('inventario.editar')->name('.confirmar');
+    Route::post('/restablecer', [ImportacionHerramientasController::class, 'restablecer'])->can('inventario.editar')->name('.restablecer');
+    Route::put('/{id}', [ImportacionHerramientasController::class, 'corregir'])->can('inventario.editar')->where('id', '[A-Z]+-FILA-[0-9]+')->name('.corregir');
+    Route::get('/{id}/foto', [ImportacionHerramientasController::class, 'foto'])->can('inventario.editar')->where('id', '[A-Z]+-FILA-[0-9]+')->name('.foto');
+    Route::post('/{id}/foto', [ImportacionHerramientasController::class, 'subirFoto'])->can('inventario.editar')->where('id', '[A-Z]+-FILA-[0-9]+')->name('.foto.subir');
+    Route::delete('/{id}/foto', [ImportacionHerramientasController::class, 'quitarFoto'])->can('inventario.editar')->where('id', '[A-Z]+-FILA-[0-9]+')->name('.foto.quitar');
+    Route::post('/{id}/foto/restaurar', [ImportacionHerramientasController::class, 'restaurarFoto'])->can('inventario.editar')->where('id', '[A-Z]+-FILA-[0-9]+')->name('.foto.restaurar');
+});
 Route::get('/panel/inventario/nuevo', [ArticuloInventarioController::class, 'create'])->can('inventario.editar')->name('panel.inventario.create');
+// Recuento de stock por categoría (rojo = sin contar, verde = contado). Mientras está abierto, la venta pide contar.
+Route::post('/panel/inventario/recuentos', [RecuentoController::class, 'abrir'])->can('inventario.recuento')->name('panel.inventario.recuentos.abrir');
+Route::get('/panel/inventario/recuentos/{recuento}', [RecuentoController::class, 'show'])->whereNumber('recuento')->can('inventario.recuento')->name('panel.inventario.recuentos.show');
+// Modo edición de la tabla: precio de venta o costo de un artículo (doble clic en la celda). Socio y Programador.
+Route::patch('/panel/inventario/{articulo}/valores', [InventarioController::class, 'valores'])->whereNumber('articulo')->can('inventario.valores')->name('panel.inventario.valores');
+Route::post('/panel/inventario/recuentos/{recuento}/conteos', [RecuentoController::class, 'contar'])->whereNumber('recuento')->can('inventario.recuento')->name('panel.inventario.recuentos.contar');
+Route::post('/panel/inventario/recuentos/{recuento}/cerrar', [RecuentoController::class, 'cerrar'])->whereNumber('recuento')->can('inventario.recuento')->name('panel.inventario.recuentos.cerrar');
 Route::post('/panel/inventario', [ArticuloInventarioController::class, 'store'])->can('inventario.editar')->name('panel.inventario.store');
 Route::get('/panel/inventario/{articulo}/editar', [ArticuloInventarioController::class, 'edit'])->can('inventario.editar')->name('panel.inventario.edit');
 Route::put('/panel/inventario/{articulo}', [ArticuloInventarioController::class, 'update'])->can('inventario.editar')->name('panel.inventario.update');
@@ -172,6 +196,13 @@ Route::get('/panel/proveedores', [ProveedorController::class, 'index'])->can('pr
 Route::post('/panel/proveedores', [ProveedorController::class, 'store'])->can('proveedores.editar')->name('panel.proveedores.store');
 Route::put('/panel/proveedores/{proveedor}', [ProveedorController::class, 'update'])->can('proveedores.editar')->name('panel.proveedores.update');
 Route::patch('/panel/proveedores/{proveedor}/activo', [ProveedorController::class, 'toggle'])->can('proveedores.editar')->name('panel.proveedores.toggle');
+// Moneda del proveedor (peso o una divisa) y gastos en porcentaje que se suman al costo de sus artículos.
+Route::put('/panel/proveedores/{proveedor}/costos', [ProveedorController::class, 'costos'])->can('proveedores.editar')->name('panel.proveedores.costos');
+// Divisas: monedas y su valor en pesos argentinos (la moneda principal), con historial.
+Route::get('/panel/divisas', [DivisaController::class, 'index'])->can('divisas.ver')->name('panel.divisas.index');
+Route::post('/panel/divisas', [DivisaController::class, 'store'])->can('divisas.editar')->name('panel.divisas.store');
+Route::put('/panel/divisas/{divisa}', [DivisaController::class, 'update'])->whereNumber('divisa')->can('divisas.editar')->name('panel.divisas.update');
+Route::post('/panel/divisas/{divisa}/valores', [DivisaController::class, 'cotizar'])->whereNumber('divisa')->can('divisas.editar')->name('panel.divisas.cotizar');
 // Complemento P01: buscar y dar de alta proveedores desde los repuestos de una orden (JSON), para quien registra repuestos.
 Route::get('/panel/proveedores/opciones', [ProveedorRapidoController::class, 'buscar'])->can('ordenes.trabajar')->name('panel.proveedores.opciones');
 Route::post('/panel/proveedores/rapido', [ProveedorRapidoController::class, 'crear'])->can('ordenes.trabajar')->name('panel.proveedores.rapido');
@@ -291,6 +322,8 @@ Route::get('/panel/ventas', [VentaController::class, 'index'])->can('ventas.ver'
 Route::get('/panel/ventas/nueva', [VentaController::class, 'create'])->can('ventas.crear')->name('panel.ventas.create');
 Route::post('/panel/ventas', [VentaController::class, 'store'])->can('ventas.crear')->name('panel.ventas.store');
 Route::get('/panel/ventas/{venta}', [VentaController::class, 'show'])->can('ventas.ver')->name('panel.ventas.show');
+// Buscar ventas (JSON) desde otras pantallas, p. ej. la Caja.
+Route::get('/panel/buscar/ventas', [VentaController::class, 'buscar'])->can('ventas.ver')->name('panel.buscar.ventas');
 Route::get('/panel/ventas/{venta}/comprobante', [VentaController::class, 'comprobante'])->can('ventas.ver')->name('panel.ventas.comprobante');
 Route::post('/panel/ventas/{venta}/pagos', [VentaController::class, 'pago'])->can('ventas.cobrar')->name('panel.ventas.pagos');
 Route::post('/panel/ventas/{venta}/anular', [VentaController::class, 'anular'])->can('ventas.anular')->name('panel.ventas.anular');
@@ -333,6 +366,21 @@ Route::put('/panel/preferencias/sonido', SonidoController::class)->name('panel.p
 Route::put('/panel/preferencias/avatar', [AvatarController::class, 'preferencia'])->name('panel.preferencias.avatar');
 Route::prefix('/panel/avatar')->name('panel.avatar.')->whereIn('modulo', ['orden', 'venta'])->whereNumber('id')->group(function () {
     Route::get('/', [AvatarController::class, 'index'])->name('index');
+    Route::post('/huerfanos/{caja}/revertir', [AvatarController::class, 'revertirHuerfano'])->whereNumber('caja')->name('huerfanos.revertir');
+    Route::post('/caja/{movimiento}/eliminar', [AvatarController::class, 'cajaEliminar'])->whereNumber('movimiento')->name('caja.eliminar');
+    Route::post('/caja/{movimiento}/recuperar', [AvatarController::class, 'cajaRecuperar'])->whereNumber('movimiento')->name('caja.recuperar');
+    Route::post('/caja/{movimiento}/mover', [AvatarController::class, 'cajaMover'])->whereNumber('movimiento')->name('caja.mover');
+    // Cuentas financieras: eliminar (sin uso), cambiar tipo y medio (sin uso) y desactivar con saldo.
+    Route::delete('/cuentas/{cuenta}', [AvatarController::class, 'cuentaEliminar'])->whereNumber('cuenta')->name('cuentas.eliminar');
+    Route::delete('/socios/{socio}', [AvatarController::class, 'socioEliminar'])->whereNumber('socio')->name('socios.eliminar');
+    Route::delete('/entidades/{entidad}', [AvatarController::class, 'entidadEliminar'])->whereNumber('entidad')->name('entidades.eliminar');
+    Route::delete('/recuentos/conteos/{conteo}', [AvatarController::class, 'conteoDeshacer'])->whereNumber('conteo')->name('recuentos.conteos.deshacer');
+    Route::delete('/recuentos/{recuento}', [AvatarController::class, 'recuentoEliminar'])->whereNumber('recuento')->name('recuentos.eliminar');
+    Route::delete('/proveedores/{proveedor}', [AvatarController::class, 'proveedorEliminar'])->whereNumber('proveedor')->name('proveedores.eliminar');
+    Route::delete('/divisas/{divisa}', [AvatarController::class, 'divisaEliminar'])->whereNumber('divisa')->name('divisas.eliminar');
+    Route::delete('/divisas/valores/{cotizacion}', [AvatarController::class, 'cotizacionEliminar'])->whereNumber('cotizacion')->name('divisas.valores.eliminar');
+    Route::put('/cuentas/{cuenta}/tipo', [AvatarController::class, 'cuentaTipo'])->whereNumber('cuenta')->name('cuentas.tipo');
+    Route::post('/cuentas/{cuenta}/desactivar', [AvatarController::class, 'cuentaDesactivar'])->whereNumber('cuenta')->name('cuentas.desactivar');
     Route::post('/deshacer/{intervencion}', [AvatarController::class, 'deshacer'])->whereNumber('intervencion')->name('deshacer');
     Route::post('/orden/{id}/estado', [AvatarController::class, 'estado'])->name('estado');
     Route::get('/{modulo}/{id}', [AvatarController::class, 'show'])->name('show');
@@ -415,6 +463,23 @@ Route::get('/panel/rendimiento', [RendimientoController::class, 'index'])->can('
 Route::get('/panel/finanzas/caja', [CajaController::class, 'index'])->can('finanzas.ver')->name('panel.finanzas.caja');
 Route::post('/panel/finanzas/caja', [CajaController::class, 'store'])->can('finanzas.registrar')->name('panel.finanzas.caja.store');
 Route::post('/panel/finanzas/caja/{movimiento}/anular', [CajaController::class, 'anular'])->can('finanzas.anular')->name('panel.finanzas.caja.anular');
+// Transferencias que llegan más tarde: confirmar exige cobrar ventas u órdenes (según el origen, en el controlador).
+Route::post('/panel/transferencias/{transferencia}/confirmar', [TransferenciaController::class, 'confirmar'])->whereNumber('transferencia')->name('panel.transferencias.confirmar');
+Route::post('/panel/transferencias/{transferencia}/no-llego', [TransferenciaController::class, 'noLlego'])->whereNumber('transferencia')->can('cuentas.anular')->name('panel.transferencias.no_llego');
+// Caja, etapa B: caja del día (apertura, cierre único por jornada con bloqueo, retiros del personal y su rendición).
+Route::prefix('/panel/caja-del-dia')->name('panel.caja_dia.')->group(function () {
+    Route::get('/', [JornadaController::class, 'index'])->can('caja.cerrar')->name('index');
+    Route::post('/apertura', [JornadaController::class, 'abrir'])->can('caja.cerrar')->name('apertura');
+    Route::post('/cierre/iniciar', [JornadaController::class, 'iniciarCierre'])->can('caja.cerrar')->name('cierre.iniciar');
+    Route::post('/cierre', [JornadaController::class, 'cerrar'])->can('caja.cerrar')->name('cierre');
+    Route::post('/jornadas/{jornada}/desbloquear', [JornadaController::class, 'desbloquear'])->whereNumber('jornada')->can('caja.supervisar')->name('desbloquear');
+    Route::post('/jornadas/{jornada}/reabrir', [JornadaController::class, 'reabrir'])->whereNumber('jornada')->can('caja.supervisar')->name('reabrir');
+    Route::post('/medios/{medio}/conciliar', [JornadaController::class, 'conciliarMedio'])->whereNumber('medio')->can('caja.supervisar')->name('medios.conciliar');
+    Route::post('/retiros', [JornadaController::class, 'retirar'])->can('caja.retirar')->name('retiros.store');
+    Route::post('/retiros/{retiro}/anular', [JornadaController::class, 'anularRetiro'])->whereNumber('retiro')->can('caja.supervisar')->name('retiros.anular');
+    Route::post('/retiros/{retiro}/rendir', [JornadaController::class, 'rendirRetiro'])->whereNumber('retiro')->can('caja.supervisar')->name('retiros.rendir');
+    Route::get('/retiros/{retiro}/comprobante', [JornadaController::class, 'comprobante'])->whereNumber('retiro')->can('caja.cerrar')->name('retiros.comprobante');
+});
 Route::get('/panel/finanzas/gastos', [GastoController::class, 'index'])->can('finanzas.ver')->name('panel.finanzas.gastos');
 Route::post('/panel/finanzas/gastos', [GastoController::class, 'store'])->can('finanzas.registrar')->name('panel.finanzas.gastos.store');
 Route::post('/panel/finanzas/gastos/{gasto}/anular', [GastoController::class, 'anular'])->can('finanzas.anular')->name('panel.finanzas.gastos.anular');
@@ -452,10 +517,13 @@ Route::post('/panel/finanzas/cuentas/entidades', [CuentasController::class, 'ent
 Route::put('/panel/finanzas/cuentas/entidades/{entidad}', [CuentasController::class, 'entidadUpdate'])->whereNumber('entidad')->can('tesoreria.cuentas')->name('panel.finanzas.entidades.update');
 Route::post('/panel/finanzas/cuentas', [CuentasController::class, 'cuentaStore'])->can('tesoreria.cuentas')->name('panel.finanzas.cuentas.store');
 Route::put('/panel/finanzas/cuentas/{cuenta}', [CuentasController::class, 'cuentaUpdate'])->whereNumber('cuenta')->can('tesoreria.cuentas')->name('panel.finanzas.cuentas.update');
+// Cuentas marcadas para los gráficos (preferencia del usuario).
+Route::put('/panel/finanzas/cuentas-seleccion', [CuentasController::class, 'seleccion'])->can('finanzas.ver')->name('panel.finanzas.cuentas.seleccion');
 Route::put('/panel/finanzas/cuentas-medios', [CuentasController::class, 'medioAsignar'])->can('tesoreria.cuentas')->name('panel.finanzas.cuentas.medio');
 Route::post('/panel/finanzas/socios', [CuentasController::class, 'socioStore'])->can('tesoreria.cuentas')->name('panel.finanzas.socios.store');
 Route::put('/panel/finanzas/socios/{socio}', [CuentasController::class, 'socioUpdate'])->whereNumber('socio')->can('tesoreria.cuentas')->name('panel.finanzas.socios.update');
 Route::post('/panel/finanzas/socios/movimientos', [CuentasController::class, 'socioMovimiento'])->can('tesoreria.socios')->name('panel.finanzas.socios.movimiento');
+Route::post('/panel/finanzas/cuenta-desconocida/retiros', [CuentasController::class, 'retiroDesconocida'])->can('tesoreria.retiro_desconocida')->name('panel.finanzas.cuenta_desconocida.retiro');
 Route::post('/panel/finanzas/transferencias', [CuentasController::class, 'transferir'])->can('finanzas.registrar')->name('panel.finanzas.transferencias.store');
 Route::post('/panel/finanzas/acreditaciones', [CuentasController::class, 'acreditar'])->can('finanzas.registrar')->name('panel.finanzas.acreditaciones.store');
 Route::post('/panel/finanzas/cuentas/{cuenta}/cierre', [CuentasController::class, 'cierre'])->whereNumber('cuenta')->can('finanzas.registrar')->name('panel.finanzas.cuentas.cierre');

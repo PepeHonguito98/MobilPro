@@ -139,7 +139,7 @@ test('un pago combinado de orden queda en la caja por medio, todo o nada', funct
     expect(CajaMovimiento::count())->toBe(0);
 
     auth()->forgetGuards();
-    $this->actingAs($this->vendedor)->post(route('panel.ordenes.pagos', $o), ['pagos' => [['importe' => '10000', 'medio' => 'efectivo'], ['importe' => '15000,50', 'medio' => 'transferencia']]])
+    $this->actingAs($this->vendedor)->post(route('panel.ordenes.pagos', $o), ['pagos' => [['importe' => '10000', 'medio' => 'efectivo'], ['importe' => '15000,50', 'medio' => 'transferencia', 'llegada' => 'llego']]])
         ->assertSessionHasNoErrors();
     $caja = CajaMovimiento::orderBy('id')->get();
     expect($caja->map(fn ($c) => [$c->tipo, $c->medio, $c->getRawOriginal('importe'), $c->sentido, $c->user_id])->all())->toEqual([

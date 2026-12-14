@@ -2,8 +2,10 @@
  * Tipos de Órdenes de reparación y Ventas (OrdenController, VentaController).
  * Los importes llegan como texto decimal exacto ("15000.00"); acá solo se muestran.
  */
+import type { TransferenciaFila } from '@/components/finanzas/LlegadaTransferencia';
 import type { OrdenParaCliente } from '@/components/ordenes/recepcion/ImagenWhatsApp';
 import type { Contacto, Cuenta, Opcion } from '@/types/clientes';
+import type { CuentaCobro } from '@/types/finanzas';
 
 export type ClienteElegido = { id: number; nombre: string; contactos: Contacto[]; cuenta?: Cuenta; categoria?: 'minorista' | 'mayorista' };
 
@@ -20,6 +22,8 @@ export type ProductoOpcion = {
     stock: number | null;
     disponible: boolean;
     aviso: string | null;
+    /** Recuento de stock en curso y artículo sin contar: al venderlo hay que cargar cuántos hay. */
+    recuento_pendiente?: boolean;
 };
 
 export type OpcionesOrden = {
@@ -39,6 +43,10 @@ export type OpcionesOrden = {
     medios_pago: Opcion[];
     /** Correcciones funcionales: recargo % por medio de pago (clave → «10.00»). */
     recargos_medios?: Record<string, string>;
+    /** Cuentas financieras activas para elegir dónde entra cada cobro. */
+    cuentas_cobro?: CuentaCobro[];
+    /** Con transferencia hay que elegir «Ya llegó» o «Llega más tarde». */
+    pide_llegada?: boolean;
     tecnicos: Opcion[];
     /** Etapa 13: tipos de trabajo activos (configurables en Ajustes). Etapa 15: con grupo y detalle. */
     tipos_trabajo: TipoTrabajoOpcion[];
@@ -273,6 +281,8 @@ export type ControlCalidadOrden = {
 export type OrdenDetalle = OrdenFila & {
     /** Correcciones funcionales. */
     pagos_resumen?: ResumenPagos | null;
+    /** Transferencias cobradas en la orden (sin importes: vacío). */
+    transferencias?: TransferenciaFila[];
     reloj?: import('./tablero').RelojOrden;
     verificacion_equipo?: VerificacionEquipo;
     control_calidad?: ControlCalidadOrden;
@@ -515,6 +525,8 @@ export type VentaFila = {
 };
 
 export type VentaDetalle = VentaFila & {
+    /** Transferencias cobradas en la venta (llegó, sin confirmar, confirmada, no llegó). */
+    transferencias?: TransferenciaFila[];
     /** Etapa 3A: desglose neto / impuesto / total (vacío = no discriminado). */
     desglose?: { alicuota: string; tasa: string; neto: string; impuesto: string; total: string }[];
     subtotal: string;

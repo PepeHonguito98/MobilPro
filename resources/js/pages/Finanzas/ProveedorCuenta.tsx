@@ -18,7 +18,7 @@ import BuscadorProducto from '@/components/operaciones/BuscadorProducto';
 import AdminLayout from '@/layouts/AdminLayout';
 import { usePuede } from '@/lib/permisos';
 import { moneda } from '@/types/clientes';
-import type { MovimientoProveedor, Opcion, SaldoProveedor } from '@/types/finanzas';
+import type { CompraPendiente, MovimientoProveedor, Opcion, SaldoProveedor } from '@/types/finanzas';
 import type { Paginado } from '@/types/inventario';
 import { centavos, importeDesdeEntrada } from '@/types/operaciones';
 import { soloImporte } from '@/lib/importe';
@@ -30,9 +30,18 @@ type Props = {
     ahora: string;
     /** Etapa 3A: alícuotas activas (vacío = sin la función). */
     alicuotas?: AlicuotaOpcion[];
+    /** Caja, etapa C: compras con saldo y si la base tiene las imputaciones. */
+    compras_pendientes?: CompraPendiente[];
+    imputa?: boolean;
 };
 
-export default function ProveedorCuenta({ proveedor, movimientos, opciones, ahora, alicuotas = [] }: Props) {
+const ESTADO_COMPRA = {
+    pendiente: ['Impaga', 'bg-red-50 text-red-700'],
+    parcial: ['Pago parcial', 'bg-amber-50 text-amber-800'],
+    pagada: ['Pagada', 'bg-emerald-50 text-emerald-700'],
+} as const;
+
+export default function ProveedorCuenta({ proveedor, movimientos, opciones, ahora, alicuotas = [], compras_pendientes = [], imputa = false }: Props) {
     const puede = usePuede();
     const [alta, setAlta] = useState<string | null>(null);
     const [revertir, setRevertir] = useState<MovimientoProveedor | null>(null);
@@ -85,7 +94,16 @@ export default function ProveedorCuenta({ proveedor, movimientos, opciones, ahor
                                             {m.revertido && (
                                                 <span className="ml-2 rounded bg-gray-100 px-1.5 py-0.5 text-[11px] text-gray-600">Revertido</span>
                                             )}
-                                            {m.vencido && !m.revertido && (
+                                            {m.compra && (
+                                                <span className={`ml-2 rounded px-1.5 py-0.5 text-[11px] font-medium ${ESTADO_COMPRA[m.compra.estado][1]}`}>
+                                                    {ESTADO_COMPRA[m.compra.estado][0]}
+                                                    {m.compra.estado === 'parcial' && ` · faltan ${moneda(m.compra.pendiente)}`}
+                                                </span>
+                                            )}
+                                            {m.stock_ingresado && (
+                                                <span className="ml-2 rounded bg-sky-50 px-1.5 py-0.5 text-[11px] font-medium text-sky-800">Ingresó al stock</span>
+                                            )}
+                                            {m.vencido && !m.revertido && m.compra?.estado !== 'pagada' && (
                                                 <span className="ml-2 rounded bg-red-50 px-1.5 py-0.5 text-[11px] font-medium text-red-700">
                                                     Vencida
                                                 </span>
@@ -99,6 +117,15 @@ export default function ProveedorCuenta({ proveedor, movimientos, opciones, ahor
                                             {m.usuario && ` · ${m.usuario}`}
                                         </p>
                                         <p className="text-xs text-gray-700">{m.descripcion}</p>
+                                        {(m.vinculos ?? []).length > 0 && (
+                                            <p className="mt-1 text-xs text-gray-600">
+                                                {m.tipo === 'compra' ? 'Cancelada con: ' : 'Aplicado a: '}
+                                                {(m.vinculos ?? []).map((v) => `${v.tipo.toLowerCase()} del ${v.fecha} (${moneda(v.importe)})`).join(' · ')}
+                                            </p>
+                                        )}
+                                        {m.sin_aplicar && Number(m.sin_aplicar) > 0 && (
+                                            <p className="mt-1 text-xs text-amber-800">A cuenta, sin aplicar a compras: {moneda(m.sin_aplicar)}</p>
+                                        )}
                                         {m.lineas.length > 0 && (
                                             <ul className="mt-1 text-xs text-gray-600">
                                                 {m.lineas.map((l, i) => (
@@ -137,7 +164,15 @@ export default function ProveedorCuenta({ proveedor, movimientos, opciones, ahor
             <p className="mt-2 text-xs text-gray-500">«+» aumenta la deuda con el proveedor; «−» la reduce.</p>
 
             {alta && (
-                <ModalMovimiento proveedorId={proveedor.id} tipoInicial={alta} opciones={opciones} ahora={ahora} alicuotas={alicuotas} onClose={() => setAlta(null)} />
+                <ModalMovimiento
+                    proveedorId={proveedor.id}
+                    tipoInicial={alta}
+                    opciones={opciones}
+                    ahora={ahora}
+                    alicuotas={alicuotas}
+                    pendientes={imputa ? compras_pendientes : null}
+                    onClose={() => setAlta(null)}
+                />
             )}
             {revertir && (
                 <ModalMotivo
@@ -151,6 +186,8 @@ export default function ProveedorCuenta({ proveedor, movimientos, opciones, ahor
                             {revertir.tipo_texto} por {moneda(revertir.importe)}. Se registra un movimiento inverso
                             {revertir.tipo === 'pago' ? ' y el dinero vuelve a la caja' : ''}. Los costos que haya cargado una compra quedan en el
                             historial.
+                            {revertir.stock_ingresado && ' Lo que la compra ingresó al stock se descuenta (si ya se usó, no se puede revertir).'}
+                            {revertir.tipo === 'compra' && (revertir.vinculos ?? []).length > 0 && ' Los pagos aplicados a esta compra quedan a cuenta del proveedor.'}
                         </p>
                     }
                 />
@@ -167,9 +204,11 @@ function ModalMovimiento({
     opciones,
     ahora,
     alicuotas,
+    pendientes,
     onClose,
 }: {
     alicuotas: AlicuotaOpcion[];
+    pendientes: CompraPendiente[] | null;
     proveedorId: number;
     tipoInicial: string;
     opciones: Props['opciones'];
@@ -188,6 +227,9 @@ function ModalMovimiento({
         lineas: Linea[];
         alicuota_id: string;
         importe_modo: ModoImporte;
+        ingresar_stock: boolean;
+        pagar_ahora: string;
+        imputaciones: { compra_id: number; importe: string }[];
     }>({
         tipo: tipoInicial,
         fecha: ahora,
@@ -200,9 +242,22 @@ function ModalMovimiento({
         lineas: [],
         alicuota_id: '',
         importe_modo: '',
+        ingresar_stock: true,
+        pagar_ahora: '',
+        imputaciones: [],
     });
+    const [elegir, setElegir] = useState(false);
+    const imputado = form.data.imputaciones.reduce((a, l) => a + Number(l.importe.replace(',', '.') || 0), 0);
+    const importeDe = (id: number) => form.data.imputaciones.find((l) => l.compra_id === id)?.importe ?? '';
+    const cambiarImputacion = (id: number, importe: string) =>
+        form.setData('imputaciones', [...form.data.imputaciones.filter((l) => l.compra_id !== id), ...(importe === '' ? [] : [{ compra_id: id, importe }])]);
     // El desglose se carga solo en las compras.
-    form.transform((d) => (d.tipo === 'compra' ? d : { ...d, alicuota_id: '', importe_modo: '' as ModoImporte }));
+    // Etapa C: el stock y el pago al contado son de la compra; las imputaciones, de lo que reduce la deuda.
+    form.transform((d) =>
+        d.tipo === 'compra'
+            ? { ...d, ingresar_stock: d.ingresar_stock && d.lineas.length > 0, imputaciones: [] }
+            : { ...d, alicuota_id: '', importe_modo: '' as ModoImporte, ingresar_stock: false, pagar_ahora: '', imputaciones: elegir ? d.imputaciones : [] },
+    );
     const tipos = tipoInicial === 'compra' ? opciones.tipos.filter((t) => t.valor === 'compra') : opciones.tipos.filter((t) => t.valor !== 'compra');
     const totalLineas = form.data.lineas.reduce((a, l) => a + l.cantidad * Number(l.costo_unitario.replace(',', '.') || 0), 0);
     const enviar = () => form.post(route('panel.finanzas.proveedores.store', proveedorId), { preserveScroll: true, onSuccess: onClose });
@@ -298,7 +353,17 @@ function ModalMovimiento({
                 {form.data.tipo === 'compra' && (
                     <fieldset className="rounded-lg border border-gray-200 p-3">
                         <legend className="px-1 text-sm font-medium text-gray-700">Ítems comprados (opcional)</legend>
-                        <p className="mb-2 text-xs text-gray-600">Cada ítem registra su costo unitario. No cambia el stock ni el precio de venta.</p>
+                        <p className="mb-2 text-xs text-gray-600">Cada ítem registra su costo unitario. No cambia el precio de venta.</p>
+                        <label className="mb-2 flex items-center gap-2 text-sm text-gray-700">
+                            <input
+                                type="checkbox"
+                                checked={form.data.ingresar_stock}
+                                onChange={(e) => form.setData('ingresar_stock', e.target.checked)}
+                                className="rounded border-gray-300"
+                            />
+                            Ingresar los ítems al stock (desmarcalo si ya los cargaste en Inventario)
+                        </label>
+                        {(form.errors as Record<string, string>).lineas && <p className="mb-2 text-xs text-red-600">{(form.errors as Record<string, string>).lineas}</p>}
                         <BuscadorProducto
                             permitirSinStock
                             placeholder="Agregar módulo o equipo…"
@@ -367,6 +432,68 @@ function ModalMovimiento({
                                     </button>
                                 )}
                             </p>
+                        )}
+                    </fieldset>
+                )}
+
+                {form.data.tipo === 'compra' && (
+                    <Campo label="¿Se pagó en el momento?" error={(form.errors as Record<string, string>).pagar_ahora}>
+                        <select value={form.data.pagar_ahora} onChange={(e) => form.setData('pagar_ahora', e.target.value)} className={inputClase}>
+                            <Opciones opciones={opciones.medios} vacia="No: queda a pagar (cuenta corriente)" />
+                        </select>
+                    </Campo>
+                )}
+
+                {form.data.tipo !== 'compra' && pendientes !== null && (
+                    <fieldset className="rounded-lg border border-gray-200 p-3">
+                        <legend className="px-1 text-sm font-medium text-gray-700">Compras que cancela</legend>
+                        {pendientes.length === 0 ? (
+                            <p className="text-xs text-gray-600">No hay compras pendientes: el importe queda a cuenta del proveedor.</p>
+                        ) : (
+                            <>
+                                <div className="flex flex-wrap gap-4 text-sm text-gray-700">
+                                    <label className="inline-flex items-center gap-2">
+                                        <input type="radio" checked={!elegir} onChange={() => setElegir(false)} /> Las más antiguas primero
+                                    </label>
+                                    <label className="inline-flex items-center gap-2">
+                                        <input type="radio" checked={elegir} onChange={() => setElegir(true)} /> Elegir compras
+                                    </label>
+                                </div>
+                                {elegir && (
+                                    <ul className="mt-2 space-y-2">
+                                        {pendientes.map((c) => (
+                                            <li key={c.id} className="flex flex-wrap items-center gap-2 text-sm">
+                                                <span className="min-w-0 flex-1">
+                                                    {c.fecha} · {c.descripcion} · <span className="text-gray-600">falta {moneda(c.pendiente)}</span>
+                                                </span>
+                                                <input
+                                                    inputMode="decimal"
+                                                    value={importeDe(c.id)}
+                                                    onChange={(e) => cambiarImputacion(c.id, soloImporte(e.target.value))}
+                                                    className={`${inputClase} h-9 w-28`}
+                                                    placeholder="0,00"
+                                                    aria-label={`Importe aplicado a la compra del ${c.fecha}`}
+                                                />
+                                                <button
+                                                    type="button"
+                                                    className="text-xs text-brand-600 hover:underline"
+                                                    onClick={() => cambiarImputacion(c.id, c.pendiente)}
+                                                >
+                                                    Todo
+                                                </button>
+                                            </li>
+                                        ))}
+                                    </ul>
+                                )}
+                                {elegir && <p className="mt-2 text-xs text-gray-600">Aplicado: {moneda(imputado.toFixed(2))}. Lo que no se aplique queda a cuenta.</p>}
+                                {Object.entries(form.errors as Record<string, string>)
+                                    .filter(([k]) => k.startsWith('imputaciones'))
+                                    .map(([k, v]) => (
+                                        <p key={k} className="mt-1 text-xs text-red-600" role="alert">
+                                            {v}
+                                        </p>
+                                    ))}
+                            </>
                         )}
                     </fieldset>
                 )}

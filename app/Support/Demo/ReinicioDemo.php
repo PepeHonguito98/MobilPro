@@ -38,7 +38,9 @@ final class ReinicioDemo
         // migrar y no se vuelven a crear): se conservan. Las fallas de cada orden sí se borran.
         'tipos_equipo', 'fallas',
         // Etapa 3A: las alícuotas son configuración (sin valores precargados): se conservan. Los desgloses de cada comprobante sí se borran.
-        'alicuotas'];
+        'alicuotas',
+        // Divisas y su historial de valores: configuración (se conservan).
+        'divisas', 'divisa_cotizaciones'];
 
     /** Nombres legibles de las tablas que se informan antes de reiniciar. */
     public const NOMBRES = [

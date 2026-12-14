@@ -22,11 +22,13 @@ type Props = {
     filtros: Filtros;
     estados: Record<string, string>;
     vendedores: { id: number; name: string }[];
-    indicadores: { total_hoy: string; devuelto_hoy: string; operaciones_hoy: number; pendientes: number; anuladas_30: number };
+    indicadores: { total_hoy: string; devuelto_hoy: string; operaciones_hoy: number; pendientes: number; anuladas_30: number | null };
     mas_vendidos: { descripcion: string; tipo: string; unidades: number }[];
+    /** Caja, etapa D: false = solo las ventas de hoy y las de pago pendiente. */
+    historial_completo?: boolean;
 };
 
-export default function Index({ ventas, filtros, estados, vendedores, indicadores, mas_vendidos }: Props) {
+export default function Index({ ventas, filtros, estados, vendedores, indicadores, mas_vendidos, historial_completo = true }: Props) {
     const puede = usePuede();
     const [buscar, setBuscar] = useState(filtros.buscar);
 
@@ -61,10 +63,18 @@ export default function Index({ ventas, filtros, estados, vendedores, indicadore
                 <button type="button" onClick={() => aplicar({ estado: 'pendiente' })} className="text-left">
                     <Indicador label="Con pago pendiente" valor={String(indicadores.pendientes)} />
                 </button>
-                <button type="button" onClick={() => aplicar({ estado: 'anulada' })} className="text-left">
-                    <Indicador label="Anuladas (30 días)" valor={String(indicadores.anuladas_30)} />
-                </button>
+                {indicadores.anuladas_30 !== null && (
+                    <button type="button" onClick={() => aplicar({ estado: 'anulada' })} className="text-left">
+                        <Indicador label="Anuladas (30 días)" valor={String(indicadores.anuladas_30)} />
+                    </button>
+                )}
             </div>
+
+            {!historial_completo && (
+                <p className="mb-4 rounded-xl border border-sky-200 bg-sky-50 px-4 py-2.5 text-sm text-sky-900">
+                    Ves las ventas de hoy y las que tienen pago pendiente. El historial completo es de los socios.
+                </p>
+            )}
 
             {mas_vendidos.length > 0 && (
                 <section className="mb-6 rounded-2xl border border-gray-200 bg-white p-5">
@@ -140,6 +150,8 @@ export default function Index({ ventas, filtros, estados, vendedores, indicadore
                                     </option>
                                 ))}
                             </select>
+                            {historial_completo && (
+                            <>
                             <label className="flex items-center gap-2 text-xs text-gray-500">
                                 Desde
                                 <input
@@ -158,6 +170,8 @@ export default function Index({ ventas, filtros, estados, vendedores, indicadore
                                     className={inputClase}
                                 />
                             </label>
+                            </>
+                            )}
                         </div>
                     </Filtros>
                 </div>

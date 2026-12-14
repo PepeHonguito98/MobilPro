@@ -7,6 +7,7 @@ import { AvisoExito } from '@/components/clientes/ui';
 import { InterruptorAvatar } from '@/components/avatar/Avatar';
 import { SelectorEntorno } from '@/components/entorno/Entorno';
 import PreferenciasSonido from '@/components/notificaciones/PreferenciasSonido';
+import BotonesFlotantes from '@/components/ui/BotonesFlotantes';
 import Seccion from '@/components/ui/Seccion';
 import AdminLayout from '@/layouts/AdminLayout';
 import { DETALLE_AVANZADO, InterruptorModo, RESUMEN_MODO, useModo } from '@/lib/modo';
@@ -16,7 +17,7 @@ type Props = {
 };
 
 export default function Preferencias({ modo_simulacion }: Props) {
-    const { entorno, avatar } = usePage().props;
+    const { entorno, avatar, vista_rol } = usePage().props;
     const modo = useModo();
 
     return (
@@ -46,6 +47,12 @@ export default function Preferencias({ modo_simulacion }: Props) {
                 <Seccion titulo="Sonido de las notificaciones">
                     <PreferenciasSonido />
                 </Seccion>
+
+                {vista_rol && (
+                    <Seccion titulo="Botones flotantes">
+                        <BotonesFlotantes />
+                    </Seccion>
+                )}
 
                 {entorno?.puede_cambiar && (
                     <Seccion titulo="Entorno de trabajo" resumen={entorno.clave === 'demo' ? 'DEMO' : 'PRODUCCIÓN'}>

@@ -32,6 +32,7 @@ use App\Support\Esquema\Etapa22;
 use App\Support\Esquema\P01Complemento;
 use App\Support\Esquema\P01v3;
 use App\Support\Finanzas\Costos;
+use App\Support\Finanzas\Transferencias;
 use App\Support\Numerador;
 use App\Support\Ordenes\ControlCalidad;
 use App\Support\Ordenes\Cotizaciones;
@@ -58,6 +59,7 @@ use App\Support\Ordenes\VerificacionEquipo;
 use App\Support\Permisos\DatosEconomicos;
 use App\Support\Permisos\Jerarquia;
 use App\Support\Permisos\VistaPreviaRol;
+use App\Support\Tesoreria\Cuentas;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -431,6 +433,8 @@ class OrdenController extends Controller
                     ->whereIn('origen_id', $orden->repuestos->pluck('id'))->count(),
                 // Correcciones funcionales.
                 'pagos_resumen' => $importes ? PagosOrden::resumen($orden) : null,
+                // Transferencias cobradas: llegó al cobrar, sin confirmar, confirmada o no llegó (con importes: técnico no las ve).
+                'transferencias' => $importes ? Transferencias::lista($orden) : [],
                 'reloj' => RelojOrden::resumen($orden),
                 'verificacion_equipo' => VerificacionEquipo::paraMostrar($orden),
                 'control_calidad' => ControlCalidad::paraMostrar($orden),
@@ -673,6 +677,9 @@ class OrdenController extends Controller
             'medios_autorizacion' => $lista(OrdenCotizacion::MEDIOS_AUTORIZACION),
             'resultados_prueba' => $lista(OrdenPrueba::RESULTADOS),
             'medios_pago' => $lista(MedioPago::opciones()),
+            // Cuenta financiera de cada cobro: se propone la del medio por defecto y se puede cambiar.
+            'cuentas_cobro' => Cuentas::paraCobro(),
+            'pide_llegada' => Transferencias::activa(),
             // Correcciones funcionales: recargo % de cada medio (para mostrarlo antes de cobrar).
             'recargos_medios' => Correcciones::migrada()
                 ? MedioPago::query()->where('activo', true)->pluck('recargo_porcentaje', 'clave')->map(fn ($v) => Dinero::normalizar((string) $v))->all() : (object) [],

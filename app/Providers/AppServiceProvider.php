@@ -13,6 +13,8 @@ use App\Models\OrdenReparacion;
 use App\Models\OrdenRepuesto;
 use App\Models\Proveedor;
 use App\Models\ProveedorMovimiento;
+use App\Models\RecuentoStock;
+use App\Models\RetiroCaja;
 use App\Models\User;
 use App\Models\Venta;
 use App\Models\VentaDevolucion;
@@ -116,6 +118,10 @@ class AppServiceProvider extends ServiceProvider
             'proveedor_movimiento' => ProveedorMovimiento::class,
             // Etapa 3A: preparado para el desglose de las entregas de órdenes de reparación.
             'orden_entrega' => OrdenEntrega::class,
+            // Caja, etapa B: retiros del personal.
+            'retiro_caja' => RetiroCaja::class,
+            // Recuentos de stock por categoría (origen de los ajustes «recuento»).
+            'recuento_stock' => RecuentoStock::class,
         ]);
 
         ArticuloInventario::observe(RegistroStockManual::class);

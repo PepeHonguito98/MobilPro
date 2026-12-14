@@ -9,7 +9,8 @@ import { PackageCheck } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { route } from 'ziggy-js';
 import { Campo, Modal, botonPrimario, botonSecundario, inputClase } from '@/components/clientes/ui';
-import LineasPago from '@/components/finanzas/LineasPago';
+import LineasPago, { textoCuenta } from '@/components/finanzas/LineasPago';
+import { faltaLlegada, ListaTransferencias, textoLlegada } from '@/components/finanzas/LlegadaTransferencia';
 import ExcedentePago, { excedenteValido, textoExcedente } from '@/components/operaciones/ExcedentePago';
 import type { DestinoExcedente } from '@/components/operaciones/ExcedentePago';
 import type { LineaPago } from '@/components/finanzas/LineasPago';
@@ -54,6 +55,12 @@ export function Pagos({ orden, opciones }: { orden: OrdenDetalle; opciones: Opci
             }
         >
             {orden.pagos_resumen && <ResumenPagosPanel resumen={orden.pagos_resumen} />}
+            {(orden.transferencias ?? []).length > 0 && (
+                <div className="mb-3 rounded-lg border border-gray-200">
+                    <p className="border-b border-gray-100 px-4 py-2 text-xs font-semibold text-gray-600">Transferencias</p>
+                    <ListaTransferencias filas={orden.transferencias ?? []} />
+                </div>
+            )}
             <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                 <Resumen label="Aprobado" valor={t.aprobado ?? '0.00'} />
                 <Resumen label="Cargado en cuenta" valor={t.cargado} />
@@ -178,7 +185,14 @@ function ModalPago({ orden, opciones, onClose }: { orden: OrdenDetalle; opciones
                     ))}
                 </div>
                 {err.tipo && <p className="text-xs text-red-600">{err.tipo}</p>}
-                <LineasPago lineas={data.pagos} onChange={(l) => setData('pagos', l)} medios={opciones.medios_pago} errores={err} />
+                <LineasPago
+                    lineas={data.pagos}
+                    onChange={(l) => setData('pagos', l)}
+                    medios={opciones.medios_pago}
+                    cuentas={opciones.cuentas_cobro}
+                    pideLlegada={opciones.pide_llegada}
+                    errores={err}
+                />
                 {lineas.some((l) => l.recargo > 0) && (
                     <ul className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">
                         {lineas
@@ -221,7 +235,7 @@ function ModalPago({ orden, opciones, onClose }: { orden: OrdenDetalle; opciones
                     <button type="button" onClick={onClose} className={botonSecundario}>
                         Cancelar
                     </button>
-                    <button type="submit" disabled={processing || supera || suma <= 0} className={botonPrimario}>
+                    <button type="submit" disabled={processing || supera || suma <= 0 || faltaLlegada(data.pagos, opciones.pide_llegada)} className={botonPrimario}>
                         Revisar
                     </button>
                 </div>
@@ -235,7 +249,7 @@ function ModalPago({ orden, opciones, onClose }: { orden: OrdenDetalle; opciones
                         (l, i) =>
                             [
                                 `Medio ${lineas.length > 1 ? i + 1 : ''}`.trim(),
-                                `${nombreMedio(l.medio)}: ${fmt(l.importe)}${l.recargo > 0 ? ` + recargo ${fmt(l.recargo)} = ${fmt(l.total)}` : ''}`,
+                                `${nombreMedio(l.medio)}: ${fmt(l.importe)}${l.recargo > 0 ? ` + recargo ${fmt(l.recargo)} = ${fmt(l.total)}` : ''}${textoCuenta(opciones.cuentas_cobro, l.medio, l.cuenta_financiera_id)}${textoLlegada(l.llegada)}`,
                             ] as [string, string],
                     ),
                     ['Total a cobrar', fmt(lineas.reduce((s, l) => s + l.total, 0))],
@@ -506,6 +520,8 @@ export function ModalEntrega({ orden, opciones, onClose }: { orden: OrdenDetalle
                                     lineas={data.pagos}
                                     onChange={(l) => setData('pagos', l)}
                                     medios={opciones.medios_pago}
+                                    cuentas={opciones.cuentas_cobro}
+                                    pideLlegada={opciones.pide_llegada}
                                     errores={{ ...err, importe: err.pago_importe, medio: err.pago_medio }}
                                     etiquetaImporte="Cobrar ahora $ (opcional)"
                                 />
@@ -552,7 +568,7 @@ export function ModalEntrega({ orden, opciones, onClose }: { orden: OrdenDetalle
                     <button type="button" onClick={onClose} className={botonSecundario}>
                         Cancelar
                     </button>
-                    <button type="submit" disabled={processing || !data.conformidad || !excedenteOk} className={botonPrimario}>
+                    <button type="submit" disabled={processing || !data.conformidad || !excedenteOk || (cobra && faltaLlegada(data.pagos, opciones.pide_llegada))} className={botonPrimario}>
                         {processing ? 'Guardando…' : 'Entregar equipo'}
                     </button>
                 </div>

@@ -3,14 +3,17 @@
 namespace App\Http\Controllers\Panel\Finanzas;
 
 use App\Http\Controllers\Controller;
+use App\Models\InventarioMovimiento;
 use App\Models\MedioPago;
 use App\Models\Proveedor;
 use App\Models\ProveedorMovimiento;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
+use App\Support\Esquema\EtapaCCompras;
 use App\Support\Finanzas\Costos;
 use App\Support\Finanzas\Tesoreria;
 use App\Support\Impuestos\Desglose;
+use App\Support\Tesoreria\Compras;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Attributes\Controllers\Middleware;
@@ -50,6 +53,13 @@ class ProveedorCuentaController extends Controller
     {
         $movs = ProveedorMovimiento::query()->with(['usuario:id,name', 'reversion:id,revierte_id'])->where('proveedor_id', $proveedor->id)
             ->orderByDesc('fecha')->orderByDesc('id')->paginate(40)->withQueryString();
+        // Caja, etapa C: estado de cada compra, a qué compras se aplicó cada pago y qué compras ingresaron stock.
+        $ids = collect($movs->items())->pluck('id')->all();
+        $vinculos = Compras::vinculos($ids);
+        $estados = Compras::pendientes($proveedor->id)->keyBy('id');
+        $conStock = InventarioMovimiento::query()->where('origen_type', (new ProveedorMovimiento)->getMorphClass())->whereIn('origen_id', $ids)
+            ->where('tipo', 'ingreso_mercaderia')->distinct()->pluck('origen_id')->flip();
+        $imputa = EtapaCCompras::migrada();
 
         return Inertia::render('Finanzas/ProveedorCuenta', [
             'proveedor' => ['id' => $proveedor->id, 'nombre' => $proveedor->nombre] + Tesoreria::saldoProveedor($proveedor->id),
@@ -61,7 +71,15 @@ class ProveedorCuentaController extends Controller
                     && $m->vencimiento->format('Y-m-d') < now(CuentaCorriente::ZONA)->format('Y-m-d'),
                 'medio' => $m->medio ? MedioPago::nombre($m->medio) : null, 'lineas' => $m->lineas ?? [], 'usuario' => $m->usuario?->name,
                 'revertido' => $m->reversion !== null, 'revertible' => $m->tipo !== 'reversion' && $m->reversion === null,
+                'vinculos' => $vinculos[$m->id] ?? [],
+                'compra' => $m->tipo === 'compra' && $m->reversion === null && $imputa && isset($estados[$m->id])
+                    ? ['pagado' => $estados[$m->id]['pagado'], 'pendiente' => $estados[$m->id]['pendiente'], 'estado' => $estados[$m->id]['estado']] : null,
+                'sin_aplicar' => $imputa && $m->efecto < 0 && $m->tipo !== 'reversion' && $m->reversion === null
+                    ? Dinero::restar(Dinero::normalizar((string) $m->getRawOriginal('importe')), Compras::aplicado($m)) : null,
+                'stock_ingresado' => isset($conStock[$m->id]),
             ]),
+            'compras_pendientes' => $imputa ? Compras::pendientes($proveedor->id, true)->values() : [],
+            'imputa' => $imputa,
             'opciones' => [
                 'tipos' => collect(ProveedorMovimiento::TIPOS)->except('reversion')->map(fn ($t, $v) => ['valor' => $v, 'texto' => $t['texto']])->values(),
                 'comprobantes' => collect(ProveedorMovimiento::COMPROBANTES)->map(fn ($t, $v) => ['valor' => $v, 'texto' => $t])->values(),
@@ -90,11 +108,20 @@ class ProveedorCuentaController extends Controller
             'lineas.*.descripcion' => ['nullable', 'string', 'max:120'],
             'lineas.*.cantidad' => ['required', 'integer', 'min:1', 'max:100000'],
             'lineas.*.costo_unitario' => ['required', 'string', 'max:20'],
+            'ingresar_stock' => ['boolean'],
+            'pagar_ahora' => ['nullable', 'string', 'max:30'],
+            'imputaciones' => ['nullable', 'array', 'max:100'],
+            'imputaciones.*.compra_id' => ['required', 'integer'],
+            'imputaciones.*.importe' => ['nullable', 'string', 'max:20'],
         ] + Desglose::REGLAS, ['medio.required_if' => 'Elegí con qué medio se pagó.']);
         $d['importe'] = Dinero::desdeEntrada($d['importe']) ?? '0';
         Tesoreria::movimientoProveedor($proveedor, $d, $request->user());
 
-        return back()->with('success', $d['tipo'] === 'pago' ? 'Pago registrado: salió de la caja.' : 'Movimiento registrado en la cuenta del proveedor.');
+        return back()->with('success', match (true) {
+            $d['tipo'] === 'pago' => 'Pago registrado: salió de la caja.',
+            $d['tipo'] === 'compra' && ! empty($d['pagar_ahora']) => 'Compra registrada y pagada: el pago salió de la caja.',
+            default => 'Movimiento registrado en la cuenta del proveedor.',
+        });
     }
 
     public function revertir(Request $request, ProveedorMovimiento $movimiento): RedirectResponse

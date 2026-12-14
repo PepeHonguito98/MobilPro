@@ -17,6 +17,7 @@ use App\Support\Clientes\Dinero;
 use App\Support\Clientes\Excedente;
 use App\Support\Esquema\Correcciones;
 use App\Support\Esquema\Etapa22;
+use App\Support\Finanzas\Transferencias;
 use App\Support\Ordenes\Cotizaciones;
 use App\Support\Ordenes\DatosProtegidos;
 use App\Support\Ordenes\FlujoOrden;
@@ -467,7 +468,18 @@ class OrdenAccionController extends Controller
         $lista = collect($lista)->map(fn ($p) => is_array($p) ? [
             'medio' => $p['medio'] ?? null,
             'importe' => Dinero::desdeEntrada($p['importe'] ?? null) ?? ($p['importe'] ?? null),
-        ] : ['medio' => null, 'importe' => null])->filter(fn ($p) => $p['importe'] !== null && $p['importe'] !== '' && $p['importe'] !== '0.00')->values();
+            // Cuenta financiera donde entra el dinero (opcional; Caja la valida contra el medio).
+            'cuenta_financiera_id' => filter_var($p['cuenta_financiera_id'] ?? null, FILTER_VALIDATE_INT, FILTER_NULL_ON_FAILURE),
+            // Con transferencia: «llego» o «despues» (Transferencias, obligatorio).
+            'llegada' => isset(Transferencias::LLEGADAS[$p['llegada'] ?? '']) ? $p['llegada'] : null,
+        ] : ['medio' => null, 'importe' => null, 'cuenta_financiera_id' => null, 'llegada' => null])->filter(fn ($p) => $p['importe'] !== null && $p['importe'] !== '' && $p['importe'] !== '0.00');
+        // El error de la elección va a la línea que se ve (índice original, antes de quitar las vacías).
+        if ($prefijo === null) {
+            $llegada = $request->input('llegada');
+            $lista = $lista->map(fn ($p) => ['llegada' => isset(Transferencias::LLEGADAS[$llegada ?? '']) ? $llegada : null] + $p);
+        }
+        Transferencias::exigirEleccion($lista, $prefijo ?? 'pagos');
+        $lista = $lista->values();
 
         if ($lista->isEmpty() && $obligatorio) {
             throw ValidationException::withMessages([$campoImporte => 'Escribí el importe del pago.']);

@@ -71,6 +71,8 @@ final class Permisos
         'credenciales.ver' => ['Órdenes', 'ver', 'Ver credenciales de desbloqueo (con contraseña y registro de acceso)'],
 
         'ventas.ver' => ['Ventas', 'ver', 'Ver ventas'],
+        // Caja, etapa D: sin esta capacidad solo se ven las ventas del día y las que tienen pago pendiente.
+        'ventas.historial' => ['Ventas', 'ver', 'Ver el historial completo de ventas (todas las fechas)'],
         'ventas.crear' => ['Ventas', 'crear', 'Registrar ventas'],
         'ventas.cobrar' => ['Ventas', 'crear', 'Registrar pagos de ventas'],
         'ventas.anular' => ['Ventas', 'anular', 'Anular ventas'],
@@ -80,6 +82,10 @@ final class Permisos
         // Etapa 16B: sin esta capacidad el servidor no envía precios de módulos ni de equipos.
         'inventario.precios' => ['Inventario', 'ver', 'Ver precios de venta de módulos y equipos'],
         'inventario.editar' => ['Inventario', 'editar', 'Crear y editar módulos (incluye ajustes de stock)'],
+        // Sin esta capacidad el servidor no envía el costo ni la ganancia de los módulos.
+        'inventario.costos' => ['Inventario', 'ver', 'Ver el costo y la ganancia de los módulos'],
+        'inventario.recuento' => ['Inventario', 'editar', 'Abrir, contar y cerrar recuentos de stock por categoría'],
+        'inventario.valores' => ['Inventario', 'editar', 'Cambiar precio de venta y costo desde la tabla y el recuento'],
         'equipos.ver' => ['Inventario', 'ver', 'Ver equipos a la venta'],
         'equipos.editar' => ['Inventario', 'editar', 'Crear y editar equipos a la venta'],
         'catalogo.ver' => ['Catálogo', 'ver', 'Ver y buscar el catálogo de dispositivos'],
@@ -87,6 +93,8 @@ final class Permisos
         'catalogo.editar' => ['Catálogo', 'editar', 'Editar modelos del catálogo'],
         'proveedores.ver' => ['Proveedores', 'ver', 'Ver proveedores'],
         'proveedores.editar' => ['Proveedores', 'editar', 'Crear, editar y activar proveedores'],
+        'divisas.ver' => ['Divisas', 'ver', 'Ver las divisas y su valor en pesos'],
+        'divisas.editar' => ['Divisas', 'editar', 'Crear, editar y activar divisas y cargar su valor en pesos'],
 
         'actividad.ver' => ['Actividad', 'ver', 'Centro de operaciones: actividad y presencia del equipo'],
 
@@ -99,6 +107,12 @@ final class Permisos
         'tesoreria.cuentas' => ['Finanzas', 'administrar', 'Entidades, cuentas financieras, medios por defecto y socios'],
         'tesoreria.socios' => ['Finanzas', 'crear', 'Registrar aportes y retiros de socios'],
         'tesoreria.conciliar' => ['Finanzas', 'crear', 'Importar extractos y conciliar cuentas'],
+        'tesoreria.retiro_desconocida' => ['Finanzas', 'crear', 'Registrar retiros propios desde «Cuenta desconocida» (cobros por transferencia sin cuenta indicada)'],
+        // Caja, etapa B: la caja física del día (decisiones del propietario: retiran y cierran vendedor, socio y
+        // Programador; solo socio y Programador desbloquean, reabren, concilian y rinden).
+        'caja.retirar' => ['Caja del día', 'crear', 'Retirar efectivo de la caja (importe, motivo y comprobante opcional)'],
+        'caja.cerrar' => ['Caja del día', 'crear', 'Abrir la caja e iniciar y terminar su cierre'],
+        'caja.supervisar' => ['Caja del día', 'aprobar', 'Desbloquear un cierre, reabrir un día cerrado, conciliar medios y rendir o anular retiros'],
         'contabilidad.ver' => ['Contabilidad', 'ver', 'Ver libro diario, mayor, plan de cuentas y balances'],
         'contabilidad.administrar' => ['Contabilidad', 'administrar', 'Asientos manuales, reversiones, plan de cuentas y cierre de períodos'],
         'analisis.ver' => ['Análisis', 'ver', 'Análisis e informes'],
@@ -117,9 +131,11 @@ final class Permisos
         // Etapa 22: el socio deja de ser solo de consulta en el taller (supervisa, asigna, trabaja,
         // corrige datos según su nivel y resuelve solicitudes). El resto del negocio sigue en consulta.
         'socio' => ['Socio', 'Propietario: supervisa el taller y consulta todo el negocio, sin administración técnica.', [
-            'clientes.ver', 'cuentas.ver', 'ordenes.ver', 'ordenes.importes', 'ordenes.pactar', 'ventas.ver', 'inventario.ver', 'inventario.precios', 'equipos.ver',
+            'clientes.ver', 'cuentas.ver', 'ordenes.ver', 'ordenes.importes', 'ordenes.pactar', 'ventas.ver', 'ventas.historial', 'inventario.ver', 'inventario.precios', 'equipos.ver',
             'catalogo.ver', 'proveedores.ver', 'actividad.ver', 'analisis.ver', 'finanzas.ver', 'contabilidad.ver',
             'ordenes.editar', 'ordenes.trabajar', 'ordenes.tomar', 'ordenes.asignar', 'ordenes.supervisar', 'solicitudes.resolver',
+            'caja.retirar', 'caja.cerrar', 'caja.supervisar', 'tesoreria.retiro_desconocida', 'divisas.ver', 'divisas.editar',
+            'inventario.costos', 'inventario.recuento', 'inventario.valores',
         ]],
         'vendedor' => ['Vendedor', 'Ventas, clientes, recepción de órdenes y cotizaciones.', [
             'clientes.ver', 'clientes.crear', 'clientes.editar', 'cuentas.ver', 'cuentas.cobrar',
@@ -127,6 +143,7 @@ final class Permisos
             'ordenes.control_calidad', 'cotizaciones.crear', 'cotizaciones.aprobar', 'credenciales.registrar',
             'ventas.ver', 'ventas.crear', 'ventas.cobrar',
             'inventario.ver', 'inventario.precios', 'equipos.ver', 'catalogo.ver', 'catalogo.crear',
+            'caja.retirar', 'caja.cerrar',
         ]],
         'tecnico' => ['Técnico', 'Diagnóstico, reparación, repuestos y pruebas.', [
             'ordenes.ver', 'ordenes.trabajar', 'ordenes.tomar', 'ordenes.control_calidad', 'ordenes.solicitar_cambio', 'inventario.ver', 'equipos.ver', 'catalogo.ver',
