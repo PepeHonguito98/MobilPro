@@ -290,6 +290,8 @@ Route::patch('/panel/ordenes/{orden}/cotizaciones/{cotizacion}/marcar', [OrdenAc
 Route::post('/panel/ordenes/{orden}/cotizaciones/{cotizacion}/decision', [OrdenAccionController::class, 'decidirCotizacion'])->can('cotizaciones.aprobar')->name('panel.ordenes.cotizaciones.decidir');
 Route::post('/panel/ordenes/{orden}/cotizaciones/{cotizacion}/version', [OrdenAccionController::class, 'nuevaVersion'])->can('cotizaciones.crear')->name('panel.ordenes.cotizaciones.version');
 Route::post('/panel/ordenes/{orden}/repuestos', [OrdenAccionController::class, 'repuesto'])->can('ordenes.trabajar')->name('panel.ordenes.repuestos.store');
+Route::post('/panel/ordenes/{orden}/repuestos/{repuesto}/confirmar', [OrdenAccionController::class, 'confirmarRepuesto'])->can('ordenes.trabajar')->name('panel.ordenes.repuestos.confirmar');
+Route::post('/panel/ordenes/{orden}/repuestos/{repuesto}/baja', [OrdenAccionController::class, 'bajaRepuesto'])->can('ordenes.trabajar')->name('panel.ordenes.repuestos.baja');
 Route::post('/panel/ordenes/{orden}/repuestos/{repuesto}/devolver', [OrdenAccionController::class, 'devolverRepuesto'])->can('ordenes.trabajar')->name('panel.ordenes.repuestos.devolver');
 Route::post('/panel/ordenes/{orden}/pruebas', [OrdenAccionController::class, 'pruebas'])->can('ordenes.trabajar')->name('panel.ordenes.pruebas');
 Route::post('/panel/ordenes/{orden}/adjuntos', [OrdenAccionController::class, 'adjuntos'])->can('ordenes.editar')->name('panel.ordenes.adjuntos.store');

@@ -7,6 +7,7 @@ use App\Models\OrdenReparacion;
 use App\Models\OrdenRepuesto;
 use App\Models\Proveedor;
 use App\Models\User;
+use App\Support\Actividad\RegistroActividad;
 use App\Support\Avatar\Importes;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
@@ -45,9 +46,17 @@ final class TallerOrden
         $orden->update($datos);
     }
 
+    /** Estados de un repuesto de la orden. Solo «usado» cuenta en el costo de la orden. */
+    public const ESTADOS_REPUESTO = ['prueba' => 'En prueba', 'usado' => 'Registrado', 'devuelto' => 'Devuelto', 'baja' => 'Dado de baja'];
+
     /**
      * Repuesto usado. Del inventario: se descuenta el stock en este momento (una sola vez,
-     * con su movimiento asociado a este repuesto). Libre: solo queda registrado.
+     * con su movimiento asociado a este repuesto). Libre: solo queda registrado, con su costo si se indicó.
+     *
+     * Con "prueba": repuesto pedido para pruebas. Sale del stock igual, pero no cuenta en el costo de la orden hasta
+     * confirmarlo (confirmarRepuesto); si no funciona se devuelve al stock o se da de baja.
+     *
+     * @param  array{articulo_inventario_id?: ?int, descripcion?: ?string, cantidad: int, proveedor_id?: ?int, prueba?: bool, costo?: ?string}  $datos
      */
     public static function usarRepuesto(OrdenReparacion $orden, array $datos, User $usuario): OrdenRepuesto
     {
@@ -62,14 +71,15 @@ final class TallerOrden
                 'descripcion' => $articulo ? Stock::nombre($articulo) : $datos['descripcion'],
                 'cantidad' => $datos['cantidad'],
                 'precio_unitario' => $articulo?->getRawOriginal('precio_venta'),
-                // Etapa 19C: costo de ese momento (null si no tiene costo registrado).
-                'costo_unitario' => $articulo ? Costos::actual('articulo', $articulo->id) : null,
-                'estado' => 'usado',
+                // Etapa 19C: costo de ese momento (null si no tiene costo registrado). Libre: el costo indicado.
+                'costo_unitario' => $articulo ? Costos::actual('articulo', $articulo->id) : ($datos['costo'] ?? null),
+                'estado' => ! empty($datos['prueba']) ? 'prueba' : 'usado',
                 'user_id' => $usuario->id,
                 ...self::conProveedor($datos['proveedor_id'] ?? null),
             ]);
             if ($articulo) {
-                Stock::mover($articulo, -$datos['cantidad'], 'uso_reparacion', $repuesto, $usuario, "Orden {$orden->numero}", 'articulo_inventario_id');
+                Stock::mover($articulo, -$datos['cantidad'], 'uso_reparacion', $repuesto, $usuario,
+                    "Orden {$orden->numero}".($repuesto->estado === 'prueba' ? ' (prueba)' : ''), 'articulo_inventario_id');
             }
 
             return $repuesto;
@@ -118,15 +128,62 @@ final class TallerOrden
         return ['proveedor_id' => $id];
     }
 
-    /** Repuesto no utilizado que vuelve: se reintegra el stock con un movimiento inverso (una sola vez). */
+    /** Repuesto en prueba que funcionó: pasa a registrado y desde ahora cuenta en el costo de la orden. */
+    public static function confirmarRepuesto(OrdenRepuesto $repuesto, User $usuario): void
+    {
+        DB::transaction(function () use ($repuesto, $usuario) {
+            $repuesto = self::bloquear($repuesto, ['prueba'], 'repuesto', 'Solo se confirma un repuesto que está en prueba.');
+            $repuesto->update(['estado' => 'usado']);
+            RegistroActividad::registrar('ordenes', 'repuesto_confirmado', 'info',
+                "Orden {$repuesto->orden->numero}: el repuesto en prueba «{$repuesto->descripcion}» funcionó y quedó registrado", ['usuario' => $usuario, 'sujeto' => $repuesto->orden]);
+        });
+    }
+
+    /**
+     * Repuesto que falló o quedó dañado: se da de baja. No vuelve al stock (ya salió) y no cuenta en el costo de la
+     * orden: es una pérdida del taller. Motivo obligatorio; queda quién y cuándo.
+     */
+    public static function bajaRepuesto(OrdenRepuesto $repuesto, string $motivo, User $usuario): void
+    {
+        $motivo = trim($motivo);
+        if (mb_strlen($motivo) < 5) {
+            throw ValidationException::withMessages(['motivo' => 'Explicá por qué se da de baja (mínimo 5 caracteres).']);
+        }
+        DB::transaction(function () use ($repuesto, $motivo, $usuario) {
+            $repuesto = self::bloquear($repuesto, ['prueba', 'usado'], 'motivo', 'Este repuesto ya fue devuelto o dado de baja.');
+            $repuesto->update(['estado' => 'baja', 'devuelto_por' => $usuario->id, 'devuelto_at' => now(), 'motivo_devolucion' => $motivo]);
+            RegistroActividad::registrar('ordenes', 'repuesto_baja', 'advertencia',
+                "Orden {$repuesto->orden->numero}: repuesto «{$repuesto->descripcion}» dado de baja: {$motivo}", ['usuario' => $usuario, 'sujeto' => $repuesto->orden]);
+        });
+    }
+
+    /**
+     * Repuesto bloqueado y en uno de los estados indicados, con la orden sin entregar.
+     *
+     * @param  list<string>  $estados
+     */
+    private static function bloquear(OrdenRepuesto $repuesto, array $estados, string $campo, string $mensaje): OrdenRepuesto
+    {
+        $repuesto = OrdenRepuesto::query()->with('orden')->lockForUpdate()->findOrFail($repuesto->id);
+        if (! in_array($repuesto->estado, $estados, true)) {
+            throw ValidationException::withMessages([$campo => $mensaje]);
+        }
+        if ($repuesto->orden->estado === 'entregado') {
+            throw ValidationException::withMessages([$campo => 'La orden ya se entregó: sus repuestos no cambian.']);
+        }
+
+        return $repuesto;
+    }
+
+    /** Repuesto no utilizado (o en prueba) que vuelve: se reintegra el stock con un movimiento inverso (una sola vez). */
     public static function devolverRepuesto(OrdenRepuesto $repuesto, ?string $motivo, User $usuario): void
     {
         // P01d: motivo opcional (queda quién y cuándo en el repuesto).
         $motivo = trim((string) $motivo) !== '' ? trim((string) $motivo) : null;
         DB::transaction(function () use ($repuesto, $motivo, $usuario) {
             $repuesto = OrdenRepuesto::query()->with('orden')->lockForUpdate()->findOrFail($repuesto->id);
-            if ($repuesto->estado !== 'usado') {
-                throw ValidationException::withMessages(['motivo' => 'Este repuesto ya fue devuelto.']);
+            if (! in_array($repuesto->estado, ['usado', 'prueba'], true)) {
+                throw ValidationException::withMessages(['motivo' => 'Este repuesto ya fue devuelto o dado de baja.']);
             }
             $repuesto->update(['estado' => 'devuelto', 'devuelto_por' => $usuario->id, 'devuelto_at' => now(), 'motivo_devolucion' => $motivo]);
             if ($repuesto->articulo_inventario_id) {

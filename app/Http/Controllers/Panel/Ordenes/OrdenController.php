@@ -368,6 +368,13 @@ class OrdenController extends Controller
                 ],
                 // Complemento P01: ¿se puede indicar el proveedor del repuesto?
                 'proveedor_repuesto' => P01Complemento::migrada(),
+                // Costo de los repuestos registrados (solo «usado»; los en prueba o dados de baja no cuentan). Solo para
+                // quien ve importes o costos; "completo" = todos tenían costo.
+                'costo_repuestos' => $verCostos ? [
+                    'total' => $orden->repuestos->where('estado', 'usado')->reduce(fn ($a, $r) => $r->getRawOriginal('costo_unitario') === null ? $a
+                        : Dinero::sumar($a, Dinero::multiplicar(Dinero::normalizar((string) $r->getRawOriginal('costo_unitario')), (string) $r->cantidad)), '0.00'),
+                    'completo' => $orden->repuestos->where('estado', 'usado')->every(fn ($r) => $r->getRawOriginal('costo_unitario') !== null),
+                ] : null,
                 'repuestos' => $orden->repuestos->map(fn ($r) => [
                     'id' => $r->id, 'descripcion' => $r->descripcion, 'cantidad' => $r->cantidad, 'estado' => $r->estado,
                     'inventario' => $r->articulo_inventario_id !== null, 'usuario' => $r->usuario?->name,

@@ -314,6 +314,12 @@ export function Reparacion({ orden, opciones, cerrada }: Props) {
 export function Repuestos({ orden }: { orden: OrdenDetalle }) {
     const [abierto, setAbierto] = useState(false);
     const [devolviendo, setDevolviendo] = useState<number | null>(null);
+    const [dandoBaja, setDandoBaja] = useState<number | null>(null);
+    const [confirmando, setConfirmando] = useState<number | null>(null);
+    const confirmar = (id: number) => {
+        setConfirmando(id);
+        router.post(route('panel.ordenes.repuestos.confirmar', [orden.id, id]), {}, { preserveScroll: true, onFinish: () => setConfirmando(null) });
+    };
     // Etapa 16A: usar y devolver repuestos exige "ordenes.trabajar".
     const trabaja = usePuede()('ordenes.trabajar');
     const habilitado = trabaja && ESTADOS_REPUESTOS.includes(orden.estado);
@@ -338,9 +344,17 @@ export function Repuestos({ orden }: { orden: OrdenDetalle }) {
                     {orden.repuestos.map((r) => (
                         <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
                             <span>
-                                <span className={r.estado === 'devuelto' ? 'text-gray-400 line-through' : 'font-medium text-gray-800'}>
+                                <span className={r.estado === 'devuelto' || r.estado === 'baja' ? 'text-gray-400 line-through' : 'font-medium text-gray-800'}>
                                     {r.cantidad} × {r.descripcion}
                                 </span>
+                                {r.estado === 'prueba' && (
+                                    <span className="ml-2 inline-flex rounded-full bg-sky-100 px-2 py-0.5 align-middle text-xs font-semibold text-sky-800">
+                                        En prueba · todavía no cuenta en el costo
+                                    </span>
+                                )}
+                                {!r.externo && r.costo_unitario !== null && r.costo_unitario !== undefined && (
+                                    <span className="ml-2 text-xs text-gray-500">costo {moneda(r.costo_unitario)} c/u</span>
+                                )}
                                 {/* P01 v3: repuesto comprado afuera: no descontó stock, su costo queda en la orden. */}
                                 {r.externo && (
                                     <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 align-middle text-xs font-semibold text-amber-900">
@@ -363,18 +377,40 @@ export function Repuestos({ orden }: { orden: OrdenDetalle }) {
                                         Devuelto{r.inventario && ' al stock'}: {r.motivo_devolucion}
                                     </span>
                                 )}
+                                {r.estado === 'baja' && (
+                                    <span className="block text-xs font-medium text-red-700">Dado de baja (no volvió al stock): {r.motivo_devolucion}</span>
+                                )}
                             </span>
-                            {trabaja && r.estado === 'usado' && orden.estado !== 'entregado' && (
-                                <button type="button" onClick={() => setDevolviendo(r.id)} className={botonSecundario}>
-                                    Devolver
-                                </button>
+                            {trabaja && (r.estado === 'usado' || r.estado === 'prueba') && orden.estado !== 'entregado' && (
+                                <span className="flex flex-wrap gap-2">
+                                    {r.estado === 'prueba' && (
+                                        <button type="button" onClick={() => confirmar(r.id)} disabled={confirmando === r.id} className={botonPrimario}>
+                                            {confirmando === r.id ? 'Guardando…' : 'Funciona: registrar'}
+                                        </button>
+                                    )}
+                                    <button type="button" onClick={() => setDevolviendo(r.id)} className={botonSecundario}>
+                                        {r.estado === 'prueba' && r.inventario ? 'Devolver al stock' : 'Devolver'}
+                                    </button>
+                                    <button type="button" onClick={() => setDandoBaja(r.id)} className={botonSecundario}>
+                                        Dar de baja
+                                    </button>
+                                </span>
                             )}
                         </li>
                     ))}
                 </ul>
             )}
+            {orden.costo_repuestos && orden.repuestos.some((r) => r.estado === 'usado') && (
+                <p className="mt-2 flex justify-between border-t border-gray-100 pt-2 text-sm">
+                    <span className="text-gray-600">
+                        Costo de repuestos de la orden{!orden.costo_repuestos.completo && ' (hay repuestos sin costo cargado)'}
+                    </span>
+                    <span className="font-semibold tabular-nums">{moneda(orden.costo_repuestos.total)}</span>
+                </p>
+            )}
             {abierto && <UsarRepuesto orden={orden} onClose={() => setAbierto(false)} />}
             {devolviendo !== null && <DevolverRepuesto orden={orden} repuestoId={devolviendo} onClose={() => setDevolviendo(null)} />}
+            {dandoBaja !== null && <BajaRepuesto orden={orden} repuestoId={dandoBaja} onClose={() => setDandoBaja(null)} />}
         </Tarjeta>
     );
 }
@@ -384,9 +420,10 @@ function UsarRepuesto({ orden, onClose }: { orden: OrdenDetalle; onClose: () => 
     const [libre, setLibre] = useState(false);
     // Complemento P01: proveedor opcional del repuesto.
     const [proveedor, setProveedor] = useState<ProveedorElegido | null>(null);
-    const { data, setData, post, processing, errors, transform } = useForm({ articulo_inventario_id: '', descripcion: '', cantidad: '1' });
+    const veCostos = Boolean(orden.costo_repuestos);
+    const { data, setData, post, processing, errors, transform } = useForm({ articulo_inventario_id: '', descripcion: '', cantidad: '1', prueba: false, costo: '' });
     transform((d) => ({
-        ...(libre ? { ...d, articulo_inventario_id: '' } : { ...d, descripcion: '' }),
+        ...(libre ? { ...d, articulo_inventario_id: '' } : { ...d, descripcion: '', costo: '' }),
         ...(orden.proveedor_repuesto ? { proveedor_id: proveedor?.id ?? null } : {}),
     }));
 
@@ -441,6 +478,20 @@ function UsarRepuesto({ orden, onClose }: { orden: OrdenDetalle; onClose: () => 
                 <Campo label="Cantidad" error={errors.cantidad}>
                     <input type="number" min={1} value={data.cantidad} onChange={(e) => setData('cantidad', e.target.value)} className={inputClase} />
                 </Campo>
+                {libre && veCostos && (
+                    <Campo label="Costo unitario (opcional)" ayuda="Cuenta en el costo de la orden." error={(errors as Record<string, string | undefined>).costo}>
+                        <input value={data.costo} onChange={(e) => setData('costo', e.target.value)} inputMode="decimal" className={inputClase} placeholder="Ej.: 15000" />
+                    </Campo>
+                )}
+                <label className="flex items-start gap-2 text-sm text-gray-700">
+                    <input type="checkbox" checked={data.prueba} onChange={(e) => setData('prueba', e.target.checked)} className="mt-0.5" />
+                    <span>
+                        Pedido para pruebas
+                        <span className="block text-xs text-gray-500">
+                            {libre ? 'Queda' : 'Sale del stock y queda'} en la orden como «en prueba». Si funciona, lo confirmás desde la orden y recién ahí cuenta en el costo.
+                        </span>
+                    </span>
+                </label>
                 {orden.proveedor_repuesto && (
                     <SelectorProveedor
                         valor={proveedor}
@@ -448,14 +499,14 @@ function UsarRepuesto({ orden, onClose }: { orden: OrdenDetalle; onClose: () => 
                         error={(errors as Record<string, string | undefined>).proveedor_id}
                     />
                 )}
-                {!libre && <p className="text-xs text-gray-600">Al confirmar se descuenta del stock y queda el movimiento asociado a esta orden.</p>}
+                {!libre && !data.prueba && <p className="text-xs text-gray-600">Al confirmar se descuenta del stock y queda el movimiento asociado a esta orden.</p>}
                 <ErroresForm errores={{ a: errors.articulo_inventario_id }} />
                 <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
                     <button type="button" onClick={onClose} className={botonSecundario}>
                         Cancelar
                     </button>
                     <button type="submit" disabled={processing || (!libre && !producto)} className={botonPrimario}>
-                        {processing ? 'Guardando…' : 'Confirmar uso'}
+                        {processing ? 'Guardando…' : data.prueba ? 'Pedir para pruebas' : 'Confirmar uso'}
                     </button>
                 </div>
             </form>
@@ -487,6 +538,33 @@ function DevolverRepuesto({ orden, repuestoId, onClose }: { orden: OrdenDetalle;
                     </button>
                     <button type="submit" disabled={processing} className={botonPrimario}>
                         {processing ? 'Guardando…' : 'Devolver'}
+                    </button>
+                </div>
+            </form>
+        </Modal>
+    );
+}
+
+/** Repuesto que falló o quedó dañado: se da de baja con motivo (no vuelve al stock ni cuenta en el costo de la orden). */
+function BajaRepuesto({ orden, repuestoId, onClose }: { orden: OrdenDetalle; repuestoId: number; onClose: () => void }) {
+    const { data, setData, post, processing, errors } = useForm({ motivo: '' });
+    const enviar = (e: FormEvent) => {
+        e.preventDefault();
+        post(route('panel.ordenes.repuestos.baja', [orden.id, repuestoId]), { preserveScroll: true, onSuccess: onClose });
+    };
+    return (
+        <Modal abierto titulo="Dar de baja el repuesto" onClose={onClose}>
+            <form onSubmit={enviar} className="space-y-4">
+                <Campo label="Motivo" error={errors.motivo}>
+                    <input value={data.motivo} onChange={(e) => setData('motivo', e.target.value)} className={inputClase} placeholder="Ej.: no funcionó, se dañó al probarlo" autoFocus />
+                </Campo>
+                <p className="text-xs text-gray-600">No vuelve al stock y no cuenta en el costo de la orden: queda como pérdida del taller. Si está sano, usá «Devolver».</p>
+                <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                    <button type="button" onClick={onClose} className={botonSecundario}>
+                        Cancelar
+                    </button>
+                    <button type="submit" disabled={processing} className={botonPrimario}>
+                        {processing ? 'Guardando…' : 'Dar de baja'}
                     </button>
                 </div>
             </form>

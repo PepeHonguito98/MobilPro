@@ -384,11 +384,14 @@ export type OrdenDetalle = OrdenFila & {
     mensajes_cliente?: MensajeClienteOrden[];
     /** Complemento P01: la base admite el proveedor de cada repuesto. */
     proveedor_repuesto?: boolean;
+    /** Costo de los repuestos registrados (solo «usado»); null para quien no ve importes ni costos. */
+    costo_repuestos?: { total: string; completo: boolean } | null;
     repuestos: {
         id: number;
         descripcion: string;
         cantidad: number;
-        estado: 'usado' | 'devuelto';
+        /** prueba: pedido para pruebas (salió del stock, no cuenta en el costo hasta confirmarlo); baja: falló, no vuelve. */
+        estado: 'usado' | 'devuelto' | 'prueba' | 'baja';
         inventario: boolean;
         usuario: string | null;
         fecha: string;

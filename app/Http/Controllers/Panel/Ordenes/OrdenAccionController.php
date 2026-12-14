@@ -28,6 +28,7 @@ use App\Support\Ordenes\TallerOrden;
 use App\Support\Ordenes\Tecnicos;
 use App\Support\Ordenes\TiposEquipo;
 use App\Support\Ordenes\VerificacionEquipo;
+use App\Support\Permisos\DatosEconomicos;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -319,11 +320,48 @@ class OrdenAccionController extends Controller
             'cantidad' => ['required', 'integer', 'min:1', 'max:100'],
             // Complemento P01: proveedor opcional.
             'proveedor_id' => ['nullable', 'integer', 'exists:proveedores,id'],
+            // Pedido para pruebas: sale del stock, pero no cuenta en el costo de la orden hasta confirmarlo.
+            'prueba' => ['nullable', 'boolean'],
+            // Costo del repuesto que no está en el inventario (solo quien ve importes o costos).
+            'costo' => ['nullable', 'string', 'max:20'],
         ], ['descripcion.required_without' => 'Elegí un artículo del inventario o describí el repuesto.',
             'proveedor_id.exists' => 'El proveedor elegido ya no existe: elegí otro o dejalo vacío.']);
+        $datos['prueba'] = (bool) ($datos['prueba'] ?? false);
+        $puedeCosto = DatosEconomicos::mostrarImportes($request->user()) || $request->user()->can('finanzas.costos');
+        $costo = $datos['costo'] ?? null;
+        unset($datos['costo']);
+        if ($puedeCosto && $costo !== null && $costo !== '' && empty($datos['articulo_inventario_id'])) {
+            $datos['costo'] = Dinero::desdeEntrada($costo)
+                ?? throw ValidationException::withMessages(['costo' => 'Escribí el costo con números, por ejemplo 15000 o 15000,50.']);
+            if (Dinero::comparar($datos['costo'], '0') < 0) {
+                throw ValidationException::withMessages(['costo' => 'El costo no puede ser negativo.']);
+            }
+        }
         TallerOrden::usarRepuesto($orden, $datos, $request->user());
 
-        return back()->with('success', 'Repuesto registrado'.(! empty($datos['articulo_inventario_id']) ? ' y descontado del stock.' : '.'));
+        $stock = ! empty($datos['articulo_inventario_id']) ? ' y descontado del stock' : '';
+
+        return back()->with('success', $datos['prueba'] ? "Repuesto pedido para pruebas{$stock}. Si funciona, confirmalo desde la orden." : "Repuesto registrado{$stock}.");
+    }
+
+    /** Repuesto en prueba que funcionó: queda registrado y cuenta en el costo de la orden. */
+    public function confirmarRepuesto(Request $request, OrdenReparacion $orden, OrdenRepuesto $repuesto): RedirectResponse
+    {
+        self::pertenece($repuesto, $orden);
+        TallerOrden::confirmarRepuesto($repuesto, $request->user());
+
+        return back()->with('success', 'Repuesto registrado en la orden: su costo cuenta en la reparación.');
+    }
+
+    /** Repuesto que falló o quedó dañado: se da de baja (no vuelve al stock). */
+    public function bajaRepuesto(Request $request, OrdenReparacion $orden, OrdenRepuesto $repuesto): RedirectResponse
+    {
+        self::pertenece($repuesto, $orden);
+        $datos = $request->validate(['motivo' => ['required', 'string', 'min:5', 'max:255']],
+            ['motivo.required' => 'Explicá por qué se da de baja.', 'motivo.min' => 'Explicá por qué se da de baja (mínimo 5 caracteres).']);
+        TallerOrden::bajaRepuesto($repuesto, $datos['motivo'], $request->user());
+
+        return back()->with('success', 'Repuesto dado de baja: no vuelve al stock y no cuenta en el costo de la orden.');
     }
 
     public function devolverRepuesto(Request $request, OrdenReparacion $orden, OrdenRepuesto $repuesto): RedirectResponse
