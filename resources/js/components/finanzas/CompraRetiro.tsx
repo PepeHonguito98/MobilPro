@@ -160,15 +160,13 @@ export default function ModalCompraRetiro({
                             )}
                         </div>
                         {conProveedor && (
-                            <Campo label="Proveedor (opcional)">
-                                <SelectorProveedor
-                                    valor={l.proveedor}
-                                    onChange={(p) => cambiar(i, { proveedor: p })}
-                                    error={errores[`lineas.${i}.proveedor_id`]}
-                                    urlBuscar="panel.caja_dia.proveedores.opciones"
-                                    urlCrear="panel.caja_dia.proveedores.rapido"
-                                />
-                            </Campo>
+                            <SelectorProveedor
+                                valor={l.proveedor}
+                                onChange={(p) => cambiar(i, { proveedor: p })}
+                                error={errores[`lineas.${i}.proveedor_id`]}
+                                urlBuscar="panel.caja_dia.proveedores.opciones"
+                                urlCrear="panel.caja_dia.proveedores.rapido"
+                            />
                         )}
                         {l.orden_id !== '' && (
                             <label className="flex items-center gap-2 text-xs text-gray-700">
