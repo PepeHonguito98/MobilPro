@@ -65,7 +65,13 @@ type Jornada = {
     con_ajuste: boolean;
     eventos: Evento[];
 };
-type Compra = { id: number; articulo: string; cantidad: number; importe: string; en_orden: boolean; revertida: boolean };
+type Compra = { id: number; articulo: string; cantidad: number; importe: string; en_orden: boolean; revertida: boolean; proveedor: string | null };
+
+/** Acciones de cada retiro (cargar lo comprado, rendir, anular): botones chicos. */
+const botonAccion =
+    'inline-flex items-center justify-center rounded-lg border border-gray-300 bg-white px-2.5 py-1 text-xs font-medium text-gray-700 shadow-theme-xs hover:bg-gray-50';
+const botonAccionPeligro =
+    'inline-flex items-center justify-center rounded-lg border border-red-200 bg-white px-2.5 py-1 text-xs font-medium text-red-700 shadow-theme-xs hover:bg-red-50';
 type Retiro = {
     id: number;
     fecha: string;
@@ -117,6 +123,8 @@ type Props = {
     mis_retiros: Retiro[];
     /** La base admite compras con retiros (migración aplicada). */
     compras: boolean;
+    /** La compra guarda el proveedor (migración aplicada). */
+    compras_proveedor: boolean;
     personal: { id: number; nombre: string }[];
     ordenes_taller: OrdenTaller[];
     marcas: MarcaOpcion[];
@@ -150,7 +158,7 @@ export default function CajaDelDia(props: Props) {
     const accionesCompra = (r: Retiro) =>
         props.compras &&
         r.puede_cargar_compra && (
-            <button type="button" onClick={() => setComprar(r)} className="text-xs font-medium text-brand-700 hover:underline">
+            <button type="button" onClick={() => setComprar(r)} className={botonAccion}>
                 Cargar lo comprado
             </button>
         );
@@ -169,6 +177,7 @@ export default function CajaDelDia(props: Props) {
                     ordenes={props.ordenes_taller}
                     marcas={props.marcas}
                     categorias={props.categorias_articulo}
+                    conProveedor={props.compras_proveedor}
                     onClose={() => setComprar(null)}
                 />
             )}
@@ -395,7 +404,7 @@ export default function CajaDelDia(props: Props) {
                         acciones={(r) => (
                             <>
                                 {accionesCompra(r)}
-                                <button type="button" onClick={() => setRendir(r)} className="text-xs font-medium text-brand-700 hover:underline">
+                                <button type="button" onClick={() => setRendir(r)} className={botonAccion}>
                                     Rendir
                                 </button>
                                 <button
@@ -408,7 +417,7 @@ export default function CajaDelDia(props: Props) {
                                             texto: `Retiro de ${r.responsable ?? ''} por ${moneda(r.importe)}. El dinero vuelve a la caja con una reversión.`,
                                         })
                                     }
-                                    className="text-xs font-medium text-red-700 hover:underline"
+                                    className={botonAccionPeligro}
                                 >
                                     Anular
                                 </button>
@@ -731,6 +740,7 @@ function ListaRetiros({
                                 {r.compras.map((c) => (
                                     <li key={c.id} className={c.revertida ? 'line-through' : ''}>
                                         Compró {c.cantidad} × {c.articulo} · {moneda(c.importe)}
+                                        {c.proveedor && ` · a ${c.proveedor}`}
                                         {c.en_orden && ' · usado en una orden'}
                                         {c.revertida && ' (revertida)'}
                                         {!c.revertida && r.estado === 'pendiente' && onRevertir && (
@@ -744,7 +754,7 @@ function ListaRetiros({
                             </ul>
                         )}
                     </div>
-                    <div className="flex shrink-0 items-center gap-3">
+                    <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
                         <span className="font-semibold text-red-700 tabular-nums">−{moneda(r.importe)}</span>
                         {acciones?.(r)}
                     </div>

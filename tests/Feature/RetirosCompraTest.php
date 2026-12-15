@@ -9,6 +9,7 @@
 use App\Models\ArticuloInventario;
 use App\Models\GastoCategoria;
 use App\Models\InventarioMovimiento;
+use App\Models\Proveedor;
 use App\Models\RetiroCaja;
 use App\Models\RetiroRendicion;
 use App\Models\User;
@@ -206,4 +207,38 @@ test('el técnico con un retiro a su nombre entra a Caja del día y ve solo sus 
         ->where('personal', []));
 
     rcpComo($this->tecnico)->get(route('panel'))->assertInertia(fn ($p) => $p->where('retiros_por_rendir', 1));
+});
+
+test('la compra guarda el proveedor (también en el repuesto de la orden); uno inexistente da error', function () {
+    $proveedor = Proveedor::create(['nombre' => 'BYTE', 'activo' => true]);
+    $orden = e17Orden($this->admin);
+    rcpComo($this->admin)->post(route('panel.ordenes.estado', $orden), ['estado' => 'en_diagnostico'])->assertSessionHasNoErrors();
+    $r = rcpRetiro($this->tecnico);
+
+    rcpComprar($this->tecnico, $r, [['articulo_inventario_id' => $this->modulo->id, 'cantidad' => 1, 'importe' => '100', 'proveedor_id' => 999999]])
+        ->assertSessionHasErrors('lineas.0.proveedor_id');
+    rcpComprar($this->tecnico, $r, [['articulo_inventario_id' => $this->modulo->id, 'cantidad' => 1, 'importe' => '19500', 'orden_id' => $orden->id,
+        'proveedor_id' => $proveedor->id]])->assertSessionHasNoErrors();
+
+    $compra = RetiroRendicion::query()->where('tipo', 'mercaderia')->sole();
+    expect($compra->proveedor_id)->toBe($proveedor->id)
+        ->and($orden->repuestos()->sole()->proveedor_id)->toBe($proveedor->id);
+    rcpComo($this->tecnico)->get(route('panel.caja_dia.index'))->assertInertia(fn ($p) => $p->where('mis_retiros.0.compras.0.proveedor', 'BYTE'));
+
+    rcpComo($this->socio)->post(route('panel.caja_dia.compras.revertir', $compra), ['motivo' => 'Cargado por error'])->assertSessionHasNoErrors();
+    expect(RetiroRendicion::query()->where('revierte_id', $compra->id)->sole()->proveedor_id)->toBe($proveedor->id);
+});
+
+test('desde Caja del día se buscan y dan de alta proveedores sin duplicar; el asistente no', function () {
+    Proveedor::create(['nombre' => 'BYTE', 'activo' => true]);
+
+    rcpComo($this->vendedor)->getJson(route('panel.caja_dia.proveedores.opciones', ['q' => 'by']))->assertOk()->assertJsonPath('0.nombre', 'BYTE');
+    rcpComo($this->vendedor)->postJson(route('panel.caja_dia.proveedores.rapido'), ['nombre' => ' byte '])->assertOk()->assertJsonPath('creado', false);
+    rcpComo($this->tecnico)->postJson(route('panel.caja_dia.proveedores.rapido'), ['nombre' => 'Casa del celular'])->assertCreated()
+        ->assertJsonPath('nombre', 'CASA DEL CELULAR');
+    expect(Proveedor::query()->where('nombre', 'BYTE')->count())->toBe(1);
+
+    $asistente = e17Usuario('asistente');
+    rcpComo($asistente)->getJson(route('panel.caja_dia.proveedores.opciones'))->assertForbidden();
+    rcpComo($asistente)->postJson(route('panel.caja_dia.proveedores.rapido'), ['nombre' => 'Otro'])->assertForbidden();
 });

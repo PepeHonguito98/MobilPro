@@ -6,6 +6,7 @@ use App\Models\ArticuloInventario;
 use App\Models\GastoCategoria;
 use App\Models\OrdenReparacion;
 use App\Models\OrdenRepuesto;
+use App\Models\Proveedor;
 use App\Models\RetiroCaja;
 use App\Models\RetiroRendicion;
 use App\Models\User;
@@ -211,7 +212,12 @@ final class Retiros
                 $orden = OrdenReparacion::query()->find((int) $l['orden_id'])
                     ?? throw ValidationException::withMessages(["lineas.{$i}.orden_id" => 'La orden elegida no existe.']);
             }
-            $plan[] = [$articulo, $cantidad, $importe, $orden, (bool) ($l['prueba'] ?? false)];
+            $proveedorId = null;
+            if (($l['proveedor_id'] ?? null) !== null && $l['proveedor_id'] !== '' && RetirosMercaderia::conProveedor()) {
+                $proveedorId = Proveedor::query()->whereKey((int) $l['proveedor_id'])->value('id')
+                    ?? throw ValidationException::withMessages(["lineas.{$i}.proveedor_id" => 'El proveedor elegido ya no existe: elegí otro o dejalo vacío.']);
+            }
+            $plan[] = [$articulo, $cantidad, $importe, $orden, (bool) ($l['prueba'] ?? false), $proveedorId];
             $total = Dinero::sumar($total, $importe);
         }
         if ($plan === []) {
@@ -227,13 +233,14 @@ final class Retiros
             if (Dinero::comparar($total, $disponible) > 0) {
                 throw ValidationException::withMessages(['lineas' => 'Lo comprado suma '.Dinero::formatear($total).' y del retiro quedan '.Dinero::formatear($disponible).' sin rendir.']);
             }
-            foreach ($plan as $i => [$articulo, $cantidad, $importe, $orden, $prueba]) {
+            foreach ($plan as $i => [$articulo, $cantidad, $importe, $orden, $prueba, $proveedorId]) {
                 // Primero entra al stock; si va en una orden, sale de ahí con el costo real de la compra.
                 Stock::mover($articulo, $cantidad, 'ingreso_mercaderia', $r, $u, "Compra con el retiro #{$r->id}", "lineas.{$i}.cantidad");
                 $repuesto = $orden === null ? null : TallerOrden::usarRepuesto($orden, ['articulo_inventario_id' => $articulo->id, 'cantidad' => $cantidad,
-                    'prueba' => $prueba, 'costo_compra' => bcdiv($importe, (string) $cantidad, 2)], $u);
+                    'prueba' => $prueba, 'costo_compra' => bcdiv($importe, (string) $cantidad, 2), 'proveedor_id' => $proveedorId], $u);
                 RetiroRendicion::create(['retiro_id' => $r->id, 'tipo' => self::MERCADERIA, 'importe' => $importe, 'articulo_inventario_id' => $articulo->id,
-                    'cantidad' => $cantidad, 'orden_repuesto_id' => $repuesto?->id, 'user_id' => $u->id, 'created_at' => now()]);
+                    'cantidad' => $cantidad, 'orden_repuesto_id' => $repuesto?->id, 'user_id' => $u->id, 'created_at' => now()]
+                    + ($proveedorId !== null ? ['proveedor_id' => $proveedorId] : []));
                 $nombre = Stock::nombre($articulo);
                 RegistroActividad::registrar('caja', 'compra_con_retiro', 'info',
                     "Compra con el retiro #{$r->id}: {$cantidad} × {$nombre} por ".Dinero::formatear($importe).($orden ? " (orden {$orden->numero})" : ''),
@@ -276,7 +283,8 @@ final class Retiros
             }
             $articulo = ArticuloInventario::query()->findOrFail($c->articulo_inventario_id);
             RetiroRendicion::create(['retiro_id' => $r->id, 'tipo' => self::MERCADERIA, 'importe' => Dinero::negar(Dinero::normalizar($c->getRawOriginal('importe'))),
-                'articulo_inventario_id' => $articulo->id, 'cantidad' => $c->cantidad, 'revierte_id' => $c->id, 'user_id' => $u->id, 'created_at' => now()]);
+                'articulo_inventario_id' => $articulo->id, 'cantidad' => $c->cantidad, 'revierte_id' => $c->id, 'user_id' => $u->id, 'created_at' => now()]
+                + ($c->proveedor_id !== null ? ['proveedor_id' => $c->proveedor_id] : []));
             Stock::mover($articulo, -(int) $c->cantidad, 'reversion_compra', $r, $u, "Reversión de la compra con el retiro #{$r->id}: {$motivo}", 'motivo');
             RegistroActividad::registrar('caja', 'compra_con_retiro_revertida', 'atencion',
                 "Compra revertida del retiro #{$r->id}: {$c->cantidad} × ".Stock::nombre($articulo).": {$motivo}", ['usuario' => $u, 'sujeto' => $r]);

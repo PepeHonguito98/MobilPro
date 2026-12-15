@@ -2,6 +2,7 @@
  * «Cargar lo comprado» con un retiro de caja: cada línea es un artículo del inventario (o uno nuevo, con alta rápida),
  * cantidad e importe pagado. Entra al stock y, si se elige una orden, se usa en ella con el costo real de la compra.
  * No cambia el costo actual del artículo. Lo carga quien se llevó el dinero (o un socio).
+ * Cada línea puede llevar el proveedor al que se le compró (uno existente o uno nuevo, por nombre).
  */
 import { useForm } from '@inertiajs/react';
 import { Trash2 } from 'lucide-react';
@@ -10,6 +11,8 @@ import { route } from 'ziggy-js';
 import { botonPrimario, botonSecundario, Campo, inputClase, Modal } from '@/components/clientes/ui';
 import SelectorMarca from '@/components/inventario/SelectorMarca';
 import SelectorModelo from '@/components/inventario/SelectorModelo';
+import SelectorProveedor from '@/components/ordenes/SelectorProveedor';
+import type { ProveedorElegido } from '@/components/ordenes/SelectorProveedor';
 import BuscadorProducto from '@/components/operaciones/BuscadorProducto';
 import { enviarJson } from '@/lib/http';
 import { soloImporte } from '@/lib/importe';
@@ -25,17 +28,19 @@ type Linea = {
     importe: string;
     orden_id: string;
     prueba: boolean;
+    proveedor: ProveedorElegido | null;
 };
 
 const CATEGORIAS_LIBRES = ['insumo', 'accesorio', 'otro'];
 
-const lineaVacia = (): Linea => ({ articulo: null, cantidad: '1', importe: '', orden_id: '', prueba: false });
+const lineaVacia = (): Linea => ({ articulo: null, cantidad: '1', importe: '', orden_id: '', prueba: false, proveedor: null });
 
 export default function ModalCompraRetiro({
     retiro,
     ordenes,
     marcas,
     categorias,
+    conProveedor = false,
     onClose,
 }: {
     retiro: RetiroCompra;
@@ -43,11 +48,13 @@ export default function ModalCompraRetiro({
     marcas: MarcaOpcion[];
     /** Categorías del inventario (null en una base sin la migración: solo módulos). */
     categorias: Record<string, string> | null;
+    /** La base guarda el proveedor de la compra (migración aplicada). */
+    conProveedor?: boolean;
     onClose: () => void;
 }) {
     const [lineas, setLineas] = useState<Linea[]>([lineaVacia()]);
     const [altaEn, setAltaEn] = useState<number | null>(null);
-    const form = useForm<{ lineas: { articulo_inventario_id: number | null; cantidad: string; importe: string; orden_id: string | null; prueba: boolean }[] }>({
+    const form = useForm<{ lineas: { articulo_inventario_id: number | null; cantidad: string; importe: string; orden_id: string | null; prueba: boolean; proveedor_id: number | null }[] }>({
         lineas: [],
     });
     const errores = form.errors as Record<string, string>;
@@ -62,6 +69,7 @@ export default function ModalCompraRetiro({
                 importe: l.importe,
                 orden_id: l.orden_id === '' ? null : l.orden_id,
                 prueba: l.orden_id !== '' && l.prueba,
+                proveedor_id: l.proveedor?.id ?? null,
             })),
         }));
         form.post(route('panel.caja_dia.retiros.compra', retiro.id), { preserveScroll: true, onSuccess: onClose });
@@ -151,6 +159,17 @@ export default function ModalCompraRetiro({
                                 </Campo>
                             )}
                         </div>
+                        {conProveedor && (
+                            <Campo label="Proveedor (opcional)">
+                                <SelectorProveedor
+                                    valor={l.proveedor}
+                                    onChange={(p) => cambiar(i, { proveedor: p })}
+                                    error={errores[`lineas.${i}.proveedor_id`]}
+                                    urlBuscar="panel.caja_dia.proveedores.opciones"
+                                    urlCrear="panel.caja_dia.proveedores.rapido"
+                                />
+                            </Campo>
+                        )}
                         {l.orden_id !== '' && (
                             <label className="flex items-center gap-2 text-xs text-gray-700">
                                 <input type="checkbox" checked={l.prueba} onChange={(e) => cambiar(i, { prueba: e.target.checked })} className="size-4 accent-brand-500" />

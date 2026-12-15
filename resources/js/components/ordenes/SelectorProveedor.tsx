@@ -4,6 +4,7 @@
  * Se escribe el nombre y aparecen los proveedores del registro general que lo contienen. Si no está,
  * «Agregar …» lo da de alta ahí mismo (panel.proveedores.rapido): el servidor normaliza el nombre
  * y, si ya existía con otra escritura («byte» = «BYTE»), devuelve el existente en lugar de duplicarlo.
+ * Caja del día lo usa con sus propias rutas (urlBuscar y urlCrear), para quien carga lo comprado con un retiro.
  */
 import { X } from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
@@ -18,10 +19,15 @@ export default function SelectorProveedor({
     valor,
     onChange,
     error,
+    urlBuscar = 'panel.proveedores.opciones',
+    urlCrear = 'panel.proveedores.rapido',
 }: {
     valor: ProveedorElegido | null;
     onChange: (p: ProveedorElegido | null) => void;
     error?: string;
+    /** Nombres de ruta para buscar y dar de alta (por defecto, los de la orden). */
+    urlBuscar?: string;
+    urlCrear?: string;
 }) {
     const id = useId();
     const [texto, setTexto] = useState('');
@@ -35,7 +41,7 @@ export default function SelectorProveedor({
         const control = new AbortController();
         const t = setTimeout(async () => {
             try {
-                const r = await fetch(route('panel.proveedores.opciones', { q: texto.trim() }), {
+                const r = await fetch(route(urlBuscar, { q: texto.trim() }), {
                     headers: { Accept: 'application/json' },
                     signal: control.signal,
                 });
@@ -48,7 +54,7 @@ export default function SelectorProveedor({
             clearTimeout(t);
             control.abort();
         };
-    }, [texto, abierto]);
+    }, [texto, abierto, urlBuscar]);
 
     const elegir = (p: ProveedorElegido) => {
         onChange(p);
@@ -61,7 +67,7 @@ export default function SelectorProveedor({
         setCreando(true);
         setFalla(null);
         const r = await enviarJson<ProveedorElegido & { creado: boolean; errors?: Record<string, string[]> }>(
-            route('panel.proveedores.rapido'),
+            route(urlCrear),
             'POST',
             {
                 nombre: texto,

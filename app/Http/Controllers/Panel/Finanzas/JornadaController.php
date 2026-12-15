@@ -12,6 +12,7 @@ use App\Models\JornadaCajaMedio;
 use App\Models\Marca;
 use App\Models\MedioPago;
 use App\Models\OrdenReparacion;
+use App\Models\Proveedor;
 use App\Models\RetiroCaja;
 use App\Models\RetiroRendicion;
 use App\Models\User;
@@ -60,6 +61,7 @@ class JornadaController extends Controller
         $extra = [
             'mis_retiros' => $mios->map(fn (RetiroCaja $r) => self::retiro($r, $u))->values(),
             'compras' => $compras,
+            'compras_proveedor' => RetirosMercaderia::conProveedor(),
             'personal' => $cajero ? Retiros::personal() : [],
             // Para «Cargar lo comprado»: órdenes donde se pueden usar repuestos y marcas del alta rápida.
             'ordenes_taller' => $compras && $u->can('ordenes.trabajar') ? OrdenReparacion::query()->whereIn('estado', TallerOrden::ESTADOS_REPUESTOS)
@@ -213,6 +215,7 @@ class JornadaController extends Controller
             'lineas.*.importe' => ['required', 'string', 'max:20'],
             'lineas.*.orden_id' => ['nullable', 'integer'],
             'lineas.*.prueba' => ['nullable', 'boolean'],
+            'lineas.*.proveedor_id' => ['nullable', 'integer'],
         ], ['lineas.*.articulo_inventario_id.required' => 'Elegí el artículo comprado.', 'lineas.*.importe.required' => 'Escribí cuánto se pagó.']);
         Retiros::registrarCompra($retiro, $d['lineas'], $request->user());
 
@@ -281,6 +284,8 @@ class JornadaController extends Controller
     {
         $compras = $r->rendiciones->where('tipo', RetiroRendicion::MERCADERIA);
         $revertidas = $compras->pluck('revierte_id')->filter()->all();
+        $idsProveedor = $compras->pluck('proveedor_id')->filter()->unique()->all();
+        $proveedores = $idsProveedor === [] ? [] : Proveedor::query()->whereIn('id', $idsProveedor)->pluck('nombre', 'id')->all();
         $comprado = $compras->reduce(fn (string $t, RetiroRendicion $c) => Dinero::sumar($t, Dinero::normalizar($c->getRawOriginal('importe'))), '0.00');
         $cargadoPor = $r->movimiento()->value('user_id');
         $importe = self::importe($r->getRawOriginal('importe'));
@@ -292,6 +297,7 @@ class JornadaController extends Controller
             'comprado' => $comprado, 'falta' => Dinero::restar($importe, $comprado),
             'puede_cargar_compra' => $r->estado() === 'pendiente' && ((int) $r->user_id === $u->id || $u->can('caja.supervisar')),
             'compras' => $compras->whereNull('revierte_id')->map(fn (RetiroRendicion $c) => [
+                'proveedor' => $c->proveedor_id !== null ? ($proveedores[$c->proveedor_id] ?? null) : null,
                 'id' => $c->id, 'articulo' => $c->articulo ? Stock::nombre($c->articulo) : '—', 'cantidad' => (int) $c->cantidad,
                 'importe' => Dinero::normalizar($c->getRawOriginal('importe')), 'en_orden' => $c->orden_repuesto_id !== null,
                 'revertida' => in_array($c->id, $revertidas, true),

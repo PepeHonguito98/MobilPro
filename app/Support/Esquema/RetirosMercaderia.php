@@ -13,6 +13,9 @@ final class RetirosMercaderia
     /** @var array<string, bool> */
     private static array $cache = [];
 
+    /** @var array<string, bool> */
+    private static array $cacheProveedor = [];
+
     public static function migrada(?string $conexion = null): bool
     {
         $conexion ??= DB::getDefaultConnection();
@@ -22,8 +25,19 @@ final class RetirosMercaderia
             && DB::connection($conexion)->getSchemaBuilder()->hasColumn('retiro_rendiciones', 'revierte_id');
     }
 
+    /** ¿La compra con el retiro guarda el proveedor? (migración 2026_12_29_180000) */
+    public static function conProveedor(?string $conexion = null): bool
+    {
+        $conexion ??= DB::getDefaultConnection();
+        $clave = $conexion.'|'.DB::connection($conexion)->getDatabaseName();
+
+        return self::$cacheProveedor[$clave] ??= self::migrada($conexion)
+            && DB::connection($conexion)->getSchemaBuilder()->hasColumn('retiro_rendiciones', 'proveedor_id');
+    }
+
     public static function olvidar(): void
     {
         self::$cache = [];
+        self::$cacheProveedor = [];
     }
 }

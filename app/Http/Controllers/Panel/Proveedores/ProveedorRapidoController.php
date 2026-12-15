@@ -18,7 +18,8 @@ use Illuminate\Routing\Attributes\Controllers\Middleware;
  *   ("byte " = "BYTE"), devuelve el existente con `creado: false` (si estaba desactivado se usa igual,
  *   sin reactivarlo: eso se decide en /panel/proveedores).
  *
- * Lo usa quien registra repuestos en una orden (ruta con «ordenes.trabajar»).
+ * Lo usa quien registra repuestos en una orden (ruta con «ordenes.trabajar») y quien carga lo comprado con un retiro de
+ * caja (rutas de Caja del día, con «inventario.ver»).
  */
 #[Middleware('auth')]
 #[Middleware('verified')]
