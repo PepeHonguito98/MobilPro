@@ -48,7 +48,7 @@ export default function ProveedorCuenta({ proveedor, movimientos, opciones, ahor
 
     return (
         <AdminLayout title={`Cuenta de ${proveedor.nombre}`}>
-            <PestanasFinanzas actual="panel.finanzas.proveedores" />
+            <PestanasFinanzas />
             <Link href={route('panel.finanzas.proveedores')} className="mb-3 inline-flex items-center gap-1 text-sm text-brand-600 hover:underline">
                 <ArrowLeft className="size-4" aria-hidden /> Todos los proveedores
             </Link>

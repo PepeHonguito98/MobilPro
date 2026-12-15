@@ -40,7 +40,8 @@ final class CostoLaboralGestion
     }
 
     /**
-     * @param  array{personal_id: int, periodo: string, concepto: string, importe: string, categoria_id: int, medio: string, fecha?: mixed, observaciones?: ?string}  $d
+     * @param  array{personal_id: int, periodo: string, concepto: string, importe: string, categoria_id: int, medio: string, fecha?: mixed, observaciones?: ?string,
+     *     cuenta_financiera_id?: int|string|null, importe_moneda?: ?string, cotizacion?: ?string}  $d
      */
     public static function registrar(array $d, User $u): CostoLaboral
     {
@@ -53,16 +54,14 @@ final class CostoLaboralGestion
         if ($persona === null) {
             throw ValidationException::withMessages(['personal_id' => 'Elegí una persona activa.']);
         }
-        $importe = Dinero::normalizar((string) ($d['importe'] ?? '0'));
-        if (! Dinero::esPositivo($importe)) {
-            throw ValidationException::withMessages(['importe' => 'El importe tiene que ser mayor que cero.']);
-        }
 
-        return DB::transaction(function () use ($v, $d, $persona, $importe, $u) {
+        return DB::transaction(function () use ($v, $d, $persona, $u) {
             $gasto = Tesoreria::gasto(['categoria_id' => $d['categoria_id'] ?? null, 'descripcion' => "Costo laboral {$v['periodo']}: {$persona->nombre} · {$v['concepto']}",
-                'importe' => $importe, 'medio' => $d['medio'] ?? null, 'fecha' => $d['fecha'] ?? null], null, $u);
+                'importe' => $d['importe'] ?? '0', 'medio' => $d['medio'] ?? null, 'fecha' => $d['fecha'] ?? null,
+                // Cuenta de la que sale; en divisa, con su cantidad y cotización: el costo es su equivalente en pesos.
+                'cuenta_financiera_id' => $d['cuenta_financiera_id'] ?? null, 'importe_moneda' => $d['importe_moneda'] ?? null, 'cotizacion' => $d['cotizacion'] ?? null], null, $u);
 
-            return CostoLaboral::create(['personal_id' => $persona->id, 'periodo' => $v['periodo'], 'concepto' => trim($v['concepto']), 'importe' => $importe,
+            return CostoLaboral::create(['personal_id' => $persona->id, 'periodo' => $v['periodo'], 'concepto' => trim($v['concepto']), 'importe' => Dinero::normalizar((string) $gasto->getRawOriginal('importe')),
                 'gasto_id' => $gasto->id, 'observaciones' => $v['observaciones'] ?? null, 'user_id' => $u->id]);
         });
     }

@@ -44,8 +44,10 @@ final class SeleccionCuentas
 
     /**
      * Cuentas para el selector, con color, saldo y si está marcada. «Sin cuenta asignada» solo si tiene movimientos.
+     * `saldo` va en pesos: el de una cuenta en divisa se convierte al valor actual de Divisas (`valor`; null si la divisa no
+     * tiene ninguno, y entonces no suma) y `saldo_moneda` conserva la cantidad en su moneda.
      *
-     * @return list<array{id: int, nombre: string, color: string, saldo: string, activa: bool, marcada: bool}>
+     * @return list<array{id: int, nombre: string, color: string, saldo: string, activa: bool, marcada: bool, moneda: string, saldo_moneda: string, valor: ?string}>
      */
     public static function opciones(?User $usuario): array
     {
@@ -53,15 +55,24 @@ final class SeleccionCuentas
             return [];
         }
         $ocultas = self::ocultas($usuario);
+        $valores = Divisas::valores();
         $opciones = collect(Cuentas::listar())
             ->filter(fn ($c) => $c['activa'] || Dinero::comparar($c['saldo'], '0') !== 0)
-            ->map(fn ($c) => ['id' => $c['id'], 'nombre' => $c['nombre'], 'color' => $c['color'], 'saldo' => $c['saldo'], 'activa' => $c['activa'],
-                'marcada' => ! in_array($c['id'], $ocultas, true)])
+            ->map(function (array $c) use ($ocultas, $valores) {
+                $valor = $c['moneda'] === Divisas::PRINCIPAL ? null : ($valores[$c['moneda']] ?? null);
+
+                return ['id' => $c['id'], 'nombre' => $c['nombre'], 'color' => $c['color'],
+                    'saldo' => $c['moneda'] === Divisas::PRINCIPAL ? $c['saldo'] : Dinero::multiplicar($c['saldo'], $valor ?? '0'),
+                    'activa' => $c['activa'], 'marcada' => ! in_array($c['id'], $ocultas, true),
+                    'moneda' => $c['moneda'], 'saldo_moneda' => $c['saldo'], 'valor' => $valor];
+            })
             ->values()->all();
         if (DB::table('caja_movimientos')->whereNull('cuenta_financiera_id')->exists()) {
             $saldo = DB::table('caja_movimientos')->whereNull('cuenta_financiera_id')->selectRaw('SUM(importe * sentido) AS s')->value('s');
+            $saldo = Dinero::normalizar((string) ($saldo ?? '0'));
             $opciones[] = ['id' => self::SIN_CUENTA, 'nombre' => 'Sin cuenta asignada', 'color' => Cuentas::COLOR_SIN_CUENTA,
-                'saldo' => Dinero::normalizar((string) ($saldo ?? '0')), 'activa' => true, 'marcada' => ! in_array(self::SIN_CUENTA, $ocultas, true)];
+                'saldo' => $saldo, 'activa' => true, 'marcada' => ! in_array(self::SIN_CUENTA, $ocultas, true),
+                'moneda' => Divisas::PRINCIPAL, 'saldo_moneda' => $saldo, 'valor' => null];
         }
 
         return $opciones;

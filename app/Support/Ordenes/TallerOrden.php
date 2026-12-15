@@ -27,7 +27,9 @@ use Illuminate\Validation\ValidationException;
 final class TallerOrden
 {
     /** Estados en los que se pueden registrar repuestos usados. */
-    public const ESTADOS_REPUESTOS = ['en_diagnostico', 'esperando_repuesto', 'pendiente_reparacion', 'en_reparacion', 'en_control_calidad'];
+    public const ESTADOS_REPUESTOS = ['recibido', 'pendiente_diagnostico', 'en_diagnostico', 'esperando_aprobacion', 'esperando_repuesto', 'pendiente_reparacion', 'en_reparacion', 'en_control_calidad'];
+
+    public const SIN_REPUESTOS = 'Solo se cargan repuestos en una orden abierta (sin terminar, cancelar ni abandonar).';
 
     /** Nueva versión del diagnóstico. La falla declarada por el cliente no se toca. */
     public static function diagnosticar(OrdenReparacion $orden, array $datos, User $usuario): void
@@ -61,7 +63,7 @@ final class TallerOrden
     public static function usarRepuesto(OrdenReparacion $orden, array $datos, User $usuario): OrdenRepuesto
     {
         if (! in_array($orden->estado, self::ESTADOS_REPUESTOS, true)) {
-            throw ValidationException::withMessages(['articulo_inventario_id' => 'Los repuestos se registran durante el diagnóstico o la reparación.']);
+            throw ValidationException::withMessages(['articulo_inventario_id' => self::SIN_REPUESTOS]);
         }
 
         return DB::transaction(function () use ($orden, $datos, $usuario) {
@@ -92,10 +94,10 @@ final class TallerOrden
      * con su costo, SIN tocar el stock ni registrar movimiento. Su costo cuenta en el margen de la
      * orden (Costos::margenOrden) pero no en el costo de mercaderías (Contabilidad: no salió del inventario).
      */
-    public static function usarRepuestoExterno(OrdenReparacion $orden, string $descripcion, int $cantidad, string $costo, User $usuario, ?int $proveedorId = null): OrdenRepuesto
+    public static function usarRepuestoExterno(OrdenReparacion $orden, string $descripcion, int $cantidad, string $costo, User $usuario, ?int $proveedorId = null, bool $prueba = false): OrdenRepuesto
     {
         if (! in_array($orden->estado, self::ESTADOS_REPUESTOS, true)) {
-            throw ValidationException::withMessages(['externos' => 'Los repuestos se registran durante el diagnóstico o la reparación.']);
+            throw ValidationException::withMessages(['externos' => self::SIN_REPUESTOS]);
         }
 
         return $orden->repuestos()->create([
@@ -104,7 +106,7 @@ final class TallerOrden
             'cantidad' => max(1, $cantidad),
             'precio_unitario' => null,
             'costo_unitario' => $costo,
-            'estado' => 'usado',
+            'estado' => $prueba ? 'prueba' : 'usado',
             'user_id' => $usuario->id,
             ...self::conProveedor($proveedorId),
         ]);

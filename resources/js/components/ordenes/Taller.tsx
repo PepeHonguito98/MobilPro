@@ -18,7 +18,17 @@ import type { OpcionesOrden, OrdenDetalle, ProductoOpcion } from '@/types/operac
 
 type Props = { orden: OrdenDetalle; opciones: OpcionesOrden; cerrada: boolean };
 
-const ESTADOS_REPUESTOS = ['en_diagnostico', 'esperando_repuesto', 'pendiente_reparacion', 'en_reparacion', 'en_control_calidad'];
+/** Órdenes abiertas (TallerOrden::ESTADOS_REPUESTOS). */
+export const ESTADOS_REPUESTOS = [
+    'recibido',
+    'pendiente_diagnostico',
+    'en_diagnostico',
+    'esperando_aprobacion',
+    'esperando_repuesto',
+    'pendiente_reparacion',
+    'en_reparacion',
+    'en_control_calidad',
+];
 
 export function Diagnostico({ orden, opciones, cerrada }: Props) {
     const [abierto, setAbierto] = useState(false);
@@ -337,7 +347,7 @@ export function Repuestos({ orden }: { orden: OrdenDetalle }) {
             }
         >
             {!habilitado && orden.repuestos.length === 0 && (
-                <p className="text-sm text-gray-500">Los repuestos se registran durante el diagnóstico o la reparación.</p>
+                <p className="text-sm text-gray-500">Solo se cargan repuestos en una orden abierta (sin terminar, cancelar ni abandonar).</p>
             )}
             {orden.repuestos.length > 0 && (
                 <ul className="divide-y divide-gray-100">

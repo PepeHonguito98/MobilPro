@@ -42,8 +42,10 @@ use App\Http\Controllers\Panel\Finanzas\RentabilidadController;
 use App\Http\Controllers\Panel\Finanzas\TransferenciaController;
 use App\Http\Controllers\Panel\Inventario\ArticuloInventarioController;
 use App\Http\Controllers\Panel\Inventario\ColumnasInventarioController;
+use App\Http\Controllers\Panel\Inventario\FotoArticuloController;
 use App\Http\Controllers\Panel\Inventario\ImportacionHerramientasController;
 use App\Http\Controllers\Panel\Inventario\InventarioController;
+use App\Http\Controllers\Panel\Inventario\PlanillaController;
 use App\Http\Controllers\Panel\Inventario\RecuentoController;
 use App\Http\Controllers\Panel\NotificacionController;
 use App\Http\Controllers\Panel\Operaciones\AnalisisController;
@@ -155,17 +157,28 @@ Route::prefix('/panel/inventario/importar-herramientas')->name('panel.inventario
     Route::delete('/{id}/foto', [ImportacionHerramientasController::class, 'quitarFoto'])->can('inventario.editar')->where('id', '[A-Z]+-FILA-[0-9]+')->name('.foto.quitar');
     Route::post('/{id}/foto/restaurar', [ImportacionHerramientasController::class, 'restaurarFoto'])->can('inventario.editar')->where('id', '[A-Z]+-FILA-[0-9]+')->name('.foto.restaurar');
 });
+// Planillas de Google para clientes: enviar ahora y actualización automática.
+Route::post('/panel/inventario/planilla/enviar', [PlanillaController::class, 'enviar'])->can('inventario.editar')->name('panel.inventario.planilla.enviar');
+Route::put('/panel/inventario/planilla/automatica', [PlanillaController::class, 'automatica'])->can('inventario.editar')->name('panel.inventario.planilla.automatica');
 Route::get('/panel/inventario/nuevo', [ArticuloInventarioController::class, 'create'])->can('inventario.editar')->name('panel.inventario.create');
 // Recuento de stock por categoría (rojo = sin contar, verde = contado). Mientras está abierto, la venta pide contar.
 Route::post('/panel/inventario/recuentos', [RecuentoController::class, 'abrir'])->can('inventario.recuento')->name('panel.inventario.recuentos.abrir');
 Route::get('/panel/inventario/recuentos/{recuento}', [RecuentoController::class, 'show'])->whereNumber('recuento')->can('inventario.recuento')->name('panel.inventario.recuentos.show');
 // Modo edición de la tabla: precio de venta o costo de un artículo (doble clic en la celda). Socio y Programador.
 Route::patch('/panel/inventario/{articulo}/valores', [InventarioController::class, 'valores'])->whereNumber('articulo')->can('inventario.valores')->name('panel.inventario.valores');
+Route::put('/panel/inventario/{articulo}/proveedor', [InventarioController::class, 'proveedor'])->whereNumber('articulo')->can('inventario.editar')->name('panel.inventario.proveedor');
 Route::post('/panel/inventario/recuentos/{recuento}/conteos', [RecuentoController::class, 'contar'])->whereNumber('recuento')->can('inventario.recuento')->name('panel.inventario.recuentos.contar');
 Route::post('/panel/inventario/recuentos/{recuento}/cerrar', [RecuentoController::class, 'cerrar'])->whereNumber('recuento')->can('inventario.recuento')->name('panel.inventario.recuentos.cerrar');
 Route::post('/panel/inventario', [ArticuloInventarioController::class, 'store'])->can('inventario.editar')->name('panel.inventario.store');
 Route::get('/panel/inventario/{articulo}/editar', [ArticuloInventarioController::class, 'edit'])->can('inventario.editar')->name('panel.inventario.edit');
 Route::put('/panel/inventario/{articulo}', [ArticuloInventarioController::class, 'update'])->can('inventario.editar')->name('panel.inventario.update');
+// Fotos opcionales de un artículo (disco privado; una de otro artículo da 404).
+Route::prefix('/panel/inventario/{articulo}/fotos')->whereNumber(['articulo', 'foto'])->name('panel.inventario.fotos.')->group(function () {
+    Route::post('/', [FotoArticuloController::class, 'store'])->can('inventario.editar')->name('store');
+    Route::get('/{foto}', [FotoArticuloController::class, 'show'])->can('inventario.ver')->name('show');
+    Route::put('/{foto}/principal', [FotoArticuloController::class, 'principal'])->can('inventario.editar')->name('principal');
+    Route::delete('/{foto}', [FotoArticuloController::class, 'destroy'])->can('inventario.editar')->name('destroy');
+});
 
 // Columnas visibles del listado de módulos (se guardan por usuario).
 Route::put('/panel/preferencias/columnas-inventario', [ColumnasInventarioController::class, 'update'])->can('inventario.ver')->name('panel.preferencias.columnas-inventario');
@@ -291,6 +304,7 @@ Route::patch('/panel/ordenes/{orden}/cotizaciones/{cotizacion}/marcar', [OrdenAc
 Route::post('/panel/ordenes/{orden}/cotizaciones/{cotizacion}/decision', [OrdenAccionController::class, 'decidirCotizacion'])->can('cotizaciones.aprobar')->name('panel.ordenes.cotizaciones.decidir');
 Route::post('/panel/ordenes/{orden}/cotizaciones/{cotizacion}/version', [OrdenAccionController::class, 'nuevaVersion'])->can('cotizaciones.crear')->name('panel.ordenes.cotizaciones.version');
 Route::post('/panel/ordenes/{orden}/repuestos', [OrdenAccionController::class, 'repuesto'])->can('ordenes.trabajar')->name('panel.ordenes.repuestos.store');
+Route::post('/panel/ordenes/{orden}/repuestos/guardar', [TrabajoTecnicoController::class, 'guardarRepuestos'])->can('ordenes.trabajar')->name('panel.ordenes.repuestos.guardar');
 Route::post('/panel/ordenes/{orden}/repuestos/{repuesto}/confirmar', [OrdenAccionController::class, 'confirmarRepuesto'])->can('ordenes.trabajar')->name('panel.ordenes.repuestos.confirmar');
 Route::post('/panel/ordenes/{orden}/repuestos/{repuesto}/baja', [OrdenAccionController::class, 'bajaRepuesto'])->can('ordenes.trabajar')->name('panel.ordenes.repuestos.baja');
 Route::post('/panel/ordenes/{orden}/repuestos/{repuesto}/devolver', [OrdenAccionController::class, 'devolverRepuesto'])->can('ordenes.trabajar')->name('panel.ordenes.repuestos.devolver');

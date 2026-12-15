@@ -8,8 +8,10 @@ use App\Models\ArticuloInventario;
 use App\Models\Marca;
 use App\Models\Proveedor;
 use App\Support\Demo\FotosDemo;
+use App\Support\Esquema\ArticuloFotos;
 use App\Support\Esquema\P01Complemento;
 use App\Support\Inventario\AltaArticulo;
+use App\Support\Inventario\FotosArticulo;
 use App\Support\Inventario\NombreArticulo;
 use App\Support\Inventario\ResumenCambios;
 use App\Support\Inventario\RetornoInventario;
@@ -50,9 +52,12 @@ class ArticuloInventarioController extends Controller
     /** Crea el artículo y sus relaciones en una transacción; vuelve al listado de origen. */
     public function store(ArticuloInventarioRequest $request): RedirectResponse
     {
-        $articulo = DB::transaction(function () use ($request) {
+        // Fotos opcionales, elegidas antes de guardar.
+        $fotos = ArticuloFotos::migrada() ? ($request->validate(FotosArticulo::reglas(false), FotosArticulo::mensajes())['fotos'] ?? []) : [];
+        $articulo = DB::transaction(function () use ($request, $fotos) {
             $articulo = ArticuloInventario::create($this->datosArticulo($request));
             $this->guardarRelaciones($articulo, $request);
+            FotosArticulo::agregar($articulo, $fotos, $request->user());
 
             return $articulo;
         });
@@ -70,6 +75,7 @@ class ArticuloInventarioController extends Controller
 
         return Inertia::render('Inventario/Form', [
             'foto' => FotosDemo::para('modulo', $articulo->marcaCatalogo?->nombre ?? (string) $articulo->marca, $articulo->id),
+            'fotos' => FotosArticulo::deArticulos([$articulo->id])[$articulo->id] ?? [],
             'articulo' => [
                 'id' => $articulo->id,
                 'marca' => $articulo->marcaCatalogo ? ['id' => $articulo->marcaCatalogo->id, 'nombre' => $articulo->marcaCatalogo->nombre] : null,
@@ -182,6 +188,8 @@ class ArticuloInventarioController extends Controller
             'marcas' => Marca::orderBy('nombre')->get(['id', 'nombre']),
             'proveedores' => Proveedor::query()->where('activo', true)->orderBy('nombre')->get(['id', 'nombre']),
             'calidades' => ArticuloInventario::CALIDADES,
+            // Sin la migración no se ofrece la sección de fotos.
+            'max_fotos' => ArticuloFotos::migrada() ? FotosArticulo::MAXIMO : null,
             // Complemento P01: sin la migración no se ofrece el selector.
             'categorias' => P01Complemento::migrada() ? ArticuloInventario::CATEGORIAS : null,
             'categorias_libres' => ArticuloInventario::CATEGORIAS_LIBRES,

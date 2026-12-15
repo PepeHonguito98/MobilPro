@@ -35,4 +35,12 @@ return [
         ],
     ],
 
+    // Planillas de Google para clientes (Inventario › Planillas): una de repuestos y otra de equipos. La clave es el archivo de la cuenta de
+    // servicio, dentro de storage/app/private/google/ (no va a Git).
+    'google_sheets' => [
+        'planilla' => env('GOOGLE_SHEETS_PLANILLA'),
+        'planilla_equipos' => env('GOOGLE_SHEETS_PLANILLA_EQUIPOS'),
+        'clave' => env('GOOGLE_SHEETS_CLAVE', 'clave.json'),
+    ],
+
 ];

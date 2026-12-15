@@ -40,6 +40,8 @@ import Ganancia from '@/components/inventario/Ganancia';
 import MenuInventario from '@/components/inventario/MenuInventario';
 import ModoRecuento from '@/components/inventario/ModoRecuento';
 import type { ColumnaDisponible } from '@/components/inventario/MenuInventario';
+import PlanillaClientes from '@/components/inventario/PlanillaClientes';
+import type { EstadoPlanillas } from '@/components/inventario/PlanillaClientes';
 import NombreArticulo from '@/components/inventario/NombreArticulo';
 import { IconoCategoria, PestanasInventario } from '@/components/inventario/Unificado';
 import type { Clasificacion } from '@/components/inventario/Unificado';
@@ -93,6 +95,8 @@ type Props = {
     recuentos?: { abiertos: RecuentoAbierto[]; categorias: Record<string, string> } | null;
     /** Solo Socio y Programador: Σ costo × stock, Σ precio × stock y ganancia esperada de todo lo filtrado. */
     totales?: { costo: string; venta: string; ganancia: string; venta_total: string; sin_costo: number; unidades: number } | null;
+    /** Planilla de Google para clientes (null sin configurar o sin permiso). */
+    planilla?: EstadoPlanillas | null;
     /** Socio y Programador («inventario.valores»): modo edición de precio y costo con doble clic. */
     puede_valores?: boolean;
 };
@@ -244,7 +248,7 @@ function ModalEliminarRecuento({ recuento, onClose }: { recuento: RecuentoAbiert
     );
 }
 
-export default function Index({ articulos, marcas, filtros, columnas, categorias = null, clasificaciones = [], recuentos = null, totales = null, puede_valores = false }: Props) {
+export default function Index({ articulos, marcas, filtros, columnas, categorias = null, clasificaciones = [], recuentos = null, totales = null, planilla = null, puede_valores = false }: Props) {
     const clasificacion = filtros.clasificacion ?? 'repuestos';
     const nombreClasificacion = clasificaciones.find((c) => c.clave === clasificacion)?.texto ?? 'Repuestos';
     const [buscar, setBuscar] = useState(filtros.buscar);
@@ -364,7 +368,7 @@ export default function Index({ articulos, marcas, filtros, columnas, categorias
         ),
         subtitulo: a.codigos_tecnicos?.length ? a.codigos_tecnicos.slice(0, CODIGOS_RESUMEN).join(' · ') : undefined,
         icono: <IconoCategoria categoria={a.categoria} />,
-        imagen: a.foto?.url ?? null,
+        imagen: a.fotos[0]?.url ?? a.foto?.url ?? null,
         punto: { clase: ESTADOS[a.estado].punto, texto: `${ESTADOS[a.estado].texto} · stock ${a.stock}` },
         etiquetas: [
             ...(a.recuento === 'pendiente' ? [{ texto: 'Sin contar', clase: 'bg-red-100 text-red-700' }] : []),
@@ -453,7 +457,7 @@ export default function Index({ articulos, marcas, filtros, columnas, categorias
             <div id="listado-inventario" className="scroll-mt-20 rounded-2xl border border-gray-200 bg-white">
                 {/* Encabezado y filtros */}
                 <div className="flex flex-col gap-4 border-b border-gray-200 p-5 md:p-6">
-                    <div className="flex items-start justify-between gap-3">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
                         <div>
                             <h2 className="text-lg font-semibold text-gray-800">
                                 {categorias && filtros.categoria
@@ -464,7 +468,7 @@ export default function Index({ articulos, marcas, filtros, columnas, categorias
                             </h2>
                             <p className="text-sm text-gray-500">{articulos.total} registros</p>
                         </div>
-                        <div className="flex shrink-0 items-center gap-2">
+                        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
                             {puede_valores && (
                                 <button
                                     type="button"
@@ -487,6 +491,7 @@ export default function Index({ articulos, marcas, filtros, columnas, categorias
                                 </button>
                             )}
                             <SelectorVista modo={modo} onCambiar={setModo} />
+                            {planilla && <PlanillaClientes planilla={planilla} />}
                             <MenuInventario
                                 urlImportarHerramientas={puedeEditar ? route('panel.inventario.importar-herramientas') : null}
                                 urlNuevo={
@@ -574,6 +579,7 @@ export default function Index({ articulos, marcas, filtros, columnas, categorias
                                 <option value="disponible">Disponible</option>
                                 <option value="bajo">Stock bajo</option>
                                 <option value="sin_stock">Sin stock</option>
+                                <option value="inactivo">Inactivos</option>
                             </select>
                             <select
                                 value={filtros.compatibilidad}
@@ -691,16 +697,27 @@ export default function Index({ articulos, marcas, filtros, columnas, categorias
                                             <td
                                                 className={`sticky left-0 z-10 px-3 py-3 break-words group-hover:bg-gray-50 sm:px-4 ${a.recuento ? `${FONDO_RECUENTO[a.recuento]} border-l-4 ${a.recuento === 'contado' ? 'border-green-500' : 'border-red-500'}` : 'bg-white'}`}
                                             >
+                                                <div className="flex items-start gap-3">
+                                                {a.fotos[0] && (
+                                                    <img
+                                                        src={a.fotos[0].url}
+                                                        alt=""
+                                                        loading="lazy"
+                                                        decoding="async"
+                                                        className="size-11 shrink-0 rounded-lg border border-gray-200 object-cover"
+                                                    />
+                                                )}
                                                 {/* Abre la ficha (no el formulario): subrayado punteado como pista. */}
                                                 <button
                                                     type="button"
                                                     onClick={() => setDetalle(a)}
                                                     title="Ver ficha del artículo"
-                                                    className="cursor-pointer text-left underline decoration-gray-300 decoration-dotted underline-offset-4 hover:decoration-brand-500 focus-visible:rounded focus-visible:ring-2 focus-visible:ring-brand-500/30 focus-visible:outline-none"
+                                                    className="min-w-0 cursor-pointer text-left underline decoration-gray-300 decoration-dotted underline-offset-4 hover:decoration-brand-500 focus-visible:rounded focus-visible:ring-2 focus-visible:ring-brand-500/30 focus-visible:outline-none"
                                                 >
                                                     <CategoriaInsignia categoria={a.categoria} />
                                                     <NombreArticulo nombre={a.nombre} />
                                                 </button>
+                                                </div>
                                             </td>
                                             {ver('modelos_tecnicos') && (
                                                 <td className="px-3 py-3 align-top text-xs text-gray-500 sm:px-4">
@@ -875,7 +892,7 @@ export default function Index({ articulos, marcas, filtros, columnas, categorias
             {eliminarRecuento && <ModalEliminarRecuento recuento={eliminarRecuento} onClose={() => setEliminarRecuento(null)} />}
 
             <DetalleArticulo
-                articulo={detalle}
+                articulo={detalle && (articulos.data.find((a) => a.id === detalle.id) ?? detalle)}
                 volver={url}
                 onClose={() => setDetalle(null)}
                 precio={moneda}

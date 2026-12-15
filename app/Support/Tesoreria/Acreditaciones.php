@@ -55,6 +55,9 @@ final class Acreditaciones
         if ($cuentas->count() !== 2) {
             throw ValidationException::withMessages(['cuenta_origen_id' => 'Elegí cuentas financieras activas.']);
         }
+        if ($cuentas->contains(fn (CuentaFinanciera $c) => Cuentas::enDivisa($c))) {
+            throw ValidationException::withMessages(['cuenta_origen_id' => 'Las acreditaciones son entre cuentas en pesos: para una cuenta en divisa usá una transferencia.']);
+        }
         $cuentaComision = self::cuentaContable($d['cuenta_comision_id'] ?? null, $comision, 'cuenta_comision_id', 'la comisión');
         $cuentaRetencion = self::cuentaContable($d['cuenta_retencion_id'] ?? null, $retenciones, 'cuenta_retencion_id', 'las retenciones');
         $origen = $cuentas[$origenId];

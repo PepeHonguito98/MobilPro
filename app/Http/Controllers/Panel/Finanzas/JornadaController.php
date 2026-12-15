@@ -71,7 +71,7 @@ class JornadaController extends Controller
         if (! $cajero) {
             // Sin caja.cerrar: solo sus retiros pendientes (para cargar lo comprado).
             return Inertia::render('Finanzas/CajaDelDia', $extra + [
-                'solo_mis_retiros' => true, 'migrada' => $migrada, 'hoy' => Jornadas::hoy(), 'jornada' => null, 'efectivo_esperado' => '0.00', 'medios' => [],
+                'solo_mis_retiros' => true, 'migrada' => $migrada, 'hoy' => Jornadas::hoy(), 'jornada' => null, 'efectivo_esperado' => '0.00', 'cuentas_efectivo' => [], 'medios' => [],
                 'retiros_hoy' => [], 'pendientes' => [], 'recientes' => [], 'transferencias_pendientes' => [], 'categorias' => [],
                 'ahora' => now(CuentaCorriente::ZONA)->format('Y-m-d\TH:i'), 'demo' => ModoDemo::activo(),
             ]);
@@ -86,7 +86,10 @@ class JornadaController extends Controller
             'hoy' => Jornadas::hoy(),
             'jornada' => $hoy ? self::jornada($hoy, $u) : null,
             'efectivo_esperado' => $saldos[Jornadas::EFECTIVO] ?? '0.00',
-            'medios' => $saldos->except(Jornadas::EFECTIVO)->map(fn ($saldo, $m) => ['medio' => $m, 'nombre' => MedioPago::nombre($m), 'esperado' => $saldo])->values(),
+            // Cuentas de efectivo que se cuentan al abrir y al cerrar.
+            'cuentas_efectivo' => $migrada ? Jornadas::cuentasEfectivo() : [],
+            // Transferencias y tarjetas: solo para quien supervisa (los demás no acceden a esos saldos).
+            'medios' => ! $supervisa ? [] : $saldos->except(Jornadas::EFECTIVO)->map(fn ($saldo, $m) => ['medio' => $m, 'nombre' => MedioPago::nombre($m), 'esperado' => $saldo])->values(),
             'retiros_hoy' => $migrada ? RetiroCaja::query()->with(['responsable:id,name', 'rendiciones.articulo'])->whereDate('fecha', Jornadas::hoy())->orderByDesc('fecha')->orderByDesc('id')->get()
                 ->map(fn (RetiroCaja $r) => self::retiro($r, $u))->values() : [],
             'pendientes' => $migrada && $supervisa ? RetiroCaja::query()->with(['responsable:id,name', 'rendiciones.articulo'])->whereNull('rendido_at')->whereNull('anulado_at')->orderBy('fecha')->limit(100)->get()
@@ -94,7 +97,7 @@ class JornadaController extends Controller
             'recientes' => $migrada ? JornadaCaja::query()->with(['medios', 'cerradaPor:id,name'])->orderByDesc('fecha')->limit(15)->get()->map(fn (JornadaCaja $j) => [
                 'id' => $j->id, 'fecha' => $j->fecha->format('d/m/Y'), 'estado' => $j->estado, 'estado_texto' => JornadaCaja::ESTADOS[$j->estado] ?? $j->estado,
                 'cerrada_por' => $j->cerradaPor?->name, 'efectivo_diferencia' => self::importe($j->getRawOriginal('efectivo_diferencia')),
-                'medios' => $j->medios->map(fn (JornadaCajaMedio $m) => ['id' => $m->id, 'nombre' => MedioPago::nombre($m->medio), 'esperado' => self::importe($m->getRawOriginal('esperado')),
+                'medios' => ! $supervisa ? [] : $j->medios->map(fn (JornadaCajaMedio $m) => ['id' => $m->id, 'nombre' => MedioPago::nombre($m->medio), 'esperado' => self::importe($m->getRawOriginal('esperado')),
                     'contado' => self::importe($m->getRawOriginal('contado')), 'diferencia' => self::importe($m->getRawOriginal('diferencia')), 'estado' => $m->estado])->values(),
             ])->values() : [],
             // Transferencias que «llegan más tarde» y nadie confirmó todavía (de ventas y órdenes).
@@ -107,7 +110,13 @@ class JornadaController extends Controller
 
     public function abrir(Request $request): RedirectResponse
     {
-        $d = $request->validate(['contado' => ['required', 'string', 'max:20'], 'observaciones' => ['nullable', 'string', 'max:500']]);
+        $d = $request->validate([
+            // Contado por cuenta de efectivo (con una sola, alcanza «contado»).
+            'cuentas' => ['array'], 'cuentas.*' => ['nullable', 'string', 'max:20'],
+            'contado' => ['required_without:cuentas', 'nullable', 'string', 'max:20'],
+            'observaciones' => ['nullable', 'string', 'max:500'],
+            'ajustar' => ['boolean'],
+        ], ['contado.required_without' => 'Escribí el efectivo contado.']);
         Jornadas::abrir($d, $request->user());
 
         return back()->with('success', 'Caja abierta.');
@@ -123,12 +132,13 @@ class JornadaController extends Controller
     public function cerrar(Request $request): RedirectResponse
     {
         $d = $request->validate([
-            'efectivo_contado' => ['required', 'string', 'max:20'],
+            'cuentas' => ['array'], 'cuentas.*' => ['nullable', 'string', 'max:20'],
+            'efectivo_contado' => ['required_without:cuentas', 'nullable', 'string', 'max:20'],
             'observaciones' => ['nullable', 'string', 'max:500'],
             'ajustar' => ['boolean'],
             'medios' => ['array'],
             'medios.*' => ['nullable', 'string', 'max:20'],
-        ], ['efectivo_contado.required' => 'El cierre del efectivo es obligatorio: escribí lo contado.']);
+        ], ['efectivo_contado.required_without' => 'El cierre del efectivo es obligatorio: escribí lo contado.']);
         Jornadas::cerrar($d, $request->user());
 
         return back()->with('success', 'Caja cerrada.');
@@ -271,12 +281,12 @@ class JornadaController extends Controller
             'id' => $j->id, 'estado' => $j->estado, 'estado_texto' => JornadaCaja::ESTADOS[$j->estado] ?? $j->estado,
             'apertura' => $j->apertura_at === null ? null : ['hora' => self::hora($j->apertura_at), 'por' => $j->abiertaPor?->name,
                 'esperado' => self::importe($j->getRawOriginal('apertura_esperado')), 'contado' => self::importe($j->getRawOriginal('apertura_contado')),
-                'diferencia' => self::importe($j->getRawOriginal('apertura_diferencia')), 'observaciones' => $j->apertura_observaciones],
+                'diferencia' => self::importe($j->getRawOriginal('apertura_diferencia')), 'observaciones' => $j->apertura_observaciones] + self::detalle($j, 'apertura'),
             'cierre_iniciado' => $j->cierre_iniciado_at === null ? null : ['hora' => self::hora($j->cierre_iniciado_at), 'por' => $j->iniciadaPor?->name, 'soy_yo' => (int) $j->cierre_iniciado_por === $yo],
             'desbloqueo' => $j->desbloqueado_at === null ? null : ['hora' => self::hora($j->desbloqueado_at), 'por' => $j->desbloqueadaPor?->name],
             'cierre' => $j->cerrada_at === null ? null : ['hora' => self::hora($j->cerrada_at), 'por' => $j->cerradaPor?->name,
                 'esperado' => self::importe($j->getRawOriginal('efectivo_esperado')), 'contado' => self::importe($j->getRawOriginal('efectivo_contado')),
-                'diferencia' => self::importe($j->getRawOriginal('efectivo_diferencia')), 'observaciones' => $j->cierre_observaciones],
+                'diferencia' => self::importe($j->getRawOriginal('efectivo_diferencia')), 'observaciones' => $j->cierre_observaciones] + self::detalle($j, 'cierre'),
             // Cancelar lo hecho por error: quien lo hizo, el mismo día, o un socio.
             'puede_anular_apertura' => $j->apertura_at !== null && $j->estado === 'abierta' && $autor($j->apertura_por),
             'puede_cancelar_cierre' => $j->estado === 'cerrando' && $autor($j->cierre_iniciado_por),
@@ -288,6 +298,18 @@ class JornadaController extends Controller
                 'usuario' => $e->usuario?->name, 'motivo' => $e->motivo,
             ])->values(),
         ];
+    }
+
+    /**
+     * Detalle por cuenta de efectivo y si la diferencia quedó registrada como ajuste.
+     *
+     * @return array{cuentas: list<array<string, string>>, ajustado: bool}
+     */
+    private static function detalle(JornadaCaja $j, string $accion): array
+    {
+        $datos = Jornadas::ultimoEvento($j, $accion)?->datos ?? [];
+
+        return ['cuentas' => $datos['cuentas'] ?? [], 'ajustado' => ($datos['ajustes'] ?? []) !== [] || ($datos['ajuste_movimiento_id'] ?? null) !== null];
     }
 
     /** @return array<string, mixed> */

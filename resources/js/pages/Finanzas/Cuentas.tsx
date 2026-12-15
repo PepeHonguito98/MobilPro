@@ -18,7 +18,9 @@ import type { Flujo } from '@/components/finanzas/FlujoEfectivo';
 import SelectorCuentas from '@/components/finanzas/SelectorCuentas';
 import type { CuentaSeleccion } from '@/components/finanzas/SelectorCuentas';
 import AdminLayout from '@/layouts/AdminLayout';
-import { soloImporte } from '@/lib/importe';
+import { cotizacionPropuesta, enMoneda } from '@/components/finanzas/Divisa';
+import type { DivisaOpcion } from '@/components/finanzas/Divisa';
+import { normalizarImporte, soloImporte } from '@/lib/importe';
 import { usePuede } from '@/lib/permisos';
 import { moneda } from '@/types/clientes';
 
@@ -36,7 +38,14 @@ type Cuenta = {
     identificador: string | null;
     orden: number;
     activa: boolean;
+    /** En la moneda de la cuenta: pesos o la cantidad en su divisa. */
     saldo: string;
+    /** ARS o el código de la divisa en que se lleva la cuenta. */
+    moneda?: string;
+    /** Cuenta en divisa: pesos de su libro (lo que costó lo que tiene). */
+    saldo_pesos_libro?: string | null;
+    /** Con movimientos, la moneda no se cambia. */
+    con_movimientos?: boolean;
     cuenta_contable: string | null;
     alias?: string | null;
     cbu?: string | null;
@@ -90,6 +99,8 @@ type Props = {
     paleta: string[];
     /** Saldo sin cuenta asignada por medio (solo los distintos de cero), para pasarlo a las cuentas del sistema. */
     sin_asignar: SinAsignar[];
+    /** Divisas activas con su valor cargado (moneda de una cuenta nueva y cotización al transferir). */
+    divisas?: DivisaOpcion[];
 };
 
 type SinAsignar = { medio: string; texto: string; cuenta: string; saldo: string; movimientos: number };
@@ -157,7 +168,21 @@ export default function Cuentas(p: Props) {
     const [eliminarEntidad, setEliminarEntidad] = useState<Entidad | null>(null);
     const avatarActivo = Boolean(usePage().props.avatar?.activo);
     const activas = p.cuentas.filter((c) => c.activa);
-    const opcionesCuentas = activas.map((c) => ({ valor: String(c.id), texto: `${c.nombre} (${c.medio_texto})` }));
+    // Acreditaciones y aportes o retiros de socios van en pesos; las transferencias admiten cuentas en divisa.
+    const enPesos = (c: Cuenta) => (c.moneda ?? 'ARS') === 'ARS';
+    const opcionesCuentas = activas.filter(enPesos).map((c) => ({ valor: String(c.id), texto: `${c.nombre} (${c.medio_texto})` }));
+    const opcionesTransferir = activas.map((c) => ({
+        valor: String(c.id),
+        texto: `${c.nombre} (${enPesos(c) ? c.medio_texto : c.moneda})`,
+        moneda: c.moneda ?? 'ARS',
+    }));
+    const enDivisas = p.cuentas.filter((c) => !enPesos(c));
+    const grupos = [
+        { titulo: 'Cuentas en pesos', cuentas: p.cuentas.filter(enPesos) },
+        { titulo: 'Cuentas en divisas', cuentas: enDivisas },
+    ].filter((g) => g.cuentas.length > 0);
+    // Saldo en pesos de una cuenta en divisa, al valor actual cargado en Divisas (null: sin valor o sin saldo).
+    const convertido = (c: Cuenta) => p.seleccion.find((s) => s.id === c.id && s.valor !== null && Number(s.saldo_moneda) !== 0)?.saldo ?? null;
     const cerrar = () => setModo(null);
 
     if (!p.disponible) {
@@ -232,8 +257,13 @@ export default function Cuentas(p: Props) {
                         Todavía no hay cuentas. Se crean a mano (caja, bancos, billeteras, procesadores): el sistema no trae ninguna ni saldos iniciales.
                     </p>
                 ) : (
+                    grupos.map((g) => (
+                    <div key={g.titulo} role="group" aria-label={g.titulo}>
+                    {enDivisas.length > 0 && (
+                        <h3 className="border-y border-gray-100 bg-gray-50 px-4 py-1.5 text-xs font-semibold text-gray-600">{g.titulo}</h3>
+                    )}
                     <ul className="divide-y divide-gray-100">
-                        {p.cuentas.map((c) => (
+                        {g.cuentas.map((c) => (
                             <li key={c.id} className={`flex flex-wrap items-center justify-between gap-2 px-4 py-3 ${c.activa ? '' : 'opacity-60'}`}>
                                 <div className="min-w-0">
                                     <p className="flex items-center gap-1.5 text-sm font-medium text-gray-800">
@@ -261,7 +291,19 @@ export default function Cuentas(p: Props) {
                                     </p>
                                 </div>
                                 <div className="flex items-center gap-3">
-                                    <span className="text-sm font-semibold tabular-nums">{moneda(c.saldo)}</span>
+                                    <span className="text-right">
+                                        <span className="block text-sm font-semibold tabular-nums">{enMoneda(c.moneda, c.saldo)}</span>
+                                        {convertido(c) !== null && (
+                                            <span className="block text-xs text-gray-600 tabular-nums" title="Al valor actual cargado en Divisas">
+                                                = {moneda(convertido(c) ?? '0')}
+                                            </span>
+                                        )}
+                                        {c.saldo_pesos_libro != null && Number(c.saldo) !== 0 && (
+                                            <span className="block text-[11px] text-gray-500 tabular-nums" title="Lo que costó en pesos la divisa que hay en la cuenta (promedio)">
+                                                costó {moneda(c.saldo_pesos_libro)}
+                                            </span>
+                                        )}
+                                    </span>
                                     {c.activa && puede('finanzas.registrar') && (
                                         <button type="button" className="text-xs font-medium text-brand-600 hover:underline" onClick={() => setCierre(c)}>
                                             Cerrar caja
@@ -322,6 +364,8 @@ export default function Cuentas(p: Props) {
                             </li>
                         ))}
                     </ul>
+                    </div>
+                    ))
                 )}
                 <p className="border-t border-gray-100 px-4 py-2 text-xs text-gray-500">
                     El saldo es lo registrado en el libro de caja para cada cuenta. Los movimientos sin cuenta asignada siguen en la cuenta de su medio de pago.
@@ -494,9 +538,11 @@ export default function Cuentas(p: Props) {
             </section>
 
             {modo === 'entidad' && <ModalEntidad tipos={p.entidad_tipos} onClose={cerrar} />}
-            {modo === 'cuenta' && <ModalCuenta tipos={p.cuenta_tipos} entidades={p.entidades.filter((e) => e.activa)} paleta={p.paleta} onClose={cerrar} />}
+            {modo === 'cuenta' && (
+                <ModalCuenta tipos={p.cuenta_tipos} entidades={p.entidades.filter((e) => e.activa)} paleta={p.paleta} divisas={p.divisas ?? []} onClose={cerrar} />
+            )}
             {modo === 'socio' && <ModalSocio usuarios={p.usuarios_socio} onClose={cerrar} />}
-            {modo === 'transferir' && <ModalTransferir cuentas={opcionesCuentas} onClose={cerrar} />}
+            {modo === 'transferir' && <ModalTransferir cuentas={opcionesTransferir} divisas={p.divisas ?? []} onClose={cerrar} />}
             {modo === 'acreditar' && <ModalAcreditar cuentas={opcionesCuentas} cargos={p.cuentas_cargo} onClose={cerrar} />}
             {modo === 'movsocio' && (
                 <ModalSocioMovimiento
@@ -509,6 +555,7 @@ export default function Cuentas(p: Props) {
             {cierre && <ModalCierre cuenta={cierre} onClose={() => setCierre(null)} />}
             {editar && (
                 <ModalEditarCuenta
+                    divisas={p.divisas ?? []}
                     cuenta={editar}
                     entidades={p.entidades}
                     paleta={p.paleta}
@@ -1183,8 +1230,21 @@ function ModalEditarSocio({
     );
 }
 
-function ModalCuenta({ tipos, entidades, paleta, onClose }: { tipos: Op[]; entidades: Entidad[]; paleta: string[]; onClose: () => void }) {
+function ModalCuenta({
+    tipos,
+    entidades,
+    paleta,
+    divisas,
+    onClose,
+}: {
+    tipos: Op[];
+    entidades: Entidad[];
+    paleta: string[];
+    divisas: DivisaOpcion[];
+    onClose: () => void;
+}) {
     const f = useForm({ nombre: '', tipo: tipos[0]?.valor ?? 'efectivo', entidad_id: '', identificador: '',
+        moneda: 'ARS',
         color: '',
         alias: '',
         cbu: '',
@@ -1207,6 +1267,7 @@ function ModalCuenta({ tipos, entidades, paleta, onClose }: { tipos: Op[]; entid
                         </select>
                     </Campo>
                 </div>
+                <CampoMoneda valor={f.data.moneda} divisas={divisas} error={f.errors.moneda} onChange={(v) => f.setData('moneda', v)} />
                 <CampoColor valor={f.data.color} paleta={paleta} error={f.errors.color} onChange={(v) => f.setData('color', v)} />
                 <CamposAliasCbu f={f} />
                 <p className="text-xs text-gray-500">
@@ -1215,6 +1276,47 @@ function ModalCuenta({ tipos, entidades, paleta, onClose }: { tipos: Op[]; entid
                 <Pie enviando={f.processing} onClose={onClose} texto="Crear cuenta" onEnviar={() => f.post(route('panel.finanzas.cuentas.store'), { preserveScroll: true, onSuccess: onClose })} />
             </div>
         </Modal>
+    );
+}
+
+/** Moneda en que se lleva la cuenta: pesos o una divisa activa. Con movimientos ya no se cambia. */
+function CampoMoneda({
+    valor,
+    divisas,
+    fija = false,
+    error,
+    onChange,
+}: {
+    valor: string;
+    divisas: DivisaOpcion[];
+    fija?: boolean;
+    error?: string;
+    onChange: (v: string) => void;
+}) {
+    if (divisas.length === 0 && valor === 'ARS') return null;
+    return (
+        <Campo
+            label="Moneda"
+            ayuda={fija ? 'La cuenta ya tiene movimientos: su moneda no se cambia. Para otra moneda, creá una cuenta nueva.' : undefined}
+            error={error}
+        >
+            <select value={valor} disabled={fija} onChange={(e) => onChange(e.target.value)} className={inputClase}>
+                <option value="ARS">Pesos</option>
+                {divisas.map((d) => (
+                    <option key={d.codigo} value={d.codigo}>
+                        {d.nombre} ({d.codigo})
+                    </option>
+                ))}
+                {/* Divisa desactivada después de crear la cuenta. */}
+                {valor !== 'ARS' && !divisas.some((d) => d.codigo === valor) && <option value={valor}>{valor}</option>}
+            </select>
+            {valor !== 'ARS' && !fija && (
+                <span className="mt-1 block text-xs text-gray-500">
+                    Su saldo se ve en {valor}, sin convertir. El dinero entra y sale con transferencias (comprar o vender divisa), ingresos, ajustes y
+                    pagos. No puede ser la cuenta por defecto de un medio de pago.
+                </span>
+            )}
+        </Campo>
     );
 }
 
@@ -1327,10 +1429,11 @@ function CamposAliasCbu({
 /** Edita nombre, entidad y datos de la cuenta (el tipo y el medio no cambian, salvo en MODO AVATAR). */
 function ModalEditarCuenta({
     cuenta,
-    entidades, paleta, onClose }: {
+    entidades, paleta, divisas, onClose }: {
     cuenta: Cuenta;
-    entidades: Entidad[]; paleta: string[]; onClose: () => void }) {
+    entidades: Entidad[]; paleta: string[]; divisas: DivisaOpcion[]; onClose: () => void }) {
     const f = useForm({ nombre: cuenta.nombre,
+        moneda: cuenta.moneda ?? 'ARS',
         color: cuenta.color_elegido ?? '',
         entidad_id: cuenta.entidad_id ? String(cuenta.entidad_id) : '',
         identificador: cuenta.identificador ?? '',
@@ -1368,6 +1471,15 @@ function ModalEditarCuenta({
                         </select>
                     </Campo>
                 </div>
+                {!cuenta.sistema && (
+                    <CampoMoneda
+                        valor={f.data.moneda}
+                        divisas={divisas}
+                        fija={cuenta.con_movimientos}
+                        error={f.errors.moneda}
+                        onChange={(v) => f.setData('moneda', v)}
+                    />
+                )}
                 <CampoColor valor={f.data.color} paleta={paleta} porDefecto={cuenta.color} error={f.errors.color} onChange={(v) => f.setData('color', v)} />
                 <CamposAliasCbu f={f} />
                 <Campo
@@ -1446,8 +1558,29 @@ function ModalSocio({
     );
 }
 
-function ModalTransferir({ cuentas, onClose }: { cuentas: Op[]; onClose: () => void }) {
-    const f = useForm({ cuenta_origen_id: cuentas[0]?.valor ?? '', cuenta_destino_id: cuentas[1]?.valor ?? '', importe: '', observaciones: '' });
+function ModalTransferir({ cuentas, divisas, onClose }: { cuentas: (Op & { moneda: string })[]; divisas: DivisaOpcion[]; onClose: () => void }) {
+    const f = useForm({
+        cuenta_origen_id: cuentas[0]?.valor ?? '',
+        cuenta_destino_id: cuentas[1]?.valor ?? '',
+        importe: '',
+        cantidad_origen: '',
+        cantidad_destino: '',
+        observaciones: '',
+    });
+    const origen = cuentas.find((c) => c.valor === f.data.cuenta_origen_id)?.moneda ?? 'ARS';
+    const destino = cuentas.find((c) => c.valor === f.data.cuenta_destino_id)?.moneda ?? 'ARS';
+    const mismaMoneda = origen === destino;
+    // Cotización resultante (pesos por unidad) de una compra o venta de divisa.
+    const divisa = origen !== 'ARS' ? origen : destino;
+    const cantidad = Number(normalizarImporte(origen !== 'ARS' ? f.data.cantidad_origen : f.data.cantidad_destino));
+    const pesos = Number(normalizarImporte(f.data.importe));
+    const cotizacion = !mismaMoneda && cantidad > 0 && pesos > 0 ? pesos / cantidad : null;
+    const usarCotizacion = () => {
+        const valor = Number(normalizarImporte(cotizacionPropuesta(divisas, divisa)));
+        if (valor > 0 && cantidad > 0) {
+            f.setData('importe', (Math.round(valor * cantidad * 100) / 100).toFixed(2).replace('.', ','));
+        }
+    };
     return (
         <Modal abierto titulo="Transferir entre cuentas" onClose={onClose}>
             <div className="space-y-3">
@@ -1463,7 +1596,48 @@ function ModalTransferir({ cuentas, onClose }: { cuentas: Op[]; onClose: () => v
                         </select>
                     </Campo>
                 </div>
-                <Importe label="Importe" valor={f.data.importe} onChange={(v) => f.setData('importe', v)} error={f.errors.importe} />
+                {origen !== 'ARS' && (
+                    <Importe
+                        label={`Sale (${origen})`}
+                        valor={f.data.cantidad_origen}
+                        onChange={(v) => f.setData('cantidad_origen', v)}
+                        error={f.errors.cantidad_origen ?? (f.errors as Record<string, string | undefined>).importe_moneda}
+                    />
+                )}
+                {destino !== 'ARS' && !mismaMoneda && (
+                    <Importe label={`Entra (${destino})`} valor={f.data.cantidad_destino} onChange={(v) => f.setData('cantidad_destino', v)} error={f.errors.cantidad_destino} />
+                )}
+                {mismaMoneda && origen !== 'ARS' && f.errors.importe && (
+                    <p className="text-sm text-red-700" role="alert">
+                        {f.errors.importe}
+                    </p>
+                )}
+                {(origen === 'ARS' || destino === 'ARS' || !mismaMoneda) && (
+                    <Importe
+                        label={
+                            mismaMoneda ? 'Importe' : origen === 'ARS' ? 'Pesos que salen' : destino === 'ARS' ? 'Pesos que entran' : 'Valor en pesos de la operación'
+                        }
+                        valor={f.data.importe}
+                        onChange={(v) => f.setData('importe', v)}
+                        error={f.errors.importe}
+                    />
+                )}
+                {!mismaMoneda && (
+                    <p className="text-xs text-gray-600">
+                        {cotizacion === null
+                            ? `Cargá la cantidad de ${divisa} y los pesos: la cotización resulta de los dos.`
+                            : `Cotización: ${moneda(cotizacion.toFixed(2))} por ${divisa}.`}{' '}
+                        {cotizacionPropuesta(divisas, divisa) !== '' && cantidad > 0 && (
+                            <button type="button" className="font-medium text-brand-600 hover:underline" onClick={usarCotizacion}>
+                                Usar la cargada en Divisas ({moneda(normalizarImporte(cotizacionPropuesta(divisas, divisa)))})
+                            </button>
+                        )}
+                        {origen !== 'ARS' && ' Lo que sale de la divisa se da de baja a lo que costó; la diferencia va a «Diferencia de cambio».'}
+                    </p>
+                )}
+                {mismaMoneda && origen !== 'ARS' && (
+                    <p className="text-xs text-gray-600">Pasa al valor en pesos que tenía en la cuenta de origen (sin diferencia de cambio).</p>
+                )}
                 <Campo label="Observaciones (opcional)" error={f.errors.observaciones}>
                     <input value={f.data.observaciones} onChange={(e) => f.setData('observaciones', e.target.value)} className={inputClase} maxLength={500} />
                 </Campo>
@@ -1570,8 +1744,8 @@ function ModalCierre({ cuenta, onClose }: { cuenta: Cuenta; onClose: () => void 
     return (
         <Modal abierto titulo={`Cerrar caja: ${cuenta.nombre}`} onClose={onClose}>
             <div className="space-y-3">
-                <p className="text-sm text-gray-600">El sistema registra {moneda(cuenta.saldo)}. Contá lo que hay realmente y cargalo.</p>
-                <Importe label="Saldo contado" valor={f.data.saldo_contado} onChange={(v) => f.setData('saldo_contado', v)} error={f.errors.saldo_contado} />
+                <p className="text-sm text-gray-600">El sistema registra {enMoneda(cuenta.moneda, cuenta.saldo)}. Contá lo que hay realmente y cargalo.</p>
+                <Importe label={cuenta.moneda && cuenta.moneda !== 'ARS' ? `Saldo contado (${cuenta.moneda})` : 'Saldo contado'} valor={f.data.saldo_contado} onChange={(v) => f.setData('saldo_contado', v)} error={f.errors.saldo_contado} />
                 <Campo label="Motivo de la diferencia (obligatorio si hay)" error={f.errors.observaciones}>
                     <input value={f.data.observaciones} onChange={(e) => f.setData('observaciones', e.target.value)} className={inputClase} maxLength={500} />
                 </Campo>

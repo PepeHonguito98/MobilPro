@@ -39,7 +39,7 @@ class AperturaController extends Controller
             'impacto' => $disponible && $inicio === null && preg_match('/^\d{4}-\d{2}-\d{2}$/', $fecha) ? Contabilidad::impactoDeInicio($fecha) : null,
             'fecha' => $fecha,
             'apertura' => $apertura === null ? null : ['numero' => $apertura->numero, 'total' => Dinero::normalizar((string) $apertura->getRawOriginal('total')), 'fecha' => $apertura->fecha->format('d/m/Y')],
-            'cuentas_financieras' => $inicio === null || $apertura !== null ? [] : collect(Cuentas::listar(true))->map(fn ($c) => ['valor' => (string) $c['id'], 'texto' => "{$c['nombre']} ({$c['medio_texto']})"])->values(),
+            'cuentas_financieras' => $inicio === null || $apertura !== null ? [] : collect(Cuentas::listar(true))->filter(fn ($c) => $c['moneda'] === 'ARS')->map(fn ($c) => ['valor' => (string) $c['id'], 'texto' => "{$c['nombre']} ({$c['medio_texto']})"])->values(),
             'cuentas' => $inicio === null || $apertura !== null ? [] : CuentaContable::query()->where('imputable', true)->where('activa', true)->where('codigo', 'not like', '1.1%')
                 ->orderBy('codigo')->get(['id', 'codigo', 'nombre'])->map(fn ($c) => ['valor' => (string) $c->id, 'texto' => "{$c->codigo} · {$c->nombre}"])->values(),
             'demo' => ModoDemo::activo(),

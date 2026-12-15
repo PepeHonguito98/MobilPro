@@ -15,7 +15,9 @@ use App\Support\Avatar\Socios as SociosAvatar;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
 use App\Support\Demo\ModoDemo;
+use App\Support\Esquema\DivisasDinero;
 use App\Support\Esquema\Etapa1Tesoreria;
+use App\Support\Finanzas\Divisas;
 use App\Support\Finanzas\Informes;
 use App\Support\Finanzas\SeleccionCuentas;
 use App\Support\Finanzas\Tesoreria;
@@ -77,6 +79,8 @@ class CuentasController extends Controller
             // Saldo sin cuenta asignada por medio, para pasarlo a las cuentas del sistema.
             'sin_asignar' => CuentaDesconocida::sinAsignar(),
             'paleta' => Cuentas::PALETA,
+            // Divisas activas: moneda de una cuenta nueva y cotización propuesta al transferir.
+            'divisas' => $migrada && DivisasDinero::migrada() ? Divisas::opciones() : [],
         ]);
     }
 
@@ -146,14 +150,14 @@ class CuentasController extends Controller
 
     public function cuentaStore(Request $request): RedirectResponse
     {
-        Cuentas::crearCuenta($request->only('nombre', 'tipo', 'entidad_id', 'medio', 'identificador', 'orden', 'alias', 'cbu', 'titular', 'color'), $request->user());
+        Cuentas::crearCuenta($request->only('nombre', 'tipo', 'entidad_id', 'medio', 'identificador', 'orden', 'alias', 'cbu', 'titular', 'color', 'moneda'), $request->user());
 
         return back()->with('success', 'Cuenta agregada. Todavía no tiene saldo: se carga con el inicio de la contabilidad.');
     }
 
     public function cuentaUpdate(Request $request, CuentaFinanciera $cuenta): RedirectResponse
     {
-        Cuentas::actualizarCuenta($cuenta, $request->only('nombre', 'entidad_id', 'identificador', 'orden', 'activa', 'alias', 'cbu', 'titular', 'color'), $request->user());
+        Cuentas::actualizarCuenta($cuenta, $request->only('nombre', 'entidad_id', 'identificador', 'orden', 'activa', 'alias', 'cbu', 'titular', 'color', 'moneda'), $request->user());
 
         return back()->with('success', 'Cuenta guardada.');
     }
@@ -186,10 +190,12 @@ class CuentasController extends Controller
     public function transferir(Request $request): RedirectResponse
     {
         $d = $request->validate([
-            'cuenta_origen_id' => ['required', 'integer'], 'cuenta_destino_id' => ['required', 'integer'], 'importe' => ['required', 'string', 'max:20'],
+            'cuenta_origen_id' => ['required', 'integer'], 'cuenta_destino_id' => ['required', 'integer'], 'importe' => ['nullable', 'string', 'max:20'],
+            // Divisas: cantidad que sale (cuenta de origen en divisa) y que entra (cuenta de destino en otra moneda).
+            'cantidad_origen' => ['nullable', 'string', 'max:20'], 'cantidad_destino' => ['nullable', 'string', 'max:20'],
             'observaciones' => ['nullable', 'string', 'max:500'], 'fecha' => ['nullable', 'date_format:Y-m-d\TH:i'],
         ]);
-        $d['importe'] = Dinero::desdeEntrada($d['importe']) ?? '0';
+        $d['importe'] = Dinero::desdeEntrada($d['importe'] ?? '') ?? '0';
         Tesoreria::transferencia($d, $request->user());
 
         return back()->with('success', 'Transferencia registrada.');

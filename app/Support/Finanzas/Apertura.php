@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Support\Actividad\RegistroActividad;
 use App\Support\Clientes\Dinero;
 use App\Support\Esquema\Etapa1Tesoreria;
+use App\Support\Tesoreria\Cuentas;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -53,6 +54,9 @@ final class Apertura
             $cuenta = CuentaFinanciera::query()->where('activa', true)->find((int) ($d['cuenta_financiera_id'] ?? 0));
             if ($cuenta === null) {
                 throw ValidationException::withMessages(["dinero.{$i}" => 'Elegí una cuenta financiera activa.']);
+            }
+            if (Cuentas::enDivisa($cuenta)) {
+                throw ValidationException::withMessages(["dinero.{$i}" => "«{$cuenta->nombre}» es en {$cuenta->moneda}: su saldo inicial se carga como un ingreso en esa divisa."]);
             }
             $lineas[] = [$cuenta->cuenta_contable_id, $importe, '0', "Saldo inicial: {$cuenta->nombre}"];
             $movimientos[] = [$cuenta, $importe];

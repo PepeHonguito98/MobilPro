@@ -11,8 +11,11 @@ use App\Support\Actividad\RegistroActividad;
 use App\Support\Clientes\Dinero;
 use App\Support\Esquema\CuentasAliasCbu;
 use App\Support\Esquema\CuentasColor;
+use App\Support\Esquema\DivisasDinero;
 use App\Support\Esquema\Etapa1Tesoreria;
+use App\Support\Finanzas\Caja;
 use App\Support\Finanzas\Contabilidad;
+use App\Support\Finanzas\Divisas;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -61,6 +64,11 @@ final class Cuentas
             'identificador' => ['nullable', 'string', 'max:80'],
             'orden' => ['nullable', 'integer', 'between:0,9999'],
             'color' => ['nullable', 'string', 'regex:/^#[0-9a-fA-F]{6}$/'],
+            'moneda' => ['nullable', 'string', function (string $campo, mixed $valor, \Closure $falla) {
+                if ($valor !== null && $valor !== Divisas::PRINCIPAL && ! (DivisasDinero::migrada() && Divisas::activa((string) $valor))) {
+                    $falla('Elegí pesos o una divisa activa.');
+                }
+            }],
         ], [
             'color.regex' => 'Elegí un color válido.',
             'nombre.unique' => 'Ya existe una cuenta con ese nombre.',
@@ -105,18 +113,20 @@ final class Cuentas
         $datos = self::validar($d, null, $sistema);
         $medio = $datos['medio'] ?? (self::TIPOS[$datos['tipo']]['medio'] ?? CuentaDesconocida::MEDIO);
         self::exigirMedio($medio);
+        // Divisas: la cuenta puede llevarse en una divisa cargada (las del sistema siempre en pesos).
+        $moneda = $sistema ? Divisas::PRINCIPAL : (string) ($datos['moneda'] ?? Divisas::PRINCIPAL);
 
-        return DB::transaction(function () use ($datos, $medio, $u) {
+        return DB::transaction(function () use ($datos, $medio, $u, $moneda) {
             $contable = CuentaContable::create([
                 'codigo' => self::siguienteCodigo(), 'nombre' => trim($datos['nombre']), 'tipo' => 'activo',
                 'imputable' => true, 'activa' => true, 'sistema' => false,
             ]);
             $c = CuentaFinanciera::create([
                 'entidad_id' => $datos['entidad_id'] ?? null, 'nombre' => trim($datos['nombre']), 'tipo' => $datos['tipo'], 'medio' => $medio,
-                'cuenta_contable_id' => $contable->id, 'identificador' => $datos['identificador'] ?? null, 'moneda' => 'ARS',
+                'cuenta_contable_id' => $contable->id, 'identificador' => $datos['identificador'] ?? null, 'moneda' => $moneda,
                 'activa' => true, 'orden' => (int) ($datos['orden'] ?? 0),
             ] + self::aliasCbu($datos) + self::color($datos));
-            self::registrar('cuenta_financiera_creada', "Cuenta financiera «{$c->nombre}» creada (cuenta contable {$contable->codigo})", $u);
+            self::registrar('cuenta_financiera_creada', "Cuenta financiera «{$c->nombre}» creada (cuenta contable {$contable->codigo}".($moneda === Divisas::PRINCIPAL ? '' : ", en {$moneda}").')', $u);
 
             return $c;
         });
@@ -133,6 +143,16 @@ final class Cuentas
         }
         $datos = self::validar($d + ['tipo' => $c->tipo], $c, $sistema);
         $activa = array_key_exists('activa', $d) ? (bool) $d['activa'] : $c->activa;
+        // Divisas: la moneda se cambia solo mientras la cuenta no tenga movimientos ni sea la cuenta por defecto de un medio.
+        $moneda = $sistema || ! array_key_exists('moneda', $datos) || $datos['moneda'] === null ? $c->moneda : (string) $datos['moneda'];
+        if ($moneda !== $c->moneda) {
+            if (DB::table('caja_movimientos')->where('cuenta_financiera_id', $c->id)->exists()) {
+                throw ValidationException::withMessages(['moneda' => 'La cuenta ya tiene movimientos: su moneda no se cambia.']);
+            }
+            if ($moneda !== Divisas::PRINCIPAL && DB::table('medio_cuenta')->where('cuenta_financiera_id', $c->id)->exists()) {
+                throw ValidationException::withMessages(['moneda' => 'Es la cuenta por defecto de un medio de pago: esa cuenta va en pesos.']);
+            }
+        }
         if (! $activa && $c->activa) {
             $saldo = self::saldo($c->id);
             if (Dinero::comparar($saldo, '0') !== 0) {
@@ -140,9 +160,9 @@ final class Cuentas
             }
         }
 
-        return DB::transaction(function () use ($c, $datos, $activa, $u) {
+        return DB::transaction(function () use ($c, $datos, $activa, $u, $moneda) {
             $c->update(['nombre' => trim($datos['nombre']), 'entidad_id' => $datos['entidad_id'] ?? null, 'identificador' => $datos['identificador'] ?? null,
-                'orden' => (int) ($datos['orden'] ?? $c->orden), 'activa' => $activa] + self::aliasCbu($datos) + self::color($datos));
+                'orden' => (int) ($datos['orden'] ?? $c->orden), 'activa' => $activa, 'moneda' => $moneda] + self::aliasCbu($datos) + self::color($datos));
             CuentaContable::query()->whereKey($c->cuenta_contable_id)->update(['nombre' => $c->nombre, 'activa' => $activa]);
             self::registrar('cuenta_financiera_modificada', "Cuenta financiera «{$c->nombre}» modificada".($activa ? '' : ' (desactivada)'), $u);
 
@@ -161,6 +181,9 @@ final class Cuentas
             $c = CuentaFinanciera::query()->where('activa', true)->find($cuentaId);
             if ($c === null || $c->medio !== $medio) {
                 throw ValidationException::withMessages(['cuenta_id' => 'Elegí una cuenta activa que opere con ese medio de pago.']);
+            }
+            if (self::enDivisa($c)) {
+                throw ValidationException::withMessages(['cuenta_id' => "La cuenta «{$c->nombre}» es en {$c->moneda}: la cuenta por defecto de un medio va en pesos."]);
             }
             DB::table('medio_cuenta')->upsert([['medio' => $medio, 'cuenta_financiera_id' => $c->id, 'created_at' => now(), 'updated_at' => now()]], ['medio'], ['cuenta_financiera_id', 'updated_at']);
         }
@@ -197,10 +220,30 @@ final class Cuentas
         return $porDefecto === null ? null : (int) $porDefecto;
     }
 
-    /** Saldo del libro de caja de una cuenta (solo lo asignado a ella), hasta una fecha. */
+    /** Moneda en que se lleva la cuenta: ARS o el código de su divisa. */
+    public static function monedaDe(CuentaFinanciera $c): string
+    {
+        return self::enDivisa($c) ? (string) $c->moneda : Divisas::PRINCIPAL;
+    }
+
+    /** ¿La cuenta se lleva en una divisa (no en pesos)? */
+    public static function enDivisa(CuentaFinanciera $c): bool
+    {
+        return DivisasDinero::migrada() && ! in_array($c->moneda, [null, '', Divisas::PRINCIPAL], true);
+    }
+
+    /**
+     * Saldo del libro de caja de una cuenta (solo lo asignado a ella), hasta una fecha, en su moneda: pesos, o la
+     * cantidad en la divisa si la cuenta es en divisa.
+     */
     public static function saldo(int $cuentaId, ?string $hasta = null): string
     {
         $q = DB::table('caja_movimientos')->where('cuenta_financiera_id', $cuentaId);
+        if (DivisasDinero::migrada() && ! in_array(CuentaFinanciera::query()->whereKey($cuentaId)->value('moneda'), [null, Divisas::PRINCIPAL], true)) {
+            $q->when($hasta !== null, fn ($w) => $w->where('fecha', '<=', $hasta));
+
+            return Dinero::normalizar((string) ($q->selectRaw('SUM(importe_moneda * sentido) AS saldo')->value('saldo') ?? '0'));
+        }
         if ($hasta !== null) {
             $q->where('fecha', '<=', $hasta);
         }
@@ -221,7 +264,8 @@ final class Cuentas
             : [];
         $filas = DB::table('caja_movimientos')->where('fecha', '<=', $hasta)->when($desde !== null, fn ($q) => $q->where('fecha', '>=', $desde));
         $filas = Etapa1Tesoreria::migrada()
-            ? $filas->selectRaw('cuenta_financiera_id, medio, SUM(importe * sentido) AS saldo')->groupBy('cuenta_financiera_id', 'medio')->get()
+            ? $filas->selectRaw('cuenta_financiera_id, medio, SUM('.(DivisasDinero::migrada() ? 'COALESCE(importe_libro, importe)' : 'importe').' * sentido) AS saldo')
+                ->groupBy('cuenta_financiera_id', 'medio')->get()
             : $filas->selectRaw('medio, SUM(importe * sentido) AS saldo')->groupBy('medio')->get();
         $porCuenta = [];
         foreach ($filas as $f) {
@@ -241,6 +285,8 @@ final class Cuentas
             return [];
         }
 
+        $conMovimientos = DB::table('caja_movimientos')->whereNotNull('cuenta_financiera_id')->distinct()->pluck('cuenta_financiera_id')->flip();
+
         return CuentaFinanciera::query()->with('entidad:id,nombre')->when($soloActivas, fn ($q) => $q->where('activa', true))
             ->orderByDesc('activa')->orderBy('orden')->orderBy('nombre')->get()
             ->map(fn (CuentaFinanciera $c, int $i) => [
@@ -249,7 +295,24 @@ final class Cuentas
                 'medio_texto' => MedioPago::nombre($c->medio), 'entidad_id' => $c->entidad_id, 'entidad' => $c->entidad?->nombre, 'identificador' => $c->identificador,
                 'orden' => $c->orden, 'activa' => $c->activa, 'saldo' => self::saldo($c->id), 'cuenta_contable' => $c->cuentaContable?->codigo,
                 'alias' => $c->getAttributes()['alias'] ?? null, 'cbu' => $c->getAttributes()['cbu'] ?? null, 'titular' => $c->getAttributes()['titular'] ?? null,
+                'moneda' => self::enDivisa($c) ? $c->moneda : Divisas::PRINCIPAL,
+                'saldo_pesos_libro' => self::enDivisa($c) ? Caja::saldoDivisa($c->id)[1] : null,
+                // Con movimientos, su moneda ya no se cambia.
+                'con_movimientos' => isset($conMovimientos[$c->id]),
             ])->values()->all();
+    }
+
+    /**
+     * Cuentas activas de las que puede salir un pago (gasto, pago mensual, personal o compra), con su saldo en su moneda.
+     * Las del sistema no se eligen: reciben lo que no tiene cuenta.
+     *
+     * @return list<array{valor: string, texto: string, medio: string, moneda: string, saldo: string}>
+     */
+    public static function paraPago(): array
+    {
+        return collect(self::listar(true))->reject(fn (array $c) => $c['sistema'])
+            ->map(fn (array $c) => ['valor' => (string) $c['id'], 'texto' => $c['nombre'], 'medio' => $c['medio'], 'moneda' => $c['moneda'], 'saldo' => $c['saldo']])
+            ->values()->all();
     }
 
     /**
@@ -267,7 +330,9 @@ final class Cuentas
         }
         $porDefecto = DB::table('medio_cuenta')->pluck('cuenta_financiera_id', 'medio')->map(fn ($id) => (int) $id);
 
+        // Divisas, etapa A: los cobros de ventas y órdenes todavía van en pesos (las cuentas en divisa no se ofrecen).
         return CuentaFinanciera::query()->where('activa', true)->orderBy('orden')->orderBy('nombre')->get()
+            ->reject(fn (CuentaFinanciera $c) => self::enDivisa($c))
             ->map(fn (CuentaFinanciera $c) => ['id' => $c->id, 'nombre' => $c->nombre, 'medio' => $c->medio, 'por_defecto' => ($porDefecto[$c->medio] ?? null) === $c->id, 'sistema' => CuentaDesconocida::es($c),
                 'alias' => $c->getAttributes()['alias'] ?? null, 'cbu' => $c->getAttributes()['cbu'] ?? null, 'titular' => $c->getAttributes()['titular'] ?? null])
             ->values()->all();

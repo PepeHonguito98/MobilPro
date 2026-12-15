@@ -12,13 +12,16 @@ use App\Support\Esquema\P01Complemento;
 use App\Support\Inventario\ClasificacionInventario;
 use App\Support\Inventario\CodigosTecnicos;
 use App\Support\Inventario\ColumnasInventario;
+use App\Support\Inventario\FotosArticulo;
 use App\Support\Inventario\NombreArticulo;
 use App\Support\Inventario\PaginacionInventario;
+use App\Support\Inventario\Planilla\Sincronizador;
 use App\Support\Inventario\Recuentos;
 use App\Support\Inventario\ValoresArticulo;
 use App\Support\Permisos\DatosEconomicos;
 use App\Support\Proveedores\CostosProveedor;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Attributes\Controllers\Middleware;
 use Illuminate\Support\Facades\DB;
@@ -121,6 +124,8 @@ class InventarioController extends Controller
                 ->orWhereHas('dispositivos.marca', fn ($m) => $m->where('nombre', $filtros['marca']))
                 // Artículo todavía sin marca del catálogo: su texto original.
                 ->orWhere(fn ($q) => $q->whereNull('marca_id')->where('marca', $filtros['marca']))))
+            // Los inactivos (ej. un producto repetido que se unió a otro) solo se ven con su filtro.
+            ->where('activo', $filtros['estado'] !== 'inactivo')
             // Reglas de stock (mismas que estadoDe()).
             ->when($filtros['estado'] === 'sin_stock', fn ($q) => $q->where('stock', 0))
             ->when($filtros['estado'] === 'bajo', fn ($q) => $q->where('stock', '>', 0)->whereColumn('stock', '<=', 'stock_minimo'))
@@ -136,12 +141,14 @@ class InventarioController extends Controller
             ->withQueryString();
         // Costo actual (último del historial) de los artículos de esta página, solo para quien puede verlo.
         $costos = $verCostos ? CostosProveedor::actuales($articulos->getCollection()->pluck('id')->all()) : [];
+        $costosProveedor = $verCostos ? CostosProveedor::porProveedor($articulos->getCollection()->pluck('id')->all()) : [];
         // Recuento de stock abierto: id => contado (verde) o no (rojo); los de categorías sin recuento no figuran.
         $recuento = Recuentos::estados($articulos->getCollection()->pluck('id')->all());
         // Moneda en la que se edita el costo (la del proveedor preferido en divisa, o pesos) y su valor.
         $valores = $editaValores ? ValoresArticulo::edicion($articulos->getCollection()->pluck('id')->all()) : [];
+        $fotos = FotosArticulo::deArticulos($articulos->getCollection()->pluck('id')->all());
         $articulos = $articulos
-            ->through(function (ArticuloInventario $a) use ($filtros, $verPrecios, $verCostos, $costos, $recuento, $conCategoria, $valores) {
+            ->through(function (ArticuloInventario $a) use ($fotos, $filtros, $verPrecios, $verCostos, $costos, $costosProveedor, $recuento, $conCategoria, $valores) {
                 $nombre = NombreArticulo::para($a, $filtros['buscar']);
 
                 return [
@@ -167,11 +174,18 @@ class InventarioController extends Controller
                     'con_marco' => (bool) $a->con_marco,
                     'color' => $a->color,
                     // Ficha del artículo (ventana que se abre al tocar el nombre). Solo lectura.
-                    'detalle' => $this->detalleDe($a, array_column($nombre['compatibles'], 'id')),
+                    'detalle' => $this->detalleDe($a, array_column($nombre['compatibles'], 'id'), $verCostos ? ($costosProveedor[$a->id] ?? []) : null),
+                    // Fotos cargadas del artículo, la principal primero (vacío = sin fotos).
+                    'fotos' => $fotos[$a->id] ?? [],
                     // Etapa 14: foto ilustrativa, solo en la demo (null en la base real).
                     'foto' => FotosDemo::para('modulo', $a->marcaCatalogo?->nombre ?? (string) $a->marca, $a->id),
                 ];
             });
+
+        $planilla = $request->user()?->can('inventario.editar') ? Sincronizador::resumen() : null;
+        if ($planilla !== null && $planilla['encendida']) {
+            defer(fn () => Sincronizador::reanudar()); // si se reinició la PC, la actualización automática vuelve a arrancar
+        }
 
         return Inertia::render('Inventario/Index', [
             'articulos' => $articulos,
@@ -199,6 +213,8 @@ class InventarioController extends Controller
             'ver_precios' => $verPrecios,
             'puede_valores' => $editaValores && $verPrecios && $verCostos,
             'totales' => $totales,
+            // Planillas de Google para clientes: enlaces y estado (null sin configurar, en la demo o sin «inventario.editar»).
+            'planilla' => $planilla,
             // Recuentos de stock abiertos (banda arriba de la tabla) y categorías para abrir uno nuevo.
             'recuentos' => Recuentos::disponible() ? [
                 'abiertos' => collect(Recuentos::abiertos())->map(fn ($r) => ['id' => $r->id, 'categoria' => $r->categoria,
@@ -217,6 +233,15 @@ class InventarioController extends Controller
             : ValoresArticulo::costo($articulo, $datos['valor'], $request->user());
 
         return response()->json(ValoresArticulo::edicion([$articulo->id])[$articulo->id]);
+    }
+
+    /** Ficha del producto: elige el proveedor del que sale el costo. */
+    public function proveedor(Request $request, ArticuloInventario $articulo): RedirectResponse
+    {
+        $datos = $request->validate(['proveedor_id' => ['required', 'integer']], ['proveedor_id.*' => 'Elegí un proveedor.']);
+        $nombre = ValoresArticulo::elegirProveedor($articulo, (int) $datos['proveedor_id'], $request->user());
+
+        return back()->with('success', "Proveedor elegido: {$nombre}.");
     }
 
     /**
@@ -301,8 +326,9 @@ class InventarioController extends Controller
      * ni datos inventados. Compatibles en el mismo orden que el nombre, con sus códigos técnicos.
      *
      * @param  list<int>  $orden  ids de dispositivos en el orden del nombre
+     * @param  array<int, array{moneda: string, precio: string, pesos: ?string}>|null  $costos  por proveedor (null = sin «inventario.costos»: no se envían)
      */
-    private function detalleDe(ArticuloInventario $a, array $orden): array
+    private function detalleDe(ArticuloInventario $a, array $orden, ?array $costos): array
     {
         $posicion = array_flip($orden);
 
@@ -324,10 +350,12 @@ class InventarioController extends Controller
             'proveedores' => $a->proveedores
                 ->sortByDesc(fn ($p) => (bool) $p->pivot->preferido)
                 ->map(fn ($p) => [
+                    'id' => $p->id,
                     'nombre' => $p->nombre,
                     'preferido' => (bool) $p->pivot->preferido,
                     'referencia' => $p->pivot->referencia,
                     'observaciones' => $p->pivot->observaciones,
+                    ...($costos !== null ? ['costo' => $costos[$p->id] ?? null] : []),
                 ])->values()->all(),
         ];
     }

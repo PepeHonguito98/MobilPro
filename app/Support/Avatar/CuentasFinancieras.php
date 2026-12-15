@@ -75,6 +75,9 @@ final class CuentasFinancieras
                 if ($destino === null || $destino->id === $c->id || $destino->medio !== $c->medio) {
                     throw ValidationException::withMessages(['destino_id' => 'Elegí otra cuenta que opere con '.MedioPago::nombre($c->medio).'.']);
                 }
+                if (Cuentas::monedaDe($destino) !== Cuentas::monedaDe($c)) {
+                    throw ValidationException::withMessages(['destino_id' => 'Elegí una cuenta de la misma moneda ('.Cuentas::monedaDe($c).').']);
+                }
             }
             $pasados = $destino !== null ? self::pasarA($c, $destino) : self::dejarSinAsignar($c);
             $anterior = ['texto' => "{$c->nombre} (".(Cuentas::TIPOS[$c->tipo]['texto'] ?? $c->tipo).', '.MedioPago::nombre($c->medio).', saldo '.Dinero::formatear(Cuentas::saldo($c->id)).')'];
@@ -224,6 +227,9 @@ final class CuentasFinancieras
             $destino = CuentaFinanciera::query()->find($cuentaId);
             if ($destino === null || ! $destino->activa || $destino->medio !== $m->medio) {
                 throw ValidationException::withMessages(['cuenta_financiera_id' => 'Elegí una cuenta activa que opere con '.MedioPago::nombre($m->medio).'.']);
+            }
+            if (Cuentas::enDivisa($destino) || ($m->getAttributes()['moneda'] ?? null) !== null) {
+                throw ValidationException::withMessages(['cuenta_financiera_id' => 'Los movimientos en divisa no se pasan de cuenta: elegí una cuenta en pesos.']);
             }
             $nombres = CuentaFinanciera::query()->whereIn('id', array_filter([$actual, $cuentaId]))->pluck('nombre', 'id');
             $motivo = "MODO AVATAR: cambio de cuenta. {$i->motivo}";

@@ -21,6 +21,10 @@ import type { CategoriaGasto, GastoFila, Opcion } from '@/types/finanzas';
 import type { Paginado } from '@/types/inventario';
 import { centavos, importeDesdeEntrada } from '@/types/operaciones';
 import { soloImporte } from '@/lib/importe';
+import CuentaPago, { divisaDePago } from '@/components/finanzas/CuentaPago';
+import type { CuentaPagoOpcion } from '@/components/finanzas/CuentaPago';
+import { enMoneda } from '@/components/finanzas/Divisa';
+import type { DivisaOpcion } from '@/components/finanzas/Divisa';
 
 type Filtro = { desde: string; hasta: string; categoria: string };
 type Props = {
@@ -34,10 +38,26 @@ type Props = {
     ahora: string;
     /** Etapa 3A: alícuotas activas (vacío = sin la función). */
     alicuotas?: AlicuotaOpcion[];
+    /** Divisas: cuentas activas (vacío = sin la función) y divisas con su valor cargado. */
+    cuentas?: CuentaPagoOpcion[];
+    divisas?: DivisaOpcion[];
     demo: boolean;
 };
 
-export default function Gastos({ filtros, gastos, total, por_categoria, categorias, proveedores, medios, ahora, alicuotas = [], demo }: Props) {
+export default function Gastos({
+    filtros,
+    gastos,
+    total,
+    por_categoria,
+    categorias,
+    proveedores,
+    medios,
+    ahora,
+    alicuotas = [],
+    cuentas = [],
+    divisas = [],
+    demo,
+}: Props) {
     const puede = usePuede();
     const [alta, setAlta] = useState(false);
     const [verCategorias, setVerCategorias] = useState(false);
@@ -119,7 +139,14 @@ export default function Gastos({ filtros, gastos, total, por_categoria, categori
                                                 <Paperclip className="size-3.5" aria-hidden /> Comprobante
                                             </a>
                                         )}
-                                        <span className="text-sm font-semibold text-red-700 tabular-nums">−{moneda(g.importe)}</span>
+                                        <span className="text-right">
+                                            <span className="block text-sm font-semibold text-red-700 tabular-nums">−{moneda(g.importe)}</span>
+                                            {g.divisa && (
+                                                <span className="block text-[11px] text-gray-500 tabular-nums">
+                                                    {enMoneda(g.divisa.moneda, g.divisa.cantidad)} · cot. {moneda(g.divisa.cotizacion)}
+                                                </span>
+                                            )}
+                                        </span>
                                         {avatarActivo && g.avatar && <AccionesAvatar gasto={g} onAccion={(accion) => setIntervenir({ gasto: g, accion })} />}
                                         {!avatarActivo && !g.anulado && puede('finanzas.anular') && (
                                             <button
@@ -139,7 +166,18 @@ export default function Gastos({ filtros, gastos, total, por_categoria, categori
                 </div>
             </div>
 
-            {alta && <ModalGasto categorias={activas} proveedores={proveedores} medios={medios} ahora={ahora} alicuotas={alicuotas} onClose={() => setAlta(false)} />}
+            {alta && (
+                <ModalGasto
+                    categorias={activas}
+                    proveedores={proveedores}
+                    medios={medios}
+                    cuentas={cuentas}
+                    divisas={divisas}
+                    ahora={ahora}
+                    alicuotas={alicuotas}
+                    onClose={() => setAlta(false)}
+                />
+            )}
             {verCategorias && <ModalCategorias categorias={categorias} onClose={() => setVerCategorias(false)} />}
             {intervenir && (
                 <ModalAvatarGasto
@@ -350,6 +388,8 @@ function ModalGasto({
     categorias,
     proveedores,
     medios,
+    cuentas,
+    divisas,
     ahora,
     alicuotas,
     onClose,
@@ -358,6 +398,8 @@ function ModalGasto({
     categorias: Opcion[];
     proveedores: Opcion[];
     medios: Opcion[];
+    cuentas: CuentaPagoOpcion[];
+    divisas: DivisaOpcion[];
     ahora: string;
     onClose: () => void;
 }) {
@@ -368,6 +410,9 @@ function ModalGasto({
         descripcion: string;
         importe: string;
         medio: string;
+        cuenta_financiera_id: string;
+        importe_moneda: string;
+        cotizacion: string;
         comprobante_numero: string;
         comprobante: File | null;
         alicuota_id: string;
@@ -379,12 +424,16 @@ function ModalGasto({
         descripcion: '',
         importe: '',
         medio: medios[0]?.valor ?? '',
+        cuenta_financiera_id: '',
+        importe_moneda: '',
+        cotizacion: '',
         comprobante_numero: '',
         comprobante: null,
         alicuota_id: '',
         importe_modo: '',
     });
     const enviar = () => form.post(route('panel.finanzas.gastos.store'), { preserveScroll: true, forceFormData: true, onSuccess: onClose });
+    const divisa = divisaDePago(cuentas, form.data.cuenta_financiera_id);
     return (
         <Modal abierto titulo="Registrar gasto" onClose={onClose}>
             <div className="space-y-3">
@@ -394,24 +443,32 @@ function ModalGasto({
                             <Opciones opciones={categorias} />
                         </select>
                     </Campo>
-                    <Campo label="Importe" error={form.errors.importe}>
-                        <input
-                            inputMode="decimal"
-                            value={form.data.importe}
-                            onChange={(e) => form.setData('importe', soloImporte(e.target.value))}
-                            className={inputClase}
-                            placeholder="0,00"
-                        />
-                    </Campo>
+                    <CuentaPago
+                        cuentas={cuentas}
+                        medios={medios}
+                        divisas={divisas}
+                        valor={form.data}
+                        errores={form.errors}
+                        onChange={(v) =>
+                            form.setData((d) => ({
+                                ...d,
+                                ...v,
+                                // En divisa el gasto va sin desglose de impuestos.
+                                ...(divisaDePago(cuentas, v.cuenta_financiera_id ?? d.cuenta_financiera_id) ? { alicuota_id: '', importe_modo: '' as ModoImporte } : {}),
+                            }))
+                        }
+                    />
                 </div>
-                <DesgloseImpuesto
-                    alicuotas={alicuotas}
-                    valor={{ alicuota_id: form.data.alicuota_id, importe_modo: form.data.importe_modo }}
-                    onChange={(v) => form.setData((d) => ({ ...d, ...v }))}
-                    base={centavos(importeDesdeEntrada(form.data.importe) ?? '0')}
-                    errores={{ alicuota_id: form.errors.alicuota_id, importe_modo: form.errors.importe_modo }}
-                    nombreImporte="el importe del gasto"
-                />
+                {!divisa && (
+                    <DesgloseImpuesto
+                        alicuotas={alicuotas}
+                        valor={{ alicuota_id: form.data.alicuota_id, importe_modo: form.data.importe_modo }}
+                        onChange={(v) => form.setData((d) => ({ ...d, ...v }))}
+                        base={centavos(importeDesdeEntrada(form.data.importe) ?? '0')}
+                        errores={{ alicuota_id: form.errors.alicuota_id, importe_modo: form.errors.importe_modo }}
+                        nombreImporte="el importe del gasto"
+                    />
+                )}
                 <Campo label="Descripción" error={form.errors.descripcion}>
                     <input
                         value={form.data.descripcion}
@@ -421,11 +478,6 @@ function ModalGasto({
                     />
                 </Campo>
                 <div className="grid gap-3 sm:grid-cols-2">
-                    <Campo label="Pagado con" error={form.errors.medio}>
-                        <select value={form.data.medio} onChange={(e) => form.setData('medio', e.target.value)} className={inputClase}>
-                            <Opciones opciones={medios} />
-                        </select>
-                    </Campo>
                     <Campo label="Fecha y hora" error={form.errors.fecha}>
                         <input
                             type="datetime-local"

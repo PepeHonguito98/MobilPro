@@ -13,10 +13,13 @@ use App\Support\Avatar\ModoAvatar;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
 use App\Support\Demo\ModoDemo;
+use App\Support\Esquema\DivisasDinero;
 use App\Support\Estadisticas\Periodo;
+use App\Support\Finanzas\Divisas;
 use App\Support\Finanzas\Indicadores;
 use App\Support\Finanzas\Tesoreria;
 use App\Support\Impuestos\Desglose;
+use App\Support\Tesoreria\Cuentas;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Attributes\Controllers\Middleware;
@@ -48,6 +51,9 @@ class GastoController extends Controller
             'gastos' => $q->orderByDesc('fecha')->orderByDesc('id')->paginate(40)->withQueryString()->through(fn (Gasto $g) => [
                 'id' => $g->id, 'fecha' => $g->fecha->format('d/m/Y H:i'), 'categoria' => $g->categoria?->nombre, 'proveedor' => $g->proveedor?->nombre,
                 'descripcion' => $g->descripcion, 'importe' => Dinero::normalizar($g->getRawOriginal('importe')), 'medio' => MedioPago::nombre($g->medio),
+                // Divisas: lo pagado en la divisa y la cotización (el importe es su equivalente en pesos).
+                'divisa' => ($g->getAttributes()['moneda'] ?? null) === null ? null : ['moneda' => (string) $g->getAttributes()['moneda'],
+                    'cantidad' => Dinero::normalizar((string) $g->getAttributes()['importe_moneda']), 'cotizacion' => Dinero::normalizar((string) $g->getAttributes()['cotizacion'])],
                 'comprobante' => $g->comprobante !== null, 'comprobante_numero' => $g->comprobante_numero, 'usuario' => $g->usuario?->name,
                 'anulado' => $g->anulado_at !== null, 'anulacion' => $g->anulado_at ? "{$g->anuladoPor?->name}: {$g->anulacion_motivo}" : null,
                 // MODO AVATAR: lo que hace falta para corregir, anular o recuperar el gasto.
@@ -62,6 +68,9 @@ class GastoController extends Controller
             'categorias' => $categorias->map(fn ($c) => ['id' => $c->id, 'nombre' => $c->nombre, 'activo' => $c->activo])->values(),
             'proveedores' => Proveedor::query()->where('activo', true)->orderBy('nombre')->get(['id', 'nombre'])->map(fn ($p) => ['valor' => (string) $p->id, 'texto' => $p->nombre])->values(),
             'medios' => collect(MedioPago::opciones())->map(fn ($t, $v) => ['valor' => $v, 'texto' => $t])->values(),
+            // Divisas: cuentas activas con su moneda (de cuál sale el gasto) y las divisas con su valor cargado.
+            'cuentas' => DivisasDinero::migrada() ? Cuentas::paraPago() : [],
+            'divisas' => DivisasDinero::migrada() ? Divisas::opciones() : [],
             'ahora' => now(CuentaCorriente::ZONA)->format('Y-m-d\TH:i'),
             'alicuotas' => Desglose::opciones(),
             'demo' => ModoDemo::activo(),
@@ -75,12 +84,16 @@ class GastoController extends Controller
             'categoria_id' => ['required', 'integer'],
             'proveedor_id' => ['nullable', 'integer', Rule::exists('proveedores', 'id')],
             'descripcion' => ['required', 'string', 'min:3', 'max:255'],
-            'importe' => ['required', 'string', 'max:20'],
+            'importe' => ['required_without:importe_moneda', 'nullable', 'string', 'max:20'],
             'medio' => ['required', 'string'],
+            // Divisas: cuenta de la que sale el dinero; si es en divisa, el importe va en la divisa con su cotización.
+            'cuenta_financiera_id' => ['nullable', 'integer'],
+            'importe_moneda' => ['nullable', 'string', 'max:20'],
+            'cotizacion' => ['nullable', 'string', 'max:20'],
             'comprobante_numero' => ['nullable', 'string', 'max:60'],
             'comprobante' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png,webp', 'max:5120'],
-        ] + Desglose::REGLAS);
-        $d['importe'] = Dinero::desdeEntrada($d['importe']) ?? '0';
+        ] + Desglose::REGLAS, ['importe.required_without' => 'Indicá el importe.']);
+        $d['importe'] = Dinero::desdeEntrada($d['importe'] ?? '') ?? '0';
         Tesoreria::gasto($d, $request->file('comprobante'), $request->user());
 
         return back()->with('success', 'Gasto registrado: salió de la caja.');

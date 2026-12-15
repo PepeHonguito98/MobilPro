@@ -15,7 +15,8 @@ use Illuminate\Validation\ValidationException;
 /**
  * Divisas y su valor en pesos argentinos (moneda principal, fija). Cada valor nuevo se agrega al historial con fecha y
  * usuario; el actual es el de fecha más reciente (y, en la misma fecha, el último cargado). Las divisas no se borran:
- * se desactivan. Por ahora nada del sistema convierte con estos valores.
+ * se desactivan. El dinero en divisa (cuentas, movimientos y gastos) guarda la cotización que se usó en cada movimiento:
+ * se propone la actual y se puede corregir.
  */
 final class Divisas
 {
@@ -98,12 +99,45 @@ final class Divisas
         });
     }
 
+    /**
+     * Divisas activas con su valor actual, para elegir la moneda de una cuenta y proponer la cotización.
+     *
+     * @return list<array{codigo: string, nombre: string, simbolo: string|null, valor: string|null}>
+     */
+    public static function opciones(): array
+    {
+        if (! EsquemaDivisas::migrada()) {
+            return [];
+        }
+
+        return Divisa::query()->where('activa', true)->orderBy('codigo')->get()
+            ->map(fn (Divisa $d) => ['codigo' => $d->codigo, 'nombre' => $d->nombre, 'simbolo' => $d->simbolo, 'valor' => self::valorActual($d)])
+            ->values()->all();
+    }
+
+    /** ¿Es una divisa cargada y activa? */
+    public static function activa(string $codigo): bool
+    {
+        return EsquemaDivisas::migrada() && Divisa::query()->where('codigo', $codigo)->where('activa', true)->exists();
+    }
+
     /** Valor actual en pesos de una divisa (o null si no tiene ninguno). */
     public static function valorActual(Divisa $divisa): ?string
     {
         $c = $divisa->cotizaciones()->first();
 
         return $c ? Dinero::normalizar($c->getRawOriginal('valor')) : null;
+    }
+
+    /**
+     * Valor actual en pesos de cada divisa con valor cargado, también de las desactivadas (pueden tener saldo).
+     *
+     * @return array<string, string> código => pesos por unidad
+     */
+    public static function valores(): array
+    {
+        return ! EsquemaDivisas::migrada() ? [] : Divisa::query()->get()
+            ->mapWithKeys(fn (Divisa $d) => [$d->codigo => self::valorActual($d)])->filter()->all();
     }
 
     private static function guardarValor(Divisa $d, string $valor, string $dia, ?string $nota, User $u): DivisaCotizacion

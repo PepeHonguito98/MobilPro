@@ -14,9 +14,11 @@ use App\Models\User;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
 use App\Support\Demo\ModoDemo;
+use App\Support\Esquema\EtapaCCompras;
 use App\Support\Esquema\RetirosMercaderia;
 use App\Support\Impuestos\Desglose;
 use App\Support\Tesoreria\Compras;
+use App\Support\Tesoreria\Cuentas;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -40,7 +42,7 @@ final class Tesoreria
     public static function ingreso(array $d, User $u): CajaMovimiento
     {
         return Caja::registrar(['tipo' => 'ingreso', 'importe' => $d['importe'], 'medio' => $d['medio'], 'concepto' => $d['concepto'],
-            'observaciones' => $d['observaciones'] ?? null, 'fecha' => $d['fecha'] ?? null, 'cuenta_financiera_id' => $d['cuenta_financiera_id'] ?? null], $u);
+            'observaciones' => $d['observaciones'] ?? null, 'fecha' => $d['fecha'] ?? null, 'cuenta_financiera_id' => $d['cuenta_financiera_id'] ?? null] + self::datosDivisa($d), $u);
     }
 
     /** Ajuste (sobrante +1 o faltante −1), siempre con motivo. */
@@ -52,13 +54,30 @@ final class Tesoreria
 
         return Caja::registrar(['tipo' => 'ajuste', 'sentido' => (int) $d['sentido'] > 0 ? 1 : -1, 'importe' => $d['importe'], 'medio' => $d['medio'],
             'concepto' => $d['concepto'], 'observaciones' => trim($d['observaciones']), 'fecha' => $d['fecha'] ?? null,
-            'cuenta_financiera_id' => $d['cuenta_financiera_id'] ?? null], $u);
+            'cuenta_financiera_id' => $d['cuenta_financiera_id'] ?? null, 'sin_cuenta' => $d['sin_cuenta'] ?? false] + self::datosDivisa($d), $u);
+    }
+
+    /**
+     * Cantidad en la divisa y cotización, para una cuenta en divisa (Caja::registrar las valida según la cuenta).
+     *
+     * @return array{importe_moneda?: mixed, cotizacion?: mixed}
+     */
+    private static function datosDivisa(array $d): array
+    {
+        return array_filter(['importe_moneda' => $d['importe_moneda'] ?? null, 'cotizacion' => $d['cotizacion'] ?? null], fn ($v) => $v !== null && $v !== '');
     }
 
     /**
      * Transferencia: dos filas con la misma operación (sale de un lado, entra al otro). Entre medios
      * (como siempre) o, con la tesorería migrada, entre dos cuentas financieras (cuenta_origen_id y
      * cuenta_destino_id): cada fila usa el medio de su cuenta.
+     *
+     * Divisas (cuentas en divisa):
+     * - Misma divisa: `cantidad_origen` pasa tal cual, valuada al promedio de la cuenta de origen (no hay diferencia de cambio).
+     * - Pesos → divisa (comprar): sale `importe` en pesos y entra `cantidad_destino`.
+     * - Divisa → pesos (vender): sale `cantidad_origen` y entra `importe` en pesos; la diferencia con el promedio va a
+     *   «Diferencia de cambio».
+     * - Divisa → otra divisa: `cantidad_origen` y `cantidad_destino`, las dos valuadas en `importe` pesos.
      */
     public static function transferencia(array $d, User $u): string
     {
@@ -74,6 +93,10 @@ final class Tesoreria
             }
             $filas = [[-1, $cuentas[(int) $origen]], [1, $cuentas[(int) $destino]]];
             $concepto = "Transferencia de {$cuentas[(int) $origen]->nombre} a {$cuentas[(int) $destino]->nombre}";
+            $monedas = [Cuentas::monedaDe($cuentas[(int) $origen]), Cuentas::monedaDe($cuentas[(int) $destino])];
+            if ($monedas !== [Divisas::PRINCIPAL, Divisas::PRINCIPAL]) {
+                return self::transferenciaDivisa($d, $u, $cuentas[(int) $origen], $cuentas[(int) $destino], $concepto);
+            }
         } else {
             if (($d['medio'] ?? null) === ($d['medio_destino'] ?? null)) {
                 throw ValidationException::withMessages(['medio_destino' => 'Elegí un medio de destino distinto del de origen.']);
@@ -90,6 +113,46 @@ final class Tesoreria
                 Caja::registrar(['tipo' => 'transferencia', 'sentido' => $sentido, 'importe' => $d['importe'], 'medio' => $cuenta?->medio ?? $fila[2],
                     'concepto' => $concepto, 'observaciones' => $d['observaciones'] ?? null, 'operacion' => $op, 'fecha' => $d['fecha'] ?? null,
                     'cuenta_financiera_id' => $cuenta?->id], $u);
+            }
+
+            return $op;
+        });
+    }
+
+    /** Transferencia en la que al menos una cuenta es en divisa (ver transferencia()). */
+    private static function transferenciaDivisa(array $d, User $u, CuentaFinanciera $origen, CuentaFinanciera $destino, string $concepto): string
+    {
+        $monedaOrigen = Cuentas::monedaDe($origen);
+        $monedaDestino = Cuentas::monedaDe($destino);
+        $cantidad = function (string $campo, string $moneda) use ($d): string {
+            $valor = Dinero::desdeEntrada($d[$campo] ?? null);
+            if ($valor === null || ! Dinero::esPositivo($valor)) {
+                throw ValidationException::withMessages([$campo => "Indicá la cantidad en {$moneda}."]);
+            }
+
+            return $valor;
+        };
+        $salida = $monedaOrigen === Divisas::PRINCIPAL ? [] : ['importe_moneda' => $cantidad('cantidad_origen', $monedaOrigen)];
+        $entrada = $monedaDestino === Divisas::PRINCIPAL ? [] : ['importe_moneda' => $monedaDestino === $monedaOrigen ? $salida['importe_moneda'] : $cantidad('cantidad_destino', $monedaDestino)];
+        $pesos = $monedaOrigen === $monedaDestino ? null : Dinero::normalizar((string) ($d['importe'] ?? '0'));
+        if ($pesos !== null && ! Dinero::esPositivo($pesos)) {
+            throw ValidationException::withMessages(['importe' => 'Indicá el importe en pesos de la operación.']);
+        }
+
+        return DB::transaction(function () use ($d, $u, $origen, $destino, $concepto, $salida, $entrada, $pesos) {
+            $op = Caja::nuevaOperacion();
+            if ($pesos === null) {
+                // Misma divisa: pasa al valor en pesos que tenía en la cuenta de origen (su promedio).
+                [$unidades, $libro] = Caja::saldoDivisa($origen->id, true);
+                if (Dinero::comparar($salida['importe_moneda'], $unidades) > 0) {
+                    throw ValidationException::withMessages(['cantidad_origen' => "La cuenta tiene {$origen->moneda} {$unidades}: no alcanza."]);
+                }
+                $pesos = Dinero::comparar($salida['importe_moneda'], $unidades) === 0 ? $libro : Dinero::prorratear($salida['importe_moneda'], $libro, $unidades);
+            }
+            foreach ([[-1, $origen, $salida], [1, $destino, $entrada]] as [$sentido, $cuenta, $divisa]) {
+                Caja::registrar(['tipo' => 'transferencia', 'sentido' => $sentido, 'importe' => $pesos, 'medio' => $cuenta->medio,
+                    'concepto' => $concepto, 'observaciones' => $d['observaciones'] ?? null, 'operacion' => $op, 'fecha' => $d['fecha'] ?? null,
+                    'cuenta_financiera_id' => $cuenta->id] + $divisa, $u);
             }
 
             return $op;
@@ -123,6 +186,7 @@ final class Tesoreria
         if ($categoria === null) {
             throw ValidationException::withMessages(['categoria_id' => 'Elegí una categoría activa.']);
         }
+        [$d, $cuentaGasto, $divisa] = self::desdeCuenta($d);
         $importe = Dinero::normalizar((string) $d['importe']);
         if (! Dinero::esPositivo($importe)) {
             throw ValidationException::withMessages(['importe' => 'El importe tiene que ser mayor que cero.']);
@@ -134,14 +198,15 @@ final class Tesoreria
         $ruta = $archivo ? self::guardarComprobante($archivo, 'gastos') : null;
 
         try {
-            return DB::transaction(function () use ($d, $u, $categoria, $importe, $ruta, $desglose) {
+            return DB::transaction(function () use ($d, $u, $categoria, $importe, $ruta, $desglose, $divisa, $cuentaGasto) {
                 $g = Gasto::create([
                     'fecha' => CuentaCorriente::fecha($d['fecha'] ?? null), 'categoria_id' => $categoria->id, 'proveedor_id' => $d['proveedor_id'] ?? null,
                     'descripcion' => trim($d['descripcion']), 'importe' => $importe, 'medio' => $d['medio'], 'comprobante' => $ruta,
                     'comprobante_numero' => $d['comprobante_numero'] ?? null, 'user_id' => $u->id,
-                ]);
+                ] + ($divisa ?? []));
                 $caja = Caja::registrar(['tipo' => 'gasto', 'importe' => $importe, 'medio' => $d['medio'], 'concepto' => "{$categoria->nombre}: {$g->descripcion}",
-                    'referencia' => $g, 'fecha' => $g->fecha->format('Y-m-d H:i:s')], $u);
+                    'referencia' => $g, 'fecha' => $g->fecha->format('Y-m-d H:i:s'), 'cuenta_financiera_id' => $cuentaGasto?->id]
+                    + ($divisa === null ? [] : ['importe_moneda' => $divisa['importe_moneda'], 'cotizacion' => $divisa['cotizacion']]), $u);
                 $g->forceFill(['caja_movimiento_id' => $caja->id])->save();
                 if ($desglose !== null) {
                     Desglose::registrar($g, $desglose['lineas'], $desglose['total'], $u);
@@ -155,6 +220,40 @@ final class Tesoreria
             }
             throw $e;
         }
+    }
+
+    /**
+     * Pago (gasto o compra) desde la cuenta elegida: usa el medio de la cuenta y, si es en divisa, la cantidad y la
+     * cotización; el importe en pesos (para categorías, deudas, informes y contabilidad) resulta de las dos. Sin cuenta
+     * elegida, los datos quedan igual.
+     *
+     * @return array{0: array<string, mixed>, 1: ?CuentaFinanciera, 2: array{moneda: string, importe_moneda: string, cotizacion: string}|null}
+     */
+    private static function desdeCuenta(array $d): array
+    {
+        if (($d['cuenta_financiera_id'] ?? null) === null || $d['cuenta_financiera_id'] === '') {
+            return [$d, null, null];
+        }
+        $cuenta = CuentaFinanciera::query()->where('activa', true)->find((int) $d['cuenta_financiera_id'])
+            ?? throw ValidationException::withMessages(['cuenta_financiera_id' => 'Elegí una cuenta financiera activa.']);
+        $d['medio'] = $cuenta->medio;
+        if (! Cuentas::enDivisa($cuenta)) {
+            return [$d, $cuenta, null];
+        }
+        $cantidad = Dinero::desdeEntrada($d['importe_moneda'] ?? null);
+        $cotizacion = Dinero::desdeEntrada($d['cotizacion'] ?? null);
+        if ($cantidad === null || ! Dinero::esPositivo($cantidad)) {
+            throw ValidationException::withMessages(['importe_moneda' => "Indicá el importe en {$cuenta->moneda}."]);
+        }
+        if ($cotizacion === null || ! Dinero::esPositivo($cotizacion)) {
+            throw ValidationException::withMessages(['cotizacion' => "Indicá la cotización de {$cuenta->moneda}."]);
+        }
+        if (($d['alicuota_id'] ?? null) !== null && $d['alicuota_id'] !== '') {
+            throw ValidationException::withMessages(['alicuota_id' => 'Un pago en divisa se carga sin desglose de impuestos.']);
+        }
+        $d['importe'] = Dinero::multiplicar($cantidad, $cotizacion);
+
+        return [$d, $cuenta, ['moneda' => $cuenta->moneda, 'importe_moneda' => $cantidad, 'cotizacion' => $cotizacion]];
     }
 
     public static function anularGasto(Gasto $g, string $motivo, User $u): void
@@ -184,6 +283,9 @@ final class Tesoreria
      * - `ingresar_stock`: la compra ingresa sus ítems al stock.
      * - `pagar_ahora` (medio): la compra se paga en el momento con un único pago imputado a ella.
      * - `imputaciones`: a qué compras se aplica un pago, devolución o nota de crédito (vacío = las más antiguas).
+     *
+     * Pago desde una cuenta (`cuenta_financiera_id`): si es en divisa, con `importe_moneda` y `cotizacion`; la deuda baja
+     * por su equivalente en pesos. Con `compra_id` se aplica a esa compra hasta lo que le falta y el resto queda a cuenta.
      */
     public static function movimientoProveedor(Proveedor $p, array $d, User $u): ProveedorMovimiento
     {
@@ -191,6 +293,7 @@ final class Tesoreria
         if (! isset(ProveedorMovimiento::TIPOS[$tipo]) || $tipo === 'reversion') {
             throw ValidationException::withMessages(['tipo' => 'Elegí el tipo de movimiento.']);
         }
+        [$d, $cuenta, $divisa] = $tipo === 'pago' ? self::desdeCuenta($d) : [$d, null, null];
         $importe = Dinero::normalizar((string) ($d['importe'] ?? '0'));
         if (! Dinero::esPositivo($importe)) {
             throw ValidationException::withMessages(['importe' => 'El importe tiene que ser mayor que cero.']);
@@ -211,20 +314,31 @@ final class Tesoreria
         $desglose = $tipo === 'compra' ? Desglose::plan($importe, $d['alicuota_id'] ?? null, $d['importe_modo'] ?? null) : null;
         $importe = $desglose['total'] ?? $importe;
 
-        return DB::transaction(function () use ($p, $d, $u, $tipo, $importe, $desglose, $pagarAhora) {
+        return DB::transaction(function () use ($p, $d, $u, $tipo, $importe, $desglose, $pagarAhora, $cuenta, $divisa) {
+            $descripcion = trim((string) ($d['descripcion'] ?? ProveedorMovimiento::TIPOS[$tipo]['texto']));
+            if ($tipo === 'pago' && ($d['compra_id'] ?? null) !== null && EtapaCCompras::migrada()) {
+                $compra = Compras::pendientes($p->id, true, true)->firstWhere('id', (int) $d['compra_id'])
+                    ?? throw ValidationException::withMessages(['importe' => 'Esa compra ya figura pagada: revisá la cuenta del proveedor.']);
+                $d['imputaciones'] = [['compra_id' => $compra['id'], 'importe' => Dinero::comparar($importe, $compra['pendiente']) > 0 ? $compra['pendiente'] : $importe]];
+            }
+            if ($divisa !== null) {
+                $detalle = " · {$divisa['moneda']} {$divisa['importe_moneda']} a ".Dinero::formatear($divisa['cotizacion']);
+                $descripcion = mb_substr($descripcion, 0, 255 - mb_strlen($detalle)).$detalle;
+            }
             $lineas = $tipo === 'compra' ? self::lineasCompra($d['lineas'] ?? []) : null;
             $m = ProveedorMovimiento::create([
                 'proveedor_id' => $p->id, 'tipo' => $tipo, 'fecha' => CuentaCorriente::fecha($d['fecha'] ?? null),
                 'vencimiento' => $tipo === 'compra' ? ($d['vencimiento'] ?? null) : null,
                 'comprobante_tipo' => $d['comprobante_tipo'] ?? null, 'comprobante_numero' => $d['comprobante_numero'] ?? null,
-                'descripcion' => trim((string) ($d['descripcion'] ?? ProveedorMovimiento::TIPOS[$tipo]['texto'])), 'importe' => $importe,
+                'descripcion' => $descripcion, 'importe' => $importe,
                 'efecto' => ProveedorMovimiento::TIPOS[$tipo]['efecto'], 'medio' => $tipo === 'pago' ? $d['medio'] : null,
                 'lineas' => $lineas, 'user_id' => $u->id, 'created_at' => now(),
             ]);
             if ($tipo === 'pago') {
                 // El movimiento de proveedor es inmutable: la caja lo apunta como referencia.
                 Caja::registrar(['tipo' => 'pago_proveedor', 'importe' => $importe, 'medio' => $d['medio'], 'concepto' => "Pago a {$p->nombre}",
-                    'referencia' => $m, 'fecha' => $m->fecha->format('Y-m-d H:i:s')], $u);
+                    'referencia' => $m, 'fecha' => $m->fecha->format('Y-m-d H:i:s'), 'cuenta_financiera_id' => $cuenta?->id]
+                    + ($divisa === null ? [] : ['importe_moneda' => $divisa['importe_moneda'], 'cotizacion' => $divisa['cotizacion']]), $u);
             }
             foreach ($lineas ?? [] as $l) {
                 Costos::registrar($l['tipo'], (int) $l['id'], $l['costo_unitario'], $u, 'compra', $m->id, "Compra a {$p->nombre}");

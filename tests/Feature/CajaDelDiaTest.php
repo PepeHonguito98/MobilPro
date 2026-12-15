@@ -132,7 +132,8 @@ test('el cierre exige el efectivo, lo termina quien lo inició, ajusta si se pid
         ->and(CajaMovimiento::find($j->ajuste_movimiento_id)?->tipo)->toBe('ajuste')
         ->and(Jornadas::saldo('efectivo'))->toBe('9500.00');
     $medios = JornadaCajaMedio::get()->keyBy('medio');
-    expect($medios['transferencia']->estado)->toBe('conciliado')
+    // Lo que una vendedora informe de otros medios no se toma: no accede a esos saldos. Los concilia un socio.
+    expect($medios['transferencia']->estado)->toBe('borrador')
         ->and($medios['tarjeta']->estado)->toBe('borrador')
         ->and($medios['tarjeta']->contado)->toBeNull();
 

@@ -21,6 +21,15 @@ final class Etapa2Compras
         return self::$cache[$clave] ??= DB::connection($conexion)->getSchemaBuilder()->hasTable('gastos_recurrentes');
     }
 
+    /** ¿La plantilla guarda la cuenta y el importe habitual en divisa (2026_12_29_210000)? */
+    public static function conDivisa(?string $conexion = null): bool
+    {
+        $conexion ??= DB::getDefaultConnection();
+        $clave = 'divisa|'.$conexion.'|'.DB::connection($conexion)->getDatabaseName();
+
+        return self::$cache[$clave] ??= self::migrada($conexion) && DB::connection($conexion)->getSchemaBuilder()->hasColumn('gastos_recurrentes', 'importe_moneda');
+    }
+
     public static function olvidar(): void
     {
         self::$cache = [];

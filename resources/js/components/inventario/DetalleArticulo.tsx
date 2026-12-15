@@ -1,19 +1,21 @@
 /**
  * Ficha de consulta rápida de un artículo (se abre al tocar el nombre en el listado).
  *
- * - Solo muestra: no edita ni guarda nada. Cerrarla no cambia datos.
+ * - Solo muestra, salvo el proveedor elegido (de él sale el costo), que se cambia acá mismo con «inventario.editar».
  * - Muestra únicamente los datos que existen (sin inventar valores).
  * - "Editar" lleva al formulario de edición existente, con "volver" para regresar
  *   al listado con los mismos filtros.
  * - En celulares ocupa casi todo el ancho y se desplaza por dentro.
  */
 import { Dialog, DialogBackdrop, DialogPanel, DialogTitle } from '@headlessui/react';
-import { Link } from '@inertiajs/react';
+import { Link, router } from '@inertiajs/react';
+import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { route } from 'ziggy-js';
 import { Dato } from '@/components/clientes/ui';
 import { usePuede } from '@/lib/permisos';
 import type { ArticuloListado } from '@/types/inventario';
+import { GaleriaArticulo } from '@/components/inventario/FotosArticulo';
 import { FotoFicha } from '@/components/inventario/Unificado';
 import { marcaEnModelo } from '@/lib/nombreEquipo';
 
@@ -37,6 +39,27 @@ function Seccion({ titulo, children }: { titulo: string; children: ReactNode }) 
 export default function DetalleArticulo({ articulo, volver, onClose, precio, estados }: Props) {
     const puedeEditar = usePuede()('inventario.editar'); // etapa 16A
     const a = articulo;
+    const [guardando, setGuardando] = useState(false);
+    const [error, setError] = useState<{ articulo: number; texto: string } | null>(null);
+    const elegir = (proveedorId: number) => {
+        if (!a || guardando) {
+            return;
+        }
+        router.put(
+            route('panel.inventario.proveedor', a.id),
+            { proveedor_id: proveedorId },
+            {
+                preserveState: true,
+                preserveScroll: true,
+                onStart: () => {
+                    setGuardando(true);
+                    setError(null);
+                },
+                onError: (e) => setError({ articulo: a.id, texto: e.proveedor_id ?? 'No se pudo cambiar el proveedor.' }),
+                onFinish: () => setGuardando(false),
+            },
+        );
+    };
     const principal = a?.detalle.compatibles.find((c) => c.principal) ?? null;
 
     return (
@@ -68,7 +91,11 @@ export default function DetalleArticulo({ articulo, volver, onClose, precio, est
 
                             {/* Contenido desplazable */}
                             <div className="space-y-4 overflow-y-auto px-4 py-4 sm:px-6">
-                                <FotoFicha foto={a.foto} alt={a.nombre.texto} />
+                                {a.fotos.length > 0 ? (
+                                    <GaleriaArticulo key={a.id} fotos={a.fotos} alt={a.nombre.texto} />
+                                ) : (
+                                    <FotoFicha foto={a.foto} alt={a.nombre.texto} />
+                                )}
                                 <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                                     <Dato etiqueta="Marca">{a.marca || '—'}</Dato>
                                     <Dato etiqueta="Modelo principal">
@@ -125,12 +152,46 @@ export default function DetalleArticulo({ articulo, volver, onClose, precio, est
                                 </Seccion>
 
                                 {a.detalle.proveedores.length > 0 && (
-                                    <Seccion titulo="Proveedor">
-                                        <ul className="space-y-2">
+                                    <Seccion titulo={a.detalle.proveedores.length > 1 ? `Proveedores (${a.detalle.proveedores.length})` : 'Proveedor'}>
+                                        <ul className="divide-y divide-gray-100 rounded-lg border border-gray-200">
                                             {a.detalle.proveedores.map((p) => (
-                                                <li key={p.nombre} className="text-sm text-gray-800">
-                                                    <span className="font-medium">{p.nombre}</span>
-                                                    {p.preferido && <span className="ml-2 text-xs text-gray-500">(preferido)</span>}
+                                                <li key={p.id} className="px-3 py-2 text-sm text-gray-800">
+                                                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                                                        <span className="font-medium">{p.nombre}</span>
+                                                        {p.preferido && (
+                                                            <span className="rounded-full bg-brand-50 px-2 py-0.5 text-[11px] font-medium text-brand-600">
+                                                                Elegido
+                                                            </span>
+                                                        )}
+                                                        {p.costo !== undefined && (
+                                                            <span className="ml-auto text-right">
+                                                                {p.costo === null ? (
+                                                                    <span className="text-xs text-gray-500">Sin costo cargado</span>
+                                                                ) : (
+                                                                    <>
+                                                                        <span className="font-medium">
+                                                                            {p.costo.pesos === null ? 'Falta el valor de la divisa' : precio(Number(p.costo.pesos))}
+                                                                        </span>
+                                                                        {p.costo.moneda !== 'ARS' && (
+                                                                            <span className="ml-1 text-xs text-gray-500">
+                                                                                ({p.costo.moneda} {p.costo.precio.replace('.', ',')})
+                                                                            </span>
+                                                                        )}
+                                                                    </>
+                                                                )}
+                                                            </span>
+                                                        )}
+                                                        {puedeEditar && !p.preferido && (
+                                                            <button
+                                                                type="button"
+                                                                disabled={guardando}
+                                                                onClick={() => elegir(p.id)}
+                                                                className={`rounded-lg border border-gray-300 px-2.5 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50 ${p.costo === undefined ? 'ml-auto' : ''}`}
+                                                            >
+                                                                Elegir
+                                                            </button>
+                                                        )}
+                                                    </div>
                                                     {p.referencia && <span className="block text-xs text-gray-500">Referencia: {p.referencia}</span>}
                                                     {p.observaciones && (
                                                         <span className="block text-xs break-words whitespace-pre-line text-gray-500">
@@ -140,6 +201,7 @@ export default function DetalleArticulo({ articulo, volver, onClose, precio, est
                                                 </li>
                                             ))}
                                         </ul>
+                                        {error?.articulo === a.id && <p className="mt-2 text-sm text-error-600">{error.texto}</p>}
                                     </Seccion>
                                 )}
 

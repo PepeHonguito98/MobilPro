@@ -17,7 +17,7 @@ type Props = { filtros: { solo: string }; proveedores: ProveedorSaldo[]; totales
 export default function Proveedores({ filtros, proveedores, totales }: Props) {
     return (
         <AdminLayout title="Cuentas de proveedores">
-            <PestanasFinanzas actual="panel.finanzas.proveedores" />
+            <PestanasFinanzas />
             <AvisoGestion />
             <div className="mb-4 grid gap-3 sm:grid-cols-2">
                 <Cifra titulo="Deuda total con proveedores" valor={moneda(totales.deuda)} />

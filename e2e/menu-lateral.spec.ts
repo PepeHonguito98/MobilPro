@@ -25,6 +25,7 @@ const ORDEN = [
     'Rendimiento',
     'Caja',
     'Cuentas',
+    'Por pagar',
     'Proveedores',
     'Historial de ventas',
     'Historial de órdenes',

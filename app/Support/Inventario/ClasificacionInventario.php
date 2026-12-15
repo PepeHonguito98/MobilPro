@@ -14,6 +14,7 @@ use App\Support\Esquema\P01Complemento;
  *   (ArticuloInventario::CLASIFICACIONES); Repuestos agrupa módulos, glass, baterías,
  *   subplacas y tapas.
  * - Equipos son los equipos a la venta (equipos_venta), en su propia página.
+ * Los artículos inactivos no se cuentan (el listado tampoco los muestra).
  * Solo lee: cuenta registros, no cambia ninguno.
  */
 class ClasificacionInventario
@@ -28,8 +29,8 @@ class ClasificacionInventario
     {
         // Sin la migración del complemento P01 todos los artículos son módulos (repuestos).
         $porCategoria = P01Complemento::migrada()
-            ? ArticuloInventario::query()->selectRaw('categoria, COUNT(*) AS total')->groupBy('categoria')->pluck('total', 'categoria')->all()
-            : ['modulo' => ArticuloInventario::query()->count()];
+            ? ArticuloInventario::query()->where('activo', true)->selectRaw('categoria, COUNT(*) AS total')->groupBy('categoria')->pluck('total', 'categoria')->all()
+            : ['modulo' => ArticuloInventario::query()->where('activo', true)->count()];
 
         $cantidades = ['equipos' => EquipoVenta::query()->count()];
         foreach (array_keys(ArticuloInventario::CLASIFICACIONES) as $clave) {

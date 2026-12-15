@@ -57,8 +57,8 @@ test('cada fila trae la ficha completa: compatibles con sus códigos, proveedore
             ])
             // Todos los proveedores (el preferido primero), no solo el preferido.
             ->where('articulos.data.0.detalle.proveedores', [
-                ['nombre' => 'SALLY', 'preferido' => true, 'referencia' => null, 'observaciones' => null],
-                ['nombre' => 'DAVID', 'preferido' => false, 'referencia' => 'D-77', 'observaciones' => 'Solo por encargo'],
+                ['id' => $sally->id, 'nombre' => 'SALLY', 'preferido' => true, 'referencia' => null, 'observaciones' => null, 'costo' => null],
+                ['id' => $david->id, 'nombre' => 'DAVID', 'preferido' => false, 'referencia' => 'D-77', 'observaciones' => 'Solo por encargo', 'costo' => null],
             ])
             // El nombre sigue mostrando solo el preferido.
             ->where('articulos.data.0.proveedor', 'SALLY')

@@ -5,6 +5,7 @@ namespace App\Support\Finanzas;
 use App\Models\CajaMovimiento;
 use App\Support\Avatar\Huerfanos;
 use App\Support\Clientes\Dinero;
+use App\Support\Esquema\DivisasDinero;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 
@@ -138,7 +139,8 @@ final class ResumenCaja
     {
         $tabla = (new CajaMovimiento)->getTable();
 
-        return DB::table("{$tabla} as m")->leftJoin("{$tabla} as o", 'o.id', '=', 'm.revierte_id')
+        // En pesos: el dinero en divisa se informa aparte, en su moneda.
+        return DivisasDinero::soloPesos(DB::table("{$tabla} as m"), 'm.')->leftJoin("{$tabla} as o", 'o.id', '=', 'm.revierte_id')
             ->whereBetween('m.fecha', [$ini, $fin])
             ->when($filtros['medio'] === 'sin', fn ($w) => $w->whereNull('m.medio'))
             ->when($filtros['medio'] !== '' && $filtros['medio'] !== 'sin', fn ($w) => $w->where('m.medio', $filtros['medio']))

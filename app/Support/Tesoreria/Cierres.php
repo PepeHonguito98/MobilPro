@@ -4,10 +4,13 @@ namespace App\Support\Tesoreria;
 
 use App\Models\CierreCaja;
 use App\Models\CuentaFinanciera;
+use App\Models\Divisa;
 use App\Models\User;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
 use App\Support\Esquema\Etapa1Tesoreria;
+use App\Support\Finanzas\Caja;
+use App\Support\Finanzas\Divisas;
 use App\Support\Finanzas\Tesoreria;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -45,8 +48,12 @@ final class Cierres
             $ajuste = null;
             if ($ajustar && Dinero::comparar($diferencia, '0') !== 0) {
                 $positivo = Dinero::esPositivo($diferencia);
-                $ajuste = Tesoreria::ajuste(['sentido' => $positivo ? 1 : -1, 'importe' => $positivo ? $diferencia : Dinero::negar($diferencia), 'medio' => $cuenta->medio,
-                    'cuenta_financiera_id' => $cuenta->id, 'concepto' => "Cierre de caja: {$cuenta->nombre}", 'observaciones' => $motivo], $u);
+                $cantidad = $positivo ? $diferencia : Dinero::negar($diferencia);
+                // Cuenta en divisa: lo contado y la diferencia van en la divisa; el ajuste se valúa al promedio de la cuenta
+                // (o al valor cargado en Divisas si la cuenta no tenía nada).
+                $divisa = Cuentas::enDivisa($cuenta) ? ['importe_moneda' => $cantidad, 'cotizacion' => self::cotizacion($cuenta)] : [];
+                $ajuste = Tesoreria::ajuste(['sentido' => $positivo ? 1 : -1, 'importe' => $cantidad, 'medio' => $cuenta->medio,
+                    'cuenta_financiera_id' => $cuenta->id, 'concepto' => "Cierre de caja: {$cuenta->nombre}", 'observaciones' => $motivo] + $divisa, $u);
             }
 
             return CierreCaja::create([
@@ -54,5 +61,21 @@ final class Cierres
                 'observaciones' => $motivo !== '' ? $motivo : null, 'ajuste_movimiento_id' => $ajuste?->id, 'user_id' => $u->id,
             ]);
         });
+    }
+
+    /** Pesos por unidad para el ajuste de una cuenta en divisa: el promedio de su libro o, sin saldo, el valor cargado. */
+    private static function cotizacion(CuentaFinanciera $cuenta): string
+    {
+        [$unidades, $pesos] = Caja::saldoDivisa($cuenta->id);
+        if (Dinero::esPositivo($unidades)) {
+            return Dinero::prorratear($pesos, '1', $unidades);
+        }
+        $divisa = Divisa::query()->where('codigo', $cuenta->moneda)->first();
+        $valor = $divisa ? Divisas::valorActual($divisa) : null;
+        if ($valor === null) {
+            throw ValidationException::withMessages(['saldo_contado' => "Cargá el valor de {$cuenta->moneda} en Divisas para registrar el ajuste."]);
+        }
+
+        return $valor;
     }
 }

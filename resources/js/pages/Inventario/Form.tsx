@@ -23,10 +23,11 @@ import SelectorDispositivos from '@/components/inventario/SelectorDispositivos';
 import SelectorMarca from '@/components/inventario/SelectorMarca';
 import SelectorModelo from '@/components/inventario/SelectorModelo';
 import Seccion, { hayError } from '@/components/ui/Seccion';
+import { CargaFotos } from '@/components/inventario/FotosArticulo';
 import { FotoFicha } from '@/components/inventario/Unificado';
 import type { FotoDemo } from '@/components/inventario/Unificado';
 import AdminLayout from '@/layouts/AdminLayout';
-import type { DispositivoOpcion, MarcaOpcion, ProveedorDeArticulo, ProveedorOpcion } from '@/types/inventario';
+import type { DispositivoOpcion, FotoArticulo, MarcaOpcion, ProveedorDeArticulo, ProveedorOpcion } from '@/types/inventario';
 
 type ArticuloForm = {
     id: number;
@@ -53,6 +54,10 @@ type ArticuloForm = {
 type Props = {
     /** Etapa 14: foto ilustrativa (solo en la demo). */
     foto?: FotoDemo;
+    /** Fotos ya cargadas (al editar), la principal primero. */
+    fotos?: FotoArticulo[];
+    /** Máximo por artículo; null = la base todavía no tiene fotos (no se muestra la sección). */
+    max_fotos?: number | null;
     /** null = artículo nuevo. */
     articulo: ArticuloForm | null;
     /** URL (ya validada por Laravel) del listado al que se vuelve. */
@@ -84,6 +89,8 @@ export default function Form({
     categorias = null,
     categorias_libres = [],
     foto,
+    fotos = [],
+    max_fotos = null,
 }: Props) {
     const editando = articulo !== null;
     // Las marcas creadas desde el formulario se suman a la lista sin recargar la página.
@@ -107,6 +114,7 @@ export default function Form({
         nombre: articulo?.nombre ?? articulo?.texto_original ?? '',
         dispositivos: articulo?.dispositivos ?? ([] as DispositivoOpcion[]),
         proveedores: articulo?.proveedores ?? ([] as ProveedorDeArticulo[]),
+        fotos: [] as File[], // solo en un artículo nuevo: al editar se guardan al momento
         volver, // viaja con el formulario para que Laravel sepa a dónde volver
     });
 
@@ -153,7 +161,7 @@ export default function Form({
     return (
         <AdminLayout title={editando ? 'Editar artículo' : 'Nuevo artículo'}>
             <form onSubmit={enviar} className="space-y-6" noValidate>
-                {foto && (
+                {foto && fotos.length === 0 && (
                     <div className="max-w-sm">
                         <FotoFicha foto={foto} alt={articulo?.texto_original ?? 'Módulo'} />
                     </div>
@@ -285,6 +293,23 @@ export default function Form({
                         </div>
                     </div>
                 </Seccion>
+
+                {max_fotos !== null && (
+                    <Seccion
+                        titulo="Fotos (opcional)"
+                        conError={hayError(err, 'fotos', 'fotos.')}
+                        resumen={(articulo ? fotos : data.fotos).length > 0 ? `${(articulo ? fotos : data.fotos).length} de ${max_fotos}` : 'Sin fotos'}
+                    >
+                        <CargaFotos
+                            maximo={max_fotos}
+                            articuloId={articulo?.id ?? null}
+                            fotos={fotos}
+                            nuevas={data.fotos}
+                            onNuevas={(f) => setData('fotos', f)}
+                            error={Object.entries(err).find(([k]) => k === 'fotos' || k.startsWith('fotos.'))?.[1]}
+                        />
+                    </Seccion>
+                )}
 
                 <Seccion titulo="Precio y stock" obligatoria conError={hayError(err, 'precio_venta', 'stock', 'stock_minimo', 'en_camino')}>
                     <div className="grid grid-cols-2 gap-4 md:grid-cols-4">

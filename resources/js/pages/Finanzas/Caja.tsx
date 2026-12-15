@@ -24,18 +24,42 @@ import { moneda } from '@/types/clientes';
 import type { MovimientoCaja, Opcion, ResumenCaja, RetiroEnCaja, SaldoMedio } from '@/types/finanzas';
 import type { Paginado } from '@/types/inventario';
 import { soloImporte } from '@/lib/importe';
+import { CamposDivisa, cotizacionPropuesta, enMoneda } from '@/components/finanzas/Divisa';
+import type { DivisaOpcion } from '@/components/finanzas/Divisa';
 
 type Filtro = { desde: string; hasta: string; medio: string; tipo: string; usuario: string; anulados: string; cuenta: string };
 /** Saldo actual de una cuenta (o «Sin cuenta» de un medio: id «sin»). */
-type SaldoCuenta = { id: number | 'sin'; nombre: string; color: string | null; medio: string; saldo: string; sistema: boolean };
+/** Saldo en la moneda de la cuenta: pesos o, en una cuenta en divisa, la cantidad en la divisa (sin convertir). */
+type SaldoCuenta = { id: number | 'sin'; nombre: string; color: string | null; medio: string; saldo: string; sistema: boolean; moneda: string };
+type RegistroJornada = {
+    id: number;
+    accion: string;
+    texto: string;
+    /** Día de la jornada y momento en que se hizo. */
+    jornada: string;
+    fecha: string;
+    usuario: string | null;
+    motivo: string | null;
+    esperado: string | null;
+    contado: string | null;
+    diferencia: string | null;
+    cuentas: { id: string; nombre: string; esperado: string; contado: string; diferencia: string }[];
+    /** Ajustes de caja que registró (también figuran como movimientos). */
+    ajustes: number;
+};
+type CuentaOpcion = Opcion & { medio: string; moneda?: string };
 type Props = {
     filtros: Filtro;
     movimientos: Paginado<MovimientoCaja>;
     totales: { entradas: string; salidas: string };
+    /** Entradas y salidas del período en cada divisa, en su moneda (no se suman a los pesos). */
+    totales_divisas?: { moneda: string; entradas: string; salidas: string }[];
     resumen: ResumenCaja;
     saldos: SaldoMedio[];
     cuentas: SaldoCuenta[];
-    opciones: { medios: Opcion[]; tipos: Opcion[]; usuarios: Opcion[]; cuentas: (Opcion & { medio: string })[]; cuentas_filtro: Opcion[] };
+    opciones: { medios: Opcion[]; tipos: Opcion[]; usuarios: Opcion[]; cuentas: CuentaOpcion[]; cuentas_filtro: Opcion[]; divisas?: DivisaOpcion[] };
+    /** Aperturas y cierres de Caja del día en el período. */
+    jornadas?: RegistroJornada[];
     ahora: string;
     demo: boolean;
 };
@@ -46,7 +70,7 @@ const ESTADO = {
     reversion: { texto: 'Reversión', clase: 'bg-amber-50 text-amber-800' },
 } as const;
 
-export default function Caja({ filtros, movimientos, totales, resumen, saldos, cuentas, opciones, ahora, demo }: Props) {
+export default function Caja({ filtros, movimientos, totales, totales_divisas = [], resumen, saldos, cuentas, opciones, jornadas = [], ahora, demo }: Props) {
     const puede = usePuede();
     const avatarActivo = Boolean(usePage().props.avatar?.activo);
     const [intervenir, setIntervenir] = useState<{ movimiento: MovimientoCaja; accion: AccionAvatar } | null>(null);
@@ -108,7 +132,7 @@ export default function Caja({ filtros, movimientos, totales, resumen, saldos, c
                                         </span>
                                         <span className="block text-[11px] text-gray-500">{c.medio}</span>
                                         <span className={`block text-lg font-semibold tabular-nums ${Number(c.saldo) < 0 ? 'text-red-700' : 'text-gray-800'}`}>
-                                            {moneda(c.saldo)}
+                                            {enMoneda(c.moneda, c.saldo)}
                                         </span>
                                     </button>
                                 );
@@ -118,6 +142,20 @@ export default function Caja({ filtros, movimientos, totales, resumen, saldos, c
                             {saldos.map((s) => `${s.nombre} ${moneda(s.saldo)}`).join(' · ')}
                             {saldos.length > 0 && ' · '}
                             <span className="font-semibold text-brand-800">Total {moneda(total.toFixed(2))}</span>
+                            {cuentas.some((c) => c.moneda !== 'ARS') && (
+                                <span className="text-gray-500">
+                                    {' '}
+                                    · Además, en divisa:{' '}
+                                    {Object.entries(
+                                        cuentas
+                                            .filter((c) => c.moneda !== 'ARS')
+                                            .reduce<Record<string, number>>((a, c) => ({ ...a, [c.moneda]: (a[c.moneda] ?? 0) + Number(c.saldo) }), {}),
+                                    )
+                                        .map(([codigo, saldo]) => enMoneda(codigo, saldo.toFixed(2)))
+                                        .join(' · ')}{' '}
+                                    (no se suma a los pesos)
+                                </span>
+                            )}
                         </p>
                     </>
                 ) : saldos.length === 0 ? (
@@ -143,6 +181,8 @@ export default function Caja({ filtros, movimientos, totales, resumen, saldos, c
             <SelectorPeriodo ruta="panel.finanzas.caja" filtros={filtros} />
 
             <ResumenPeriodo resumen={resumen} />
+
+            <AperturasCierres jornadas={jornadas} />
 
             {avatarActivo && (
                 <p className="mb-3 rounded-xl border border-fuchsia-200 bg-fuchsia-50 px-4 py-2 text-sm text-fuchsia-800">
@@ -204,8 +244,18 @@ export default function Caja({ filtros, movimientos, totales, resumen, saldos, c
                         <span>
                             Neto: <strong className="tabular-nums">{moneda((Number(totales.entradas) - Number(totales.salidas)).toFixed(2))}</strong>
                         </span>
-                        <span className="text-xs text-gray-500">(incluye transferencias entre medios y reversiones)</span>
+                        <span className="text-xs text-gray-500">(en pesos; incluye transferencias entre medios y reversiones)</span>
                     </p>
+                    {totales_divisas.map((t) => (
+                        <p key={t.moneda} className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-gray-700">
+                            <span>
+                                {t.moneda}, entradas: <strong className="text-emerald-700 tabular-nums">{enMoneda(t.moneda, t.entradas)}</strong>
+                            </span>
+                            <span>
+                                Salidas: <strong className="text-red-700 tabular-nums">{enMoneda(t.moneda, t.salidas)}</strong>
+                            </span>
+                        </p>
+                    ))}
                 </div>
 
                 {movimientos.data.length === 0 ? (
@@ -271,7 +321,14 @@ export default function Caja({ filtros, movimientos, totales, resumen, saldos, c
                                         {m.retiro && <DetalleRetiro retiro={m.retiro} />}
                                     </div>
                                     <div className="flex shrink-0 items-center gap-3">
-                                        <Importe valor={m.importe} signo={m.sentido} fuerte />
+                                        <div className="text-right">
+                                            <Importe valor={m.importe} signo={m.sentido} fuerte />
+                                            {m.divisa && (
+                                                <p className="text-[11px] text-gray-500 tabular-nums">
+                                                    {enMoneda(m.divisa.moneda, m.divisa.cantidad)} · cot. {moneda(m.divisa.cotizacion)}
+                                                </p>
+                                            )}
+                                        </div>
                                         {avatarActivo && m.avatar && <AccionesAvatar movimiento={m} onAccion={(accion) => setIntervenir({ movimiento: m, accion })} />}
                                         {!avatarActivo && m.anulable && puede('finanzas.anular') && (
                                             <button
@@ -297,7 +354,16 @@ export default function Caja({ filtros, movimientos, totales, resumen, saldos, c
             {intervenir && intervenir.accion !== 'mover' && (
                 <ModalAvatarCaja movimiento={intervenir.movimiento} accion={intervenir.accion} onClose={() => setIntervenir(null)} />
             )}
-            {alta && <ModalAlta tipo={alta} medios={opciones.medios} ahora={ahora} onClose={() => setAlta(null)} />}
+            {alta && (
+                <ModalAlta
+                    tipo={alta}
+                    medios={opciones.medios}
+                    cuentas={opciones.cuentas}
+                    divisas={opciones.divisas ?? []}
+                    ahora={ahora}
+                    onClose={() => setAlta(null)}
+                />
+            )}
             {anular && (
                 <ModalMotivo
                     abierto
@@ -320,17 +386,25 @@ export default function Caja({ filtros, movimientos, totales, resumen, saldos, c
 function ModalAlta({
     tipo,
     medios,
+    cuentas,
+    divisas,
     ahora,
     onClose,
 }: {
     tipo: 'ingreso' | 'ajuste' | 'transferencia';
     medios: Opcion[];
+    cuentas: CuentaOpcion[];
+    divisas: DivisaOpcion[];
     ahora: string;
     onClose: () => void;
 }) {
     const form = useForm({
         tipo,
         importe: '',
+        // Cuenta (opcional): sin elegir, va a la cuenta por defecto del medio. Una cuenta en divisa pide cantidad y cotización.
+        cuenta_financiera_id: '',
+        importe_moneda: '',
+        cotizacion: '',
         medio: medios[0]?.valor ?? '',
         medio_destino: medios[1]?.valor ?? '',
         sentido: 1,
@@ -339,6 +413,18 @@ function ModalAlta({
         fecha: ahora,
     });
     const titulo = { ingreso: 'Ingreso de dinero', ajuste: 'Ajuste de caja (arqueo)', transferencia: 'Transferencia entre medios' }[tipo];
+    const cuenta = cuentas.find((c) => c.valor === form.data.cuenta_financiera_id);
+    const divisa = cuenta?.moneda && cuenta.moneda !== 'ARS' ? cuenta.moneda : null;
+    const elegirCuenta = (valor: string) => {
+        const c = cuentas.find((x) => x.valor === valor);
+        form.setData((d) => ({
+            ...d,
+            cuenta_financiera_id: valor,
+            medio: c?.medio ?? d.medio,
+            importe_moneda: '',
+            cotizacion: c?.moneda && c.moneda !== 'ARS' ? cotizacionPropuesta(divisas, c.moneda) : '',
+        }));
+    };
     const enviar = () => form.post(route('panel.finanzas.caja.store'), { preserveScroll: true, onSuccess: onClose });
     return (
         <Modal abierto titulo={titulo} onClose={onClose}>
@@ -357,15 +443,39 @@ function ModalAlta({
                     </p>
                 )}
                 <div className="grid gap-3 sm:grid-cols-2">
-                    <Campo label="Importe" error={form.errors.importe}>
-                        <input
-                            inputMode="decimal"
-                            value={form.data.importe}
-                            onChange={(e) => form.setData('importe', soloImporte(e.target.value))}
-                            className={inputClase}
-                            placeholder="0,00"
+                    {tipo !== 'transferencia' && cuentas.length > 0 && (
+                        <Campo label="Cuenta" error={form.errors.cuenta_financiera_id}>
+                            <select value={form.data.cuenta_financiera_id} onChange={(e) => elegirCuenta(e.target.value)} className={inputClase}>
+                                <option value="">La cuenta por defecto del medio</option>
+                                {cuentas.map((c) => (
+                                    <option key={c.valor} value={c.valor}>
+                                        {c.texto}
+                                        {c.moneda && c.moneda !== 'ARS' ? ` (${c.moneda})` : ''}
+                                    </option>
+                                ))}
+                            </select>
+                        </Campo>
+                    )}
+                    {divisa ? (
+                        <CamposDivisa
+                            codigo={divisa}
+                            cantidad={form.data.importe_moneda}
+                            cotizacion={form.data.cotizacion}
+                            onCantidad={(v) => form.setData('importe_moneda', v)}
+                            onCotizacion={(v) => form.setData('cotizacion', v)}
+                            errores={{ cantidad: form.errors.importe_moneda, cotizacion: form.errors.cotizacion, importe: form.errors.importe }}
                         />
-                    </Campo>
+                    ) : (
+                        <Campo label="Importe" error={form.errors.importe}>
+                            <input
+                                inputMode="decimal"
+                                value={form.data.importe}
+                                onChange={(e) => form.setData('importe', soloImporte(e.target.value))}
+                                className={inputClase}
+                                placeholder="0,00"
+                            />
+                        </Campo>
+                    )}
                     <Campo label="Fecha y hora" error={form.errors.fecha}>
                         <input
                             type="datetime-local"
@@ -375,11 +485,13 @@ function ModalAlta({
                             className={inputClase}
                         />
                     </Campo>
-                    <Campo label={tipo === 'transferencia' ? 'Desde' : 'Medio'} error={form.errors.medio}>
-                        <select value={form.data.medio} onChange={(e) => form.setData('medio', e.target.value)} className={inputClase}>
-                            <Opciones opciones={medios} />
-                        </select>
-                    </Campo>
+                    {!cuenta && (
+                        <Campo label={tipo === 'transferencia' ? 'Desde' : 'Medio'} error={form.errors.medio}>
+                            <select value={form.data.medio} onChange={(e) => form.setData('medio', e.target.value)} className={inputClase}>
+                                <Opciones opciones={medios} />
+                            </select>
+                        </Campo>
+                    )}
                     {tipo === 'transferencia' && (
                         <Campo label="Hacia" error={form.errors.medio_destino}>
                             <select
@@ -538,11 +650,12 @@ function ModalMoverCuenta({
     onClose,
 }: {
     movimiento: MovimientoCaja;
-    cuentas: (Opcion & { medio: string })[];
+    cuentas: CuentaOpcion[];
     onClose: () => void;
 }) {
     const actual = movimiento.avatar?.cuenta_id ?? null;
-    const destinos = cuentas.filter((c) => c.medio === movimiento.avatar?.medio && c.valor !== String(actual));
+    // Los cobros y devoluciones van en pesos: no se pasan a una cuenta en divisa.
+    const destinos = cuentas.filter((c) => c.medio === movimiento.avatar?.medio && c.valor !== String(actual) && (c.moneda ?? 'ARS') === 'ARS');
     const form = useForm({ motivo: '', cuenta_financiera_id: destinos[0]?.valor ?? '' });
     const listo = form.data.motivo.trim().length >= 5 && form.data.cuenta_financiera_id !== '';
     const enviar = () => form.post(route('panel.avatar.caja.mover', movimiento.id), { preserveScroll: true, onSuccess: onClose });
@@ -675,5 +788,61 @@ function DistintivoCuenta({ nombre, color }: { nombre: string | null; color: str
             <span className="size-2 rounded-full" style={{ backgroundColor: color ?? '#9ca3af' }} aria-hidden />
             {nombre}
         </span>
+    );
+}
+
+/** Aperturas y cierres de Caja del día, con lo contado en cada cuenta de efectivo. */
+function AperturasCierres({ jornadas }: { jornadas: RegistroJornada[] }) {
+    const puede = usePuede();
+    return (
+        <section aria-labelledby="aperturas" className="mb-4 rounded-2xl border border-gray-200 bg-white">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 px-4 py-3">
+                <h2 id="aperturas" className="text-sm font-semibold text-gray-800">
+                    Aperturas y cierres
+                </h2>
+                {puede('caja.cerrar') && (
+                    <Link href={route('panel.caja_dia.index')} className="text-xs font-medium text-brand-600 hover:underline">
+                        Abrir o cerrar la caja
+                    </Link>
+                )}
+            </div>
+            {jornadas.length === 0 ? (
+                <p className="p-4 text-sm text-gray-500">No hay aperturas ni cierres en el período.</p>
+            ) : (
+                <ul className="max-h-80 divide-y divide-gray-100 overflow-y-auto text-sm">
+                    {jornadas.map((j) => (
+                        <li key={j.id} className="flex flex-col gap-1 px-4 py-2 sm:flex-row sm:items-center sm:justify-between">
+                            <div className="min-w-0">
+                                <p className="font-medium text-gray-800">
+                                    {j.texto} · caja del {j.jornada}
+                                </p>
+                                <p className="text-xs text-gray-500">
+                                    {j.fecha}
+                                    {j.usuario && ` · ${j.usuario}`}
+                                    {j.motivo && ` · ${j.motivo}`}
+                                </p>
+                                {j.cuentas.length > 1 && (
+                                    <p className="text-xs text-gray-600">{j.cuentas.map((c) => `${c.nombre}: ${moneda(c.contado)}`).join(' · ')}</p>
+                                )}
+                            </div>
+                            {j.contado !== null && (
+                                <div className="shrink-0 tabular-nums sm:text-right">
+                                    <p className="font-semibold text-gray-800">Contado {moneda(j.contado)}</p>
+                                    <p className="text-xs text-gray-500">
+                                        Esperado {moneda(j.esperado ?? '0')}
+                                        {Number(j.diferencia ?? 0) !== 0 && (
+                                            <span className="text-red-700">
+                                                {' '}
+                                                · diferencia {moneda(j.diferencia ?? '0')} ({j.ajustes > 0 ? 'registrada como ajuste' : 'sin registrar en la caja'})
+                                            </span>
+                                        )}
+                                    </p>
+                                </div>
+                            )}
+                        </li>
+                    ))}
+                </ul>
+            )}
+        </section>
     );
 }

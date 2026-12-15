@@ -14,6 +14,9 @@ use Illuminate\Support\Facades\DB;
  * Asientos de cada movimiento de caja (cobros, ingresos, gastos, pagos a proveedores,
  * ajustes y transferencias entre medios). La contrapartida depende del tipo de movimiento.
  * Una reversión de caja revierte el asiento del movimiento original.
+ *
+ * Divisas: el lado de la cuenta financiera usa los pesos de su libro (importe_libro: al salir divisa, el promedio al que
+ * entró); la contrapartida, los pesos a la cotización del movimiento. La diferencia va a «Diferencia de cambio».
  */
 final class ContabilizadorCaja
 {
@@ -25,9 +28,10 @@ final class ContabilizadorCaja
         $gastos = DB::table('gastos as g')->join('gasto_categorias as cat', 'cat.id', '=', 'g.categoria_id')->pluck('cat.cuenta_id', 'g.id');
         foreach (DB::table('caja_movimientos')->orderBy('id')->get() as $m) {
             $imp = Dinero::normalizar((string) $m->importe);
+            $libro = self::libro($m);
             $caja = $c->cuentaCaja($m);
             $fecha = $c->dia($m->fecha);
-            $par = fn (int $contra) => $m->sentido > 0 ? [[$caja, $imp, '0'], [$contra, '0', $imp]] : [[$contra, $imp, '0'], [$caja, '0', $imp]];
+            $par = fn (int $contra) => self::cuadrar($m->sentido > 0 ? [[$caja, $libro, '0'], [$contra, '0', $imp]] : [[$contra, $imp, '0'], [$caja, '0', $libro]]);
             switch ($m->tipo) {
                 case 'cobro_venta': case 'cobro_orden': case 'cobro_cuenta':
                 case 'devolucion_orden': case 'devolucion_cuenta': case 'reintegro_venta':
@@ -53,8 +57,8 @@ final class ContabilizadorCaja
                 case 'transferencia':
                     if ($m->operacion && $m->sentido > 0) {
                         $filas = DB::table('caja_movimientos')->where('operacion', $m->operacion)->where('tipo', 'transferencia')->get();
-                        $c->crear("transferencia:{$m->operacion}", $fecha, $m->concepto, $filas->map(fn ($f) => [$c->cuentaCaja($f),
-                            $f->sentido > 0 ? Dinero::normalizar((string) $f->importe) : '0', $f->sentido < 0 ? Dinero::normalizar((string) $f->importe) : '0'])->all());
+                        $c->crear("transferencia:{$m->operacion}", $fecha, $m->concepto, self::cuadrar($filas->map(fn ($f) => [$c->cuentaCaja($f),
+                            $f->sentido > 0 ? self::libro($f) : '0', $f->sentido < 0 ? self::libro($f) : '0'])->all()));
                     }
                     break;
                 case 'aporte': case 'retiro':
@@ -92,16 +96,48 @@ final class ContabilizadorCaja
                         $revs = DB::table('caja_movimientos as r')->join('caja_movimientos as o', 'o.id', '=', 'r.revierte_id')
                             ->where('o.operacion', $orig->operacion)->where('r.tipo', 'reversion')->get(['r.*']);
                         if ($revs->count() === 2) {
-                            $c->crear("transferencia_rev:{$orig->operacion}", $fecha, $m->concepto, $revs->map(fn ($f) => [$c->cuentaCaja($f),
-                                $f->sentido > 0 ? Dinero::normalizar((string) $f->importe) : '0', $f->sentido < 0 ? Dinero::normalizar((string) $f->importe) : '0'])->all());
+                            $c->crear("transferencia_rev:{$orig->operacion}", $fecha, $m->concepto, self::cuadrar($revs->map(fn ($f) => [$c->cuentaCaja($f),
+                                $f->sentido > 0 ? self::libro($f) : '0', $f->sentido < 0 ? self::libro($f) : '0'])->all()));
                         }
                     } elseif ($orig) {
                         $c->revertir("caja:{$orig->id}", "caja:{$m->id}", (string) ($m->observaciones ?? 'Reversión de caja'), $fecha);
+                        // Divisas: si la reversión movió otros pesos de libro que el original (vació la cuenta), la diferencia.
+                        $dif = Dinero::restar(self::libro($m), self::libro($orig));
+                        if (($m->moneda ?? null) !== null && Dinero::comparar($dif, '0') !== 0) {
+                            $efecto = $m->sentido > 0 ? $dif : Dinero::negar($dif);
+                            $c->crear("caja_dif:{$m->id}", $fecha, "Diferencia de cambio: {$m->concepto}", self::cuadrar(Dinero::esPositivo($efecto)
+                                ? [[$caja, $efecto, '0']] : [[$caja, '0', Dinero::negar($efecto)]]));
+                        }
                     }
                     break;
             }
         }
         self::rendicionesGasto($c);
+    }
+
+    /** Pesos del lado de la cuenta financiera: los de su libro si es un movimiento en divisa; si no, el importe. */
+    private static function libro(object $m): string
+    {
+        return ($m->importe_libro ?? null) !== null ? Dinero::normalizar((string) $m->importe_libro) : Dinero::normalizar((string) $m->importe);
+    }
+
+    /**
+     * Si las líneas no cuadran (divisa que salió a otra cotización que la de su libro), la diferencia va a «Diferencia de
+     * cambio»: ganancia al haber, pérdida al debe.
+     *
+     * @param  list<array{0: int, 1: string, 2: string}>  $lineas
+     * @return list<array{0: int, 1: string, 2: string}>
+     */
+    private static function cuadrar(array $lineas): array
+    {
+        $neto = array_reduce($lineas, fn (string $t, array $l) => Dinero::restar(Dinero::sumar($t, $l[1]), $l[2]), '0.00');
+        if (Dinero::comparar($neto, '0') !== 0) {
+            $lineas[] = Dinero::esPositivo($neto)
+                ? [Contabilidad::cuenta('diferencia_cambio'), '0', $neto]
+                : [Contabilidad::cuenta('diferencia_cambio'), Dinero::negar($neto), '0'];
+        }
+
+        return $lineas;
     }
 
     /** Caja, etapa B: la parte de un retiro rendida como gasto (categoría contra «Fondos a rendir»; no vuelve a salir de la caja). */

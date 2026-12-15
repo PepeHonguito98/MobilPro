@@ -4,10 +4,12 @@ namespace App\Support\Finanzas;
 
 use App\Models\CajaMovimiento;
 use App\Models\ClienteMovimiento;
+use App\Models\CuentaFinanciera;
 use App\Models\MedioPago;
 use App\Models\User;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
+use App\Support\Esquema\DivisasDinero;
 use App\Support\Esquema\Etapa1Tesoreria;
 use App\Support\Tesoreria\CuentaDesconocida;
 use App\Support\Tesoreria\Cuentas;
@@ -62,7 +64,9 @@ final class Caja
     /**
      * @param  array{tipo: string, importe: string, medio: ?string, concepto: string, observaciones?: ?string, sentido?: int,
      *     origen?: ?Model, referencia?: ?Model, cliente_movimiento_id?: ?int, operacion?: ?string, fecha?: mixed, autorizado_por?: ?int,
-     *     cuenta_financiera_id?: ?int, llegada?: ?string}  $d  llegada: con transferencia, «llego» o «despues» (Transferencias)
+     *     cuenta_financiera_id?: ?int, llegada?: ?string, importe_moneda?: mixed, cotizacion?: mixed}  $d  llegada: con transferencia,
+     *     «llego» o «despues» (Transferencias). En una cuenta en divisa: importe_moneda (cantidad en la divisa) y cotizacion
+     *     (pesos por unidad; si falta, sale de importe ÷ cantidad). `importe` pasa a ser el equivalente en pesos.
      */
     public static function registrar(array $d, User $usuario): CajaMovimiento
     {
@@ -74,10 +78,6 @@ final class Caja
         if (! in_array($sentido, [1, -1], true)) {
             throw ValidationException::withMessages(['sentido' => 'Indicá si el dinero entra o sale.']);
         }
-        $importe = Dinero::normalizar((string) $d['importe']);
-        if (! Dinero::esPositivo($importe)) {
-            throw ValidationException::withMessages(['importe' => 'El importe tiene que ser mayor que cero.']);
-        }
         self::exigirMedio($d['medio'] ?? null);
         // Etapa 1: la cuenta financiera indicada o la que el medio tenga por defecto (null = sin asignar).
         // Un movimiento de efectivo o transferencia sin cuenta (ni elegida ni por defecto) va a la cuenta del sistema del
@@ -87,12 +87,19 @@ final class Caja
         if ($cuenta === null && ! ($d['sin_cuenta'] ?? false)) {
             $cuenta = CuentaDesconocida::para($d['medio'] ?? null, $usuario);
         }
+        // Divisas: en una cuenta en divisa se registra la cantidad y la cotización; `importe` es su equivalente en pesos.
+        $divisa = self::divisa($d, $cuenta);
+        $importe = $divisa['importe'] ?? Dinero::normalizar((string) $d['importe']);
+        if (! Dinero::esPositivo($importe)) {
+            throw ValidationException::withMessages(['importe' => 'El importe tiene que ser mayor que cero.']);
+        }
 
         $fecha = CuentaCorriente::fecha($d['fecha'] ?? null);
 
-        return DB::transaction(function () use ($d, $usuario, $tipo, $sentido, $importe, $cuenta, $fecha) {
+        return DB::transaction(function () use ($d, $usuario, $tipo, $sentido, $importe, $cuenta, $fecha, $divisa) {
             // Caja, etapa B: no se registra dinero en un día cerrado ni durante el cierre que inició otra persona.
             Jornadas::exigirOperable($fecha, $usuario);
+            $datosDivisa = $divisa === null ? [] : self::conLibro($divisa, (int) $cuenta, $sentido, $importe);
 
             $m = CajaMovimiento::create([
                 'fecha' => $fecha,
@@ -110,7 +117,7 @@ final class Caja
                 'referencia_id' => isset($d['referencia']) ? $d['referencia']->getKey() : null,
                 'cliente_movimiento_id' => $d['cliente_movimiento_id'] ?? null,
                 'operacion' => $d['operacion'] ?? null,
-            ] + ($cuenta === null ? [] : ['cuenta_financiera_id' => $cuenta]));
+            ] + ($cuenta === null ? [] : ['cuenta_financiera_id' => $cuenta]) + $datosDivisa);
             Transferencias::registrar($m, $d['llegada'] ?? null, $usuario);
 
             return $m;
@@ -130,6 +137,24 @@ final class Caja
             }
             // Caja, etapa B: la reversión entra en la jornada de hoy (bloqueada durante un cierre ajeno o cerrada).
             Jornadas::exigirOperable(CuentaCorriente::fecha(null), $usuario);
+            // Divisas: la reversión mueve la misma cantidad y los mismos pesos de libro; si saca divisa, tiene que haber.
+            $orig = $original->getAttributes();
+            $datosDivisa = ($orig['moneda'] ?? null) === null ? [] : [
+                'moneda' => $orig['moneda'], 'importe_moneda' => Dinero::normalizar((string) $orig['importe_moneda']),
+                'cotizacion' => Dinero::normalizar((string) $orig['cotizacion']), 'importe_libro' => Dinero::normalizar((string) $orig['importe_libro']),
+            ];
+            if ($datosDivisa !== [] && $original->sentido > 0) {
+                [$unidades, $pesos] = self::saldoDivisa((int) $orig['cuenta_financiera_id'], true);
+                $comparacion = Dinero::comparar($datosDivisa['importe_moneda'], $unidades);
+                if ($comparacion > 0) {
+                    throw ValidationException::withMessages(['motivo' => "La cuenta ya no tiene {$datosDivisa['moneda']} {$datosDivisa['importe_moneda']} para revertir este movimiento (tiene {$unidades})."]);
+                }
+                // Si la reversión deja la cuenta sin divisa, salen todos los pesos de su libro (la diferencia con lo que
+                // entró va a «Diferencia de cambio»).
+                if ($comparacion === 0) {
+                    $datosDivisa['importe_libro'] = $pesos;
+                }
+            }
 
             return CajaMovimiento::create([
                 'fecha' => CuentaCorriente::fecha(null),
@@ -146,8 +171,89 @@ final class Caja
                 'referencia_id' => $referencia?->getKey(),
                 'cliente_movimiento_id' => $clienteMovimientoId,
                 'revierte_id' => $original->id,
-            ] + (($original->getAttributes()['cuenta_financiera_id'] ?? null) === null ? [] : ['cuenta_financiera_id' => $original->getAttributes()['cuenta_financiera_id']]));
+            ] + (($original->getAttributes()['cuenta_financiera_id'] ?? null) === null ? [] : ['cuenta_financiera_id' => $original->getAttributes()['cuenta_financiera_id']])
+                + $datosDivisa);
         });
+    }
+
+    /**
+     * Datos de divisa del movimiento según la moneda de su cuenta: null si la cuenta está en pesos (y no se mandaron
+     * datos de divisa). Sin la migración de divisas, siempre null.
+     *
+     * @return array{moneda: string, importe_moneda: string, cotizacion: string, importe: string}|null
+     */
+    private static function divisa(array $d, ?int $cuenta): ?array
+    {
+        $mandada = ($d['importe_moneda'] ?? null) !== null && $d['importe_moneda'] !== '';
+        if (! DivisasDinero::migrada()) {
+            return null;
+        }
+        $moneda = $cuenta === null ? null : CuentaFinanciera::query()->whereKey($cuenta)->value('moneda');
+        if ($moneda === null || $moneda === Divisas::PRINCIPAL) {
+            if ($mandada) {
+                throw ValidationException::withMessages(['importe_moneda' => 'La cuenta elegida es en pesos: el importe va en pesos.']);
+            }
+
+            return null;
+        }
+        $cantidad = $mandada ? Dinero::desdeEntrada($d['importe_moneda']) : null;
+        if ($cantidad === null || ! Dinero::esPositivo($cantidad)) {
+            throw ValidationException::withMessages(['importe_moneda' => "La cuenta es en {$moneda}: indicá la cantidad en {$moneda}."]);
+        }
+        $cotizacion = ($d['cotizacion'] ?? null) !== null && $d['cotizacion'] !== '' ? Dinero::desdeEntrada($d['cotizacion']) : null;
+        if ($cotizacion !== null) {
+            if (! Dinero::esPositivo($cotizacion)) {
+                throw ValidationException::withMessages(['cotizacion' => 'La cotización tiene que ser mayor que cero.']);
+            }
+            $importe = Dinero::multiplicar($cantidad, $cotizacion);
+        } else {
+            // Sin cotización: los pesos vienen dados (p. ej., la otra punta de una transferencia) y la cotización resulta.
+            $importe = Dinero::normalizar((string) ($d['importe'] ?? '0'));
+            if (! Dinero::esPositivo($importe)) {
+                throw ValidationException::withMessages(['cotizacion' => "Indicá la cotización de {$moneda}."]);
+            }
+            $cotizacion = Dinero::prorratear($importe, '1', $cantidad);
+        }
+
+        return ['moneda' => $moneda, 'importe_moneda' => $cantidad, 'cotizacion' => $cotizacion, 'importe' => $importe];
+    }
+
+    /**
+     * Agrega los pesos de libro: al entrar, los pesos del movimiento; al salir, la parte proporcional del libro de la
+     * cuenta (promedio). Con la cuenta bloqueada; no se saca más divisa de la que hay.
+     *
+     * @param  array{moneda: string, importe_moneda: string, cotizacion: string, importe: string}  $divisa
+     * @return array{moneda: string, importe_moneda: string, cotizacion: string, importe_libro: string}
+     */
+    private static function conLibro(array $divisa, int $cuenta, int $sentido, string $importe): array
+    {
+        $libro = $importe;
+        if ($sentido < 0) {
+            [$unidades, $pesos] = self::saldoDivisa($cuenta, true);
+            $comparacion = Dinero::comparar($divisa['importe_moneda'], $unidades);
+            if ($comparacion > 0) {
+                throw ValidationException::withMessages(['importe_moneda' => "La cuenta tiene {$divisa['moneda']} {$unidades}: no alcanza para sacar {$divisa['importe_moneda']}."]);
+            }
+            $libro = $comparacion === 0 ? $pesos : Dinero::prorratear($divisa['importe_moneda'], $pesos, $unidades);
+        }
+
+        return ['moneda' => $divisa['moneda'], 'importe_moneda' => $divisa['importe_moneda'], 'cotizacion' => $divisa['cotizacion'], 'importe_libro' => $libro];
+    }
+
+    /**
+     * Saldo de una cuenta en divisa: cantidad en la divisa y pesos en su libro.
+     *
+     * @return array{0: string, 1: string}
+     */
+    public static function saldoDivisa(int $cuenta, bool $bloquear = false): array
+    {
+        if ($bloquear) {
+            CuentaFinanciera::query()->whereKey($cuenta)->lockForUpdate()->first(['id']);
+        }
+        $fila = DB::table('caja_movimientos')->where('cuenta_financiera_id', $cuenta)->whereNotNull('moneda')
+            ->selectRaw('COALESCE(SUM(importe_moneda * sentido), 0) AS unidades, COALESCE(SUM(importe_libro * sentido), 0) AS pesos')->first();
+
+        return [Dinero::normalizar((string) $fila->unidades), Dinero::normalizar((string) $fila->pesos)];
     }
 
     /**

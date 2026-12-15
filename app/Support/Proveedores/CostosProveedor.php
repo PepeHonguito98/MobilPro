@@ -8,6 +8,7 @@ use App\Support\Esquema\Divisas as EsquemaDivisas;
 use App\Support\Esquema\ProveedoresMoneda;
 use App\Support\Finanzas\Costos;
 use App\Support\Finanzas\Divisas;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -72,26 +73,56 @@ final class CostosProveedor
             return $historial;
         }
 
-        // Por artículo, el vínculo con precio: el preferido primero.
+        $costos = $historial;
+        foreach (self::vinculos($ids)->unique('articulo') as $v) {
+            if ($v->pesos !== null) {
+                $costos[(int) $v->articulo] = $v->pesos;
+            }
+        }
+
+        return $costos;
+    }
+
+    /**
+     * Costo de cada proveedor con precio cargado: en su moneda y en pesos (null = falta el valor de la divisa).
+     *
+     * @param  list<int>  $ids
+     * @return array<int, array<int, array{moneda: string, precio: string, pesos: ?string}>> artículo => proveedor => costo
+     */
+    public static function porProveedor(array $ids): array
+    {
+        if ($ids === [] || ! ProveedoresMoneda::migrada()) {
+            return [];
+        }
+        $costos = [];
+        foreach (self::vinculos($ids) as $v) {
+            $costos[(int) $v->articulo][(int) $v->proveedor] = ['moneda' => $v->moneda ?: Divisas::PRINCIPAL, 'precio' => Dinero::normalizar($v->precio), 'pesos' => $v->pesos];
+        }
+
+        return $costos;
+    }
+
+    /**
+     * Vínculos con precio de cada artículo, el preferido primero, con el costo en pesos.
+     *
+     * @param  list<int>  $ids
+     * @return Collection<int, object{articulo: int, proveedor: int, moneda: ?string, precio: string, pesos: ?string}>
+     */
+    private static function vinculos(array $ids): Collection
+    {
         $vinculos = DB::table('articulo_proveedor')->join('proveedores', 'proveedores.id', '=', 'articulo_proveedor.proveedor_id')
             ->whereIn('articulo_proveedor.articulo_inventario_id', $ids)->whereNotNull('articulo_proveedor.coste_usdt')
             ->orderByDesc('articulo_proveedor.preferido')->orderBy('articulo_proveedor.id')
-            ->get(['articulo_proveedor.articulo_inventario_id as articulo', 'articulo_proveedor.coste_usdt as precio', 'proveedores.id as proveedor', 'proveedores.moneda'])
-            ->unique('articulo');
+            ->get(['articulo_proveedor.articulo_inventario_id as articulo', 'articulo_proveedor.coste_usdt as precio', 'proveedores.id as proveedor', 'proveedores.moneda']);
 
         $proveedores = $vinculos->pluck('moneda', 'proveedor');
         $factores = DB::table('proveedor_gastos')->whereIn('proveedor_id', $proveedores->keys())->orderBy('orden')->orderBy('id')->get()
             ->groupBy('proveedor_id')->map(fn ($g) => self::factor($g));
         $cotizaciones = $proveedores->unique()->mapWithKeys(fn ($m) => [(string) $m => self::cotizacion($m)]);
 
-        $costos = $historial;
-        foreach ($vinculos as $v) {
-            $cot = $cotizaciones[(string) $v->moneda] ?? null;
-            if ($cot !== null) {
-                $costos[(int) $v->articulo] = self::aPesos(Dinero::normalizar($v->precio), $cot, $factores[$v->proveedor] ?? '1');
-            }
-        }
-
-        return $costos;
+        return $vinculos->each(function (object $v) use ($cotizaciones, $factores) {
+            $cotizacion = $cotizaciones[(string) $v->moneda] ?? null;
+            $v->pesos = $cotizacion === null ? null : self::aPesos(Dinero::normalizar($v->precio), $cotizacion, $factores[$v->proveedor] ?? '1');
+        });
     }
 }

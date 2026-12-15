@@ -21,9 +21,9 @@ import Cotizaciones from '@/components/ordenes/Cotizaciones';
 import { EditorTipos, PanelCredencial } from '@/components/ordenes/CredencialOrden';
 import { Dato, Tarjeta } from '@/components/ordenes/comun';
 import { Entrega, Pagos } from '@/components/ordenes/PagosEntrega';
-import { ControlCalidad, Diagnostico, Fotos, Reparacion, Repuestos } from '@/components/ordenes/Taller';
+import { ControlCalidad, Diagnostico, ESTADOS_REPUESTOS, Fotos, Reparacion, Repuestos } from '@/components/ordenes/Taller';
 import CostosOrden from '@/components/ordenes/CostosOrden';
-import { Autorizacion, DiagnosticoPrecio, OrdenLista } from '@/components/ordenes/FlujoSimple';
+import { Autorizacion, DiagnosticoPrecio, OrdenLista, seVeOrdenLista } from '@/components/ordenes/FlujoSimple';
 import { AccionesFinales, BotonTomar, ChecklistCalidad, VerificacionEquipoPanel } from '@/components/ordenes/Correcciones';
 import RelojOrden from '@/components/ordenes/RelojOrden';
 import { DatosProtegidosPanel, FallasOrden, NotasYCambios, Responsables } from '@/components/ordenes/Responsabilidad';
@@ -434,8 +434,11 @@ export default function Show({ orden, opciones, ahora, hoy, negocio }: Props) {
                     <>
                         <DiagnosticoPrecio orden={orden} p01={p01} />
                         <Autorizacion orden={orden} p01={p01} />
-                        {/* Los repuestos se agregan en ORDEN LISTA; esta lista aparece cuando ya hay alguno (y permite devolverlo). */}
-                        {orden.repuestos.length > 0 && <Repuestos orden={orden} />}
+                        {/* Los repuestos se agregan en ORDEN LISTA; esta lista aparece cuando ya hay alguno (y permite devolverlo) o
+                            cuando ORDEN LISTA todavía no se ve (orden recién recibida). */}
+                        {(orden.repuestos.length > 0 || (trabaja && ESTADOS_REPUESTOS.includes(orden.estado) && !seVeOrdenLista(orden, p01))) && (
+                            <Repuestos orden={orden} />
+                        )}
                         {/* Con el reloj automático (arriba), el cronómetro manual no se repite acá. */}
                         {!corregida && <Tiempos orden={orden} puedeCronometrar={trabaja && !cerrada} />}
                     </>

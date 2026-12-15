@@ -100,8 +100,13 @@ class ProveedorCuentaController extends Controller
             'comprobante_tipo' => ['nullable', Rule::in(array_keys(ProveedorMovimiento::COMPROBANTES))],
             'comprobante_numero' => ['nullable', 'string', 'max:60'],
             'descripcion' => ['nullable', 'string', 'max:255'],
-            'importe' => ['required', 'string', 'max:20'],
-            'medio' => ['nullable', 'string', 'required_if:tipo,pago'],
+            'importe' => ['required_without:importe_moneda', 'nullable', 'string', 'max:20'],
+            'medio' => ['nullable', 'string', Rule::requiredIf($request->input('tipo') === 'pago' && ! $request->filled('cuenta_financiera_id'))],
+            // Pago desde una cuenta (en divisa, con su cantidad y cotización) y, desde Por pagar, la compra que se paga.
+            'cuenta_financiera_id' => ['nullable', 'integer'],
+            'importe_moneda' => ['nullable', 'string', 'max:20'],
+            'cotizacion' => ['nullable', 'string', 'max:20'],
+            'compra_id' => ['nullable', 'integer'],
             'lineas' => ['nullable', 'array', 'max:50'],
             'lineas.*.tipo' => ['required', Rule::in(array_keys(Costos::TIPOS))],
             'lineas.*.id' => ['required', 'integer'],
@@ -113,8 +118,8 @@ class ProveedorCuentaController extends Controller
             'imputaciones' => ['nullable', 'array', 'max:100'],
             'imputaciones.*.compra_id' => ['required', 'integer'],
             'imputaciones.*.importe' => ['nullable', 'string', 'max:20'],
-        ] + Desglose::REGLAS, ['medio.required_if' => 'Elegí con qué medio se pagó.']);
-        $d['importe'] = Dinero::desdeEntrada($d['importe']) ?? '0';
+        ] + Desglose::REGLAS, ['medio.required' => 'Elegí con qué medio se pagó.', 'importe.required_without' => 'Indicá el importe.']);
+        $d['importe'] = Dinero::desdeEntrada($d['importe'] ?? '') ?? '0';
         Tesoreria::movimientoProveedor($proveedor, $d, $request->user());
 
         return back()->with('success', match (true) {

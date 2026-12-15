@@ -13,6 +13,8 @@ use App\Support\Clientes\Dinero;
 use App\Support\Demo\ModoDemo;
 use App\Support\Esquema\Etapa4Nomina;
 use App\Support\Finanzas\CostoLaboralGestion;
+use App\Support\Finanzas\Divisas;
+use App\Support\Tesoreria\Cuentas;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Attributes\Controllers\Middleware;
@@ -44,6 +46,9 @@ class NominaController extends Controller
             'usuarios' => User::query()->orderBy('name')->get(['id', 'name'])->map(fn ($u) => ['valor' => (string) $u->id, 'texto' => $u->name])->values(),
             'categorias' => $opc(GastoCategoria::query()->where('activo', true)->orderBy('nombre')->get(['id', 'nombre'])),
             'medios' => collect(MedioPago::opciones())->map(fn ($t, $v) => ['valor' => $v, 'texto' => $t])->values(),
+            // Cuenta de la que sale el pago (en pesos o en divisa) y las divisas con su valor cargado.
+            'cuentas' => Cuentas::paraPago(),
+            'divisas' => Divisas::opciones(),
             'periodo_actual' => $hoy->format('Y-m'),
             'demo' => ModoDemo::activo(),
         ]);
@@ -65,7 +70,7 @@ class NominaController extends Controller
 
     public function costoStore(Request $request): RedirectResponse
     {
-        $d = $request->only('personal_id', 'periodo', 'concepto', 'importe', 'categoria_id', 'medio', 'observaciones');
+        $d = $request->only('personal_id', 'periodo', 'concepto', 'importe', 'categoria_id', 'medio', 'observaciones', 'cuenta_financiera_id', 'importe_moneda', 'cotizacion');
         $d['importe'] = Dinero::desdeEntrada((string) ($d['importe'] ?? '')) ?? '0';
         CostoLaboralGestion::registrar($d, $request->user());
 

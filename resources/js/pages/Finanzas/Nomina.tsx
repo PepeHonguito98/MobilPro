@@ -9,8 +9,10 @@ import { useState } from 'react';
 import { route } from 'ziggy-js';
 import { AvisoExito, botonPrimario, botonSecundario, Campo, inputClase, Modal } from '@/components/clientes/ui';
 import { AvisoDemo, ModalMotivo, Opciones, PestanasFinanzas } from '@/components/finanzas/Comun';
+import CuentaPago from '@/components/finanzas/CuentaPago';
+import type { CuentaPagoOpcion } from '@/components/finanzas/CuentaPago';
+import type { DivisaOpcion } from '@/components/finanzas/Divisa';
 import AdminLayout from '@/layouts/AdminLayout';
-import { soloImporte } from '@/lib/importe';
 import { usePuede } from '@/lib/permisos';
 import { moneda } from '@/types/clientes';
 
@@ -24,6 +26,8 @@ type Props = {
     usuarios: Op[];
     categorias: Op[];
     medios: Op[];
+    cuentas: CuentaPagoOpcion[];
+    divisas: DivisaOpcion[];
     periodo_actual: string;
     demo: boolean;
 };
@@ -180,6 +184,9 @@ function ModalCosto({ p, onClose }: { p: Props; onClose: () => void }) {
         categoria_id: p.categorias.find((c) => c.texto === 'Sueldos y cargas')?.valor ?? p.categorias[0]?.valor ?? '',
         medio: p.medios[0]?.valor ?? '',
         observaciones: '',
+        cuenta_financiera_id: '',
+        importe_moneda: '',
+        cotizacion: '',
     });
     return (
         <Modal abierto titulo="Registrar costo laboral" onClose={onClose}>
@@ -196,19 +203,20 @@ function ModalCosto({ p, onClose }: { p: Props; onClose: () => void }) {
                     <Campo label="Concepto" error={f.errors.concepto}>
                         <input value={f.data.concepto} onChange={(e) => f.setData('concepto', e.target.value)} className={inputClase} maxLength={80} />
                     </Campo>
-                    <Campo label="Importe pagado" error={f.errors.importe}>
-                        <input inputMode="decimal" value={f.data.importe} onChange={(e) => f.setData('importe', soloImporte(e.target.value))} className={inputClase} placeholder="0,00" />
-                    </Campo>
                     <Campo label="Categoría del gasto" error={f.errors.categoria_id}>
                         <select value={f.data.categoria_id} onChange={(e) => f.setData('categoria_id', e.target.value)} className={inputClase}>
                             <Opciones opciones={p.categorias} />
                         </select>
                     </Campo>
-                    <Campo label="Pagado con" error={f.errors.medio}>
-                        <select value={f.data.medio} onChange={(e) => f.setData('medio', e.target.value)} className={inputClase}>
-                            <Opciones opciones={p.medios} />
-                        </select>
-                    </Campo>
+                    <CuentaPago
+                        cuentas={p.cuentas}
+                        medios={p.medios}
+                        divisas={p.divisas}
+                        valor={f.data}
+                        errores={f.errors}
+                        etiqueta="Importe pagado"
+                        onChange={(v) => f.setData((d) => ({ ...d, ...v }))}
+                    />
                 </div>
                 <div className="flex justify-end">
                     <button type="button" className={botonPrimario} disabled={f.processing} onClick={() => f.post(route('panel.finanzas.nomina.costo'), { preserveScroll: true, onSuccess: onClose })}>

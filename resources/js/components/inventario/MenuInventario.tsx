@@ -67,7 +67,7 @@ export default function MenuInventario({ urlNuevo, urlImportarHerramientas, vist
     };
 
     return (
-        <div ref={contenedor} className="relative">
+        <div ref={contenedor} className="relative ml-auto sm:ml-0">
             <button
                 type="button"
                 onClick={() => setAbierto(!abierto)}

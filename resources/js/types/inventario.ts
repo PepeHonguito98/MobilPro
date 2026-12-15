@@ -76,11 +76,15 @@ export type ValoresArticulo = {
     aviso: string | null;
 };
 
+/** Foto cargada de un artículo (FotosArticulo::deArticulos). */
+export type FotoArticulo = { id: number; url: string; principal: boolean };
+
 /** Fila del listado de inventario (InventarioController::index). */
 export type ArticuloListado = {
     id: number;
     /** Complemento P01: modulo | glass | bateria | subplaca | tapa (null sin la migración). */
     categoria?: string | null;
+    fotos: FotoArticulo[]; // cargadas por el negocio, la principal primero (vacío = sin fotos)
     foto?: { url: string; credito: string } | null; // etapa 14: solo en la demo
     marca: string;
     modelo: string;
@@ -113,6 +117,14 @@ export type ArticuloListado = {
         codigo: string | null;
         descripcion: string | null;
         compatibles: { id: number; marca: string | null; modelo: string; principal: boolean; codigos: string[] }[];
-        proveedores: { nombre: string; preferido: boolean; referencia: string | null; observaciones: string | null }[];
+        proveedores: {
+            id: number;
+            nombre: string;
+            preferido: boolean;
+            referencia: string | null;
+            observaciones: string | null;
+            /** Solo con «inventario.costos». null = sin costo cargado; pesos null = falta el valor de la divisa. */
+            costo?: { moneda: string; precio: string; pesos: string | null } | null;
+        }[];
     };
 };

@@ -5,6 +5,7 @@ namespace App\Support\Finanzas;
 use App\Models\MedioPago;
 use App\Models\Proveedor;
 use App\Support\Clientes\Dinero;
+use App\Support\Esquema\DivisasDinero;
 use App\Support\Estadisticas\Rendimiento;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Carbon;
@@ -44,6 +45,7 @@ final class Informes
             ->whereBetween('c.fecha', [$ini, $fin])->whereNotIn('c.tipo', ['transferencia', 'acreditacion', 'apertura'])
             ->where(fn ($q) => $q->where('c.tipo', '!=', 'reversion')->orWhereNotIn('o.tipo', ['transferencia', 'acreditacion']));
         // Cuentas marcadas para los gráficos (SeleccionCuentas); null = todas.
+        // Lo pagado o cobrado en divisa entra por «importe»: su equivalente en pesos a la cotización de ese movimiento.
         $filas = SeleccionCuentas::aplicar($q, $filtro, 'c.cuenta_financiera_id')->get(['c.tipo', 'c.sentido', 'c.importe', 'o.tipo AS tipo_original']);
         $entradas = $salidas = '0.00';
         $porTipo = [];
@@ -65,7 +67,8 @@ final class Informes
     /** Saldo acumulado de cada medio hasta una fecha (incluye transferencias). */
     public static function saldosPorMedio(string $hasta): array
     {
-        return DB::table('caja_movimientos')->where('fecha', '<=', $hasta)->selectRaw('medio, SUM(importe * sentido) AS saldo')->groupBy('medio')->get()
+        // En pesos: el dinero en divisa se informa aparte, en su moneda.
+        return DivisasDinero::soloPesos(DB::table('caja_movimientos'))->where('fecha', '<=', $hasta)->selectRaw('medio, SUM(importe * sentido) AS saldo')->groupBy('medio')->get()
             ->map(fn ($r) => ['medio' => (string) ($r->medio ?? ''), 'nombre' => MedioPago::nombre($r->medio), 'saldo' => Dinero::normalizar((string) $r->saldo)])
             ->sortByDesc(fn ($x) => (float) $x['saldo'])->values()->all();
     }

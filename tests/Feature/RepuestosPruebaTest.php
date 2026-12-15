@@ -6,6 +6,7 @@
  */
 
 use App\Models\ArticuloInventario;
+use App\Models\InventarioMovimiento;
 use App\Models\OrdenReparacion;
 use App\Models\User;
 use App\Support\Finanzas\Costos;
@@ -112,4 +113,80 @@ test('sin permiso de trabajar la orden no se confirma ni se da de baja', functio
     rpComo($vendedor)->post(route('panel.ordenes.repuestos.confirmar', [$this->orden, $r]))->assertForbidden();
     rpComo($vendedor)->post(route('panel.ordenes.repuestos.baja', [$this->orden, $r]), ['motivo' => 'No funciona'])->assertForbidden();
     expect($r->fresh()->estado)->toBe('prueba');
+});
+
+// --- Guardar los elegidos en ORDEN LISTA sin terminar la orden ---------------------------
+
+function rpGuardar(array $datos, ?User $u = null): mixed
+{
+    return rpComo($u ?? test()->admin)->post(route('panel.ordenes.repuestos.guardar', test()->orden), $datos);
+}
+
+test('guardar deja los repuestos en la orden sin terminarla: stock y costo en el momento', function () {
+    rpGuardar([
+        'repuestos' => [['articulo_inventario_id' => $this->modulo->id, 'cantidad' => 2]],
+        'externos' => [['descripcion' => 'Flex comprado afuera', 'costo' => '1.500,50', 'cantidad' => 1]],
+    ])->assertSessionHasNoErrors();
+
+    expect($this->orden->fresh()->estado)->toBe('en_diagnostico')
+        ->and($this->modulo->fresh()->stock)->toBe(3)
+        ->and(InventarioMovimiento::query()->where('origen_type', 'orden_repuesto')->count())->toBe(1)
+        ->and(rpCosto($this->orden))->toBe('13500.50');
+    rpComo($this->admin)->get(route('panel.ordenes.show', $this->orden))->assertInertia(fn ($p) => $p->has('orden.repuestos', 2)
+        ->where('orden.repuestos.0.estado', 'usado')->where('orden.repuestos.1.externo', true));
+});
+
+test('guardar como prueba: también los de afuera quedan en prueba y no cuentan en el costo', function () {
+    rpGuardar([
+        'prueba' => true,
+        'repuestos' => [['articulo_inventario_id' => $this->modulo->id, 'cantidad' => 1]],
+        'externos' => [['descripcion' => 'Flex', 'costo' => '1500']],
+    ])->assertSessionHasNoErrors();
+
+    expect($this->orden->repuestos()->pluck('estado')->unique()->all())->toBe(['prueba'])
+        ->and($this->modulo->fresh()->stock)->toBe(4)
+        ->and(rpCosto($this->orden))->toBe('0.00');
+});
+
+test('terminar después de guardar no descuenta otra vez', function () {
+    rpGuardar(['repuestos' => [['articulo_inventario_id' => $this->modulo->id, 'cantidad' => 1]]])->assertSessionHasNoErrors();
+
+    rpComo($this->admin)->post(route('panel.ordenes.cerrar', $this->orden), ['resultado' => 'no_reparada', 'observacion' => 'No tiene arreglo', 'repuestos' => []])
+        ->assertSessionHasNoErrors();
+
+    expect($this->orden->fresh()->estado)->toBe('sin_reparacion')
+        ->and($this->modulo->fresh()->stock)->toBe(4)
+        ->and($this->orden->repuestos()->count())->toBe(1);
+});
+
+test('si a uno le falta stock no se guarda ninguno; sin elegir nada, avisa', function () {
+    $otro = ArticuloInventario::create(['marca' => 'SAMSUNG', 'modelo' => 'A20', 'precio_venta' => 1000, 'stock' => 0, 'activo' => true]);
+
+    rpGuardar(['repuestos' => [['articulo_inventario_id' => $this->modulo->id, 'cantidad' => 1], ['articulo_inventario_id' => $otro->id, 'cantidad' => 1]]])
+        ->assertSessionHasErrors('requisitos');
+    rpGuardar([])->assertSessionHasErrors('repuestos');
+
+    expect($this->orden->repuestos()->count())->toBe(0)->and($this->modulo->fresh()->stock)->toBe(5);
+});
+
+test('se guardan en toda orden abierta y en ninguna terminada', function () {
+    $abiertas = ['recibido', 'pendiente_diagnostico', 'en_diagnostico', 'esperando_aprobacion', 'esperando_repuesto', 'pendiente_reparacion', 'en_reparacion', 'en_control_calidad'];
+
+    foreach (array_keys(OrdenReparacion::ESTADOS) as $estado) {
+        $this->orden->forceFill(['estado' => $estado])->save();
+        $r = rpGuardar(['externos' => [['descripcion' => "En {$estado}", 'costo' => '10']]]);
+        in_array($estado, $abiertas, true) ? $r->assertSessionHasNoErrors() : $r->assertSessionHasErrors('orden');
+    }
+
+    expect($this->orden->repuestos()->count())->toBe(count($abiertas));
+});
+
+test('no los guarda quien no trabaja órdenes ni otro técnico que no la tiene a cargo', function () {
+    $datos = ['repuestos' => [['articulo_inventario_id' => $this->modulo->id, 'cantidad' => 1]]];
+    $this->orden->forceFill(['tecnico_id' => e17Usuario('tecnico')->id])->save();
+
+    rpGuardar($datos, e17Usuario('vendedor'))->assertForbidden();
+    rpGuardar($datos, e17Usuario('tecnico'))->assertSessionHasErrors('orden');
+
+    expect($this->modulo->fresh()->stock)->toBe(5);
 });

@@ -26,8 +26,69 @@ use Illuminate\Validation\Rule;
 #[Middleware('verified')]
 class TrabajoTecnicoController extends Controller
 {
+    /** Repuestos del inventario y los que no están en él (P01 v3), al terminar la orden o al guardarlos antes. */
+    private const REGLAS_REPUESTOS = [
+        'repuestos' => ['nullable', 'array', 'max:20'],
+        'repuestos.*.articulo_inventario_id' => ['required', 'integer'],
+        'repuestos.*.cantidad' => ['required', 'integer', 'min:1', 'max:100'],
+        // Complemento P01: proveedor opcional de cada repuesto (del registro general).
+        'repuestos.*.proveedor_id' => ['nullable', 'integer', 'exists:proveedores,id'],
+        'externos' => ['nullable', 'array', 'max:20'],
+        'externos.*.descripcion' => ['required', 'string', 'max:150'],
+        'externos.*.costo' => ['required', 'numeric', 'min:0', 'max:999999999999'],
+        'externos.*.cantidad' => ['nullable', 'integer', 'min:1', 'max:100'],
+        'externos.*.proveedor_id' => ['nullable', 'integer', 'exists:proveedores,id'],
+    ];
+
+    private const MENSAJES_REPUESTOS = [
+        'externos.*.descripcion.required' => 'Escribí qué repuesto se usó.',
+        'externos.*.costo.required' => 'Indicá el costo del repuesto.',
+        'externos.*.costo.numeric' => 'Costo no válido (ej.: 15000 o 15000.50).',
+        'repuestos.*.proveedor_id.exists' => 'El proveedor elegido ya no existe: elegí otro o dejalo vacío.',
+        'externos.*.proveedor_id.exists' => 'El proveedor elegido ya no existe: elegí otro o dejalo vacío.',
+    ];
+
     /** P01c: «ORDEN LISTA» — repuestos, trabajo realizado, resultado y control de calidad opcional. */
     public function cerrar(Request $request, OrdenReparacion $orden): RedirectResponse
+    {
+        self::leerCostos($request);
+        $d = $request->validate([
+            'resultado' => ['required', Rule::in(array_keys(TrabajoTecnico::RESULTADOS))],
+            // El texto lo controla el servicio, junto con el resto de los faltantes (Requisitos).
+            'trabajo' => ['nullable', 'string', 'max:5000'],
+            'observacion' => ['nullable', 'string', 'max:2000'],
+            'control' => ['nullable', 'array'],
+            'control.*.resultado' => ['nullable', 'string'],
+            'control.*.observacion' => ['nullable', 'string', 'max:250'],
+            'control_observaciones' => ['nullable', 'string', 'max:2000'],
+            'confirmar_equipo' => ['nullable', 'boolean'],
+            // P01 v3: mensaje con el que se informó el trabajo.
+            'mensaje_cliente_id' => ['nullable', 'integer'],
+            ...self::REGLAS_REPUESTOS,
+        ], [
+            'resultado.required' => 'Elegí el resultado: OK o No reparado.',
+            ...self::MENSAJES_REPUESTOS,
+        ]);
+        // Del control solo cuentan los ítems respondidos (si no se respondió ninguno, no hubo control).
+        $control = collect($d['control'] ?? [])->filter(fn ($r) => is_array($r) && ($r['resultado'] ?? '') !== '')->all();
+
+        return back()->with('success', TrabajoTecnico::cerrar($orden, $d['resultado'], (string) ($d['trabajo'] ?? ''), $d['observacion'] ?? null,
+            $request->user(), array_values($d['repuestos'] ?? []), $control === [] ? null : $control, $d['control_observaciones'] ?? null,
+            (bool) ($d['confirmar_equipo'] ?? true), array_values($d['externos'] ?? []),
+            isset($d['mensaje_cliente_id']) ? (int) $d['mensaje_cliente_id'] : null));
+    }
+
+    /** Asigna a la orden los repuestos elegidos, sin terminarla (en prueba no cuentan en el costo hasta confirmarlos). */
+    public function guardarRepuestos(Request $request, OrdenReparacion $orden): RedirectResponse
+    {
+        self::leerCostos($request);
+        $d = $request->validate(self::REGLAS_REPUESTOS + ['prueba' => ['nullable', 'boolean']], self::MENSAJES_REPUESTOS);
+
+        return back()->with('success', TrabajoTecnico::guardarRepuestos($orden, array_values($d['repuestos'] ?? []), array_values($d['externos'] ?? []),
+            (bool) ($d['prueba'] ?? false), $request->user()));
+    }
+
+    private static function leerCostos(Request $request): void
     {
         // P01 v3: el costo de un repuesto externo se escribe como en el mostrador («15000», «15.000» o «15.000,50»).
         if (is_array($request->input('externos'))) {
@@ -43,43 +104,6 @@ class TrabajoTecnicoController extends Controller
                 return $e;
             })->all()]);
         }
-        $d = $request->validate([
-            'resultado' => ['required', Rule::in(array_keys(TrabajoTecnico::RESULTADOS))],
-            // El texto lo controla el servicio, junto con el resto de los faltantes (Requisitos).
-            'trabajo' => ['nullable', 'string', 'max:5000'],
-            'observacion' => ['nullable', 'string', 'max:2000'],
-            'repuestos' => ['nullable', 'array', 'max:20'],
-            'repuestos.*.articulo_inventario_id' => ['required', 'integer'],
-            'repuestos.*.cantidad' => ['required', 'integer', 'min:1', 'max:100'],
-            // Complemento P01: proveedor opcional de cada repuesto (del registro general).
-            'repuestos.*.proveedor_id' => ['nullable', 'integer', 'exists:proveedores,id'],
-            'control' => ['nullable', 'array'],
-            'control.*.resultado' => ['nullable', 'string'],
-            'control.*.observacion' => ['nullable', 'string', 'max:250'],
-            'control_observaciones' => ['nullable', 'string', 'max:2000'],
-            'confirmar_equipo' => ['nullable', 'boolean'],
-            // P01 v3: mensaje con el que se informó el trabajo, y repuestos que no están en el inventario.
-            'mensaje_cliente_id' => ['nullable', 'integer'],
-            'externos' => ['nullable', 'array', 'max:20'],
-            'externos.*.descripcion' => ['required', 'string', 'max:150'],
-            'externos.*.costo' => ['required', 'numeric', 'min:0', 'max:999999999999'],
-            'externos.*.cantidad' => ['nullable', 'integer', 'min:1', 'max:100'],
-            'externos.*.proveedor_id' => ['nullable', 'integer', 'exists:proveedores,id'],
-        ], [
-            'resultado.required' => 'Elegí el resultado: OK o No reparado.',
-            'externos.*.descripcion.required' => 'Escribí qué repuesto se usó.',
-            'externos.*.costo.required' => 'Indicá el costo del repuesto.',
-            'externos.*.costo.numeric' => 'Costo no válido (ej.: 15000 o 15000.50).',
-            'repuestos.*.proveedor_id.exists' => 'El proveedor elegido ya no existe: elegí otro o dejalo vacío.',
-            'externos.*.proveedor_id.exists' => 'El proveedor elegido ya no existe: elegí otro o dejalo vacío.',
-        ]);
-        // Del control solo cuentan los ítems respondidos (si no se respondió ninguno, no hubo control).
-        $control = collect($d['control'] ?? [])->filter(fn ($r) => is_array($r) && ($r['resultado'] ?? '') !== '')->all();
-
-        return back()->with('success', TrabajoTecnico::cerrar($orden, $d['resultado'], (string) ($d['trabajo'] ?? ''), $d['observacion'] ?? null,
-            $request->user(), array_values($d['repuestos'] ?? []), $control === [] ? null : $control, $d['control_observaciones'] ?? null,
-            (bool) ($d['confirmar_equipo'] ?? true), array_values($d['externos'] ?? []),
-            isset($d['mensaje_cliente_id']) ? (int) $d['mensaje_cliente_id'] : null));
     }
 
     /** P01c: diagnóstico / trabajo a realizar y precio, en un solo paso. */

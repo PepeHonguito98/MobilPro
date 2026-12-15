@@ -10,6 +10,7 @@ import { FlaskConical } from 'lucide-react';
 import { useState } from 'react';
 import { route } from 'ziggy-js';
 import { inputClase } from '@/components/clientes/ui';
+import { PestanasFinanzas } from '@/components/finanzas/Comun';
 import { BarrasSerie, Cifra, Panel, Tabla, etiquetaFecha } from '@/components/graficos/Graficos';
 import AdminLayout from '@/layouts/AdminLayout';
 import { fechaIso } from '@/lib/fecha';
@@ -82,6 +83,7 @@ export default function Index({ filtros, anterior, actual, tecnicos, vendedores,
 
     return (
         <AdminLayout title="Rendimiento">
+            <PestanasFinanzas actual="panel.rendimiento" />
             {demo && (
                 <p
                     className="mb-3 flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-900"

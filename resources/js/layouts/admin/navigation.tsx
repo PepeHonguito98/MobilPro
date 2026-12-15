@@ -17,6 +17,7 @@
 import {
     BarChart3,
     Boxes,
+    CalendarClock,
     ClipboardList,
     ClipboardPlus,
     Coins,
@@ -192,6 +193,7 @@ export const navGrupos: NavGrupo[] = [
                 icon: <BarChart3 className="size-6" />,
                 inertia: true,
                 capacidad: "analisis.ver",
+                activoEn: ["panel.finanzas.informes"],
             },
             {
                 label: "Rendimiento",
@@ -199,6 +201,7 @@ export const navGrupos: NavGrupo[] = [
                 icon: <TrendingUp className="size-6" />,
                 inertia: true,
                 capacidad: "analisis.ver",
+                activoEn: ["panel.finanzas.rentabilidad"],
             },
         ],
     },
@@ -214,7 +217,8 @@ export const navGrupos: NavGrupo[] = [
                 capacidad: "caja.cerrar",
             },
             {
-                // Etapa 19: el resto de las secciones financieras sigue en las pestañas de cada página.
+                // Las demás secciones de dinero y contabilidad están en las pestañas de cada página. Informes y Situación
+                // se marcan acá solo para quien no tiene «Análisis e informes» ni «Rendimiento».
                 label: "Cuentas",
                 route: "panel.finanzas.cuentas",
                 icon: <Wallet className="size-6" />,
@@ -222,17 +226,26 @@ export const navGrupos: NavGrupo[] = [
                 capacidad: "finanzas.ver",
                 activoEn: [
                     "panel.finanzas.caja",
-                    "panel.finanzas.por_pagar",
                     "panel.finanzas.conciliacion",
                     "panel.finanzas.informes",
                     "panel.contabilidad",
                     "panel.finanzas.balances",
                     "panel.finanzas.apertura",
+                    "panel.finanzas.rentabilidad",
+                    "panel.finanzas.impuestos",
+                ],
+            },
+            {
+                // Pagos (compras y mensuales), personal, gastos y costos.
+                label: "Por pagar",
+                route: "panel.finanzas.por_pagar",
+                icon: <CalendarClock className="size-6" />,
+                inertia: true,
+                capacidad: "finanzas.ver",
+                activoEn: [
+                    "panel.finanzas.nomina",
                     "panel.finanzas.gastos",
                     "panel.finanzas.costos",
-                    "panel.finanzas.rentabilidad",
-                    "panel.finanzas.nomina",
-                    "panel.finanzas.impuestos",
                 ],
             },
             {

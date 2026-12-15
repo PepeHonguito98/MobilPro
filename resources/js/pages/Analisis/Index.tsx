@@ -12,6 +12,7 @@ import type { ReactNode } from 'react';
 import { useState } from 'react';
 import { route } from 'ziggy-js';
 import { inputClase } from '@/components/clientes/ui';
+import { PestanasFinanzas } from '@/components/finanzas/Comun';
 import EconomiaPeriodo from '@/components/finanzas/EconomiaPeriodo';
 import Filtros from '@/components/ui/Filtros';
 import AdminLayout from '@/layouts/AdminLayout';
@@ -78,6 +79,7 @@ export default function Index({ filtros, demo, ventas, ventas_por_dia, economia,
 
     return (
         <AdminLayout title="Análisis e informes">
+            <PestanasFinanzas actual="panel.analisis" />
             {demo && (
                 <div
                     className="mb-4 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"

@@ -62,6 +62,8 @@ export type MovimientoCaja = {
     cuenta?: string | null;
     cuenta_id?: number | null;
     cuenta_color?: string | null;
+    /** Divisas: movimiento de una cuenta en divisa (cantidad y cotización; el importe es su equivalente en pesos). */
+    divisa?: { moneda: string; cantidad: string; cotizacion: string } | null;
     estado: 'vigente' | 'revertido' | 'reversion';
     historico: boolean;
     sin_orden: boolean;
@@ -94,6 +96,8 @@ export type GastoFila = {
     descripcion: string;
     importe: string;
     medio: string;
+    /** Divisas: gasto pagado desde una cuenta en divisa (el importe es su equivalente en pesos). */
+    divisa?: { moneda: string; cantidad: string; cotizacion: string } | null;
     comprobante: boolean;
     comprobante_numero: string | null;
     usuario: string | null;

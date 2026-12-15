@@ -144,6 +144,7 @@ final class Gastos
         return match (true) {
             Desglose::tiene($g) => 'El gasto tiene su desglose impositivo (neto, impuesto y total) y el desglose no se modifica: anulalo y registrá el gasto de nuevo con el formulario.',
             Etapa4Nomina::migrada() && CostoLaboral::query()->where('gasto_id', $g->id)->whereNull('anulado_at')->exists() => 'El gasto pertenece a un costo laboral: se corrige o anula desde Personal.',
+            self::enDivisa($g) => 'El gasto es en divisa (salió de una cuenta en divisa a su cotización): anulalo y registralo de nuevo con el formulario.',
             default => null,
         };
     }
@@ -178,10 +179,16 @@ final class Gastos
         return Gasto::query()->lockForUpdate()->findOrFail($gasto->id);
     }
 
+    private static function enDivisa(Gasto $g): bool
+    {
+        return ($g->getAttributes()['moneda'] ?? null) !== null;
+    }
+
     private static function exigirEditable(Gasto $g, bool $contraDesglose = true): void
     {
         $motivo = self::motivoBloqueo($g);
-        if ($motivo !== null && ($contraDesglose || ! Desglose::tiene($g))) {
+        // Anular sí se puede con desglose o en divisa (se revierte tal cual); corregir o recuperar, no.
+        if ($motivo !== null && ($contraDesglose || ! (Desglose::tiene($g) || self::enDivisa($g)))) {
             throw ValidationException::withMessages(['gasto' => $motivo]);
         }
     }

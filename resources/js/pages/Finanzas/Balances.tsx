@@ -8,6 +8,7 @@ import { route } from 'ziggy-js';
 import { AvisoExito, botonPrimario, Campo, inputClase } from '@/components/clientes/ui';
 import { AvisoDemo, PestanasFinanzas } from '@/components/finanzas/Comun';
 import GraficoLinea from '@/components/finanzas/GraficoLinea';
+import { enMoneda } from '@/components/finanzas/Divisa';
 import SelectorCuentas from '@/components/finanzas/SelectorCuentas';
 import type { CuentaSeleccion } from '@/components/finanzas/SelectorCuentas';
 import AdminLayout from '@/layouts/AdminLayout';
@@ -22,7 +23,8 @@ type Tendencia = {
     saldo: string;
     saldo_anterior: string;
     variacion: string | null;
-    por_cuenta: { id: number; nombre: string; color: string; saldo: string }[];
+    /** saldo en pesos (una divisa, a su valor actual); saldo_moneda, en la moneda de la cuenta. */
+    por_cuenta: { id: number; nombre: string; color: string; saldo: string; moneda: string; saldo_moneda: string }[];
 };
 type Props = {
     hasta: string;
@@ -130,7 +132,10 @@ function TendenciaSaldo({ t, seleccion, filtros, hasta }: { t: Tendencia; selecc
                                     <div className="flex justify-between gap-2 text-sm">
                                         <span className="flex min-w-0 items-center gap-1.5 text-gray-700">
                                             <span className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: c.color }} aria-hidden="true" />
-                                            <span className="truncate">{c.nombre}</span>
+                                            <span className="truncate">
+                                                {c.nombre}
+                                                {c.moneda !== 'ARS' && <span className="text-gray-500"> · {enMoneda(c.moneda, c.saldo_moneda)}</span>}
+                                            </span>
                                         </span>
                                         <span className={`tabular-nums ${c.saldo.startsWith('-') ? 'text-red-700' : 'text-gray-900'}`}>{moneda(c.saldo)}</span>
                                     </div>

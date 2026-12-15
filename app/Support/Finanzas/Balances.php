@@ -7,8 +7,10 @@ use App\Models\User;
 use App\Support\Actividad\RegistroActividad;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
+use App\Support\Esquema\DivisasDinero;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -138,11 +140,12 @@ final class Balances
     /**
      * Tendencia del saldo: saldo total de las cuentas marcadas al cierre de cada día del período (hasta hoy si no
      * terminó), contra el saldo al cierre del período anterior. Incluye transferencias y acreditaciones (mueven dinero
-     * entre cuentas). También el saldo de cada cuenta marcada al final del período, con su color.
+     * entre cuentas). También el saldo de cada cuenta marcada al final del período, con su color. El dinero en divisa se
+     * valúa en todos los días al valor actual de Divisas (sin valor cargado no suma).
      *
      * @param  array{ids: list<int>, sin_cuenta: bool}|null  $filtro
      * @param  list<array{id: int, nombre: string, color: string, marcada: bool}>  $cuentas  SeleccionCuentas::opciones()
-     * @return array{desde: string, hasta: string, dias: list<array{fecha: string, saldo: string}>, saldo: string, saldo_anterior: string, variacion: ?string, por_cuenta: list<array{id: int, nombre: string, color: string, saldo: string}>}
+     * @return array{desde: string, hasta: string, dias: list<array{fecha: string, saldo: string}>, saldo: string, saldo_anterior: string, variacion: ?string, por_cuenta: list<array{id: int, nombre: string, color: string, saldo: string, moneda: string, saldo_moneda: string}>}
      */
     public static function tendencia(CarbonInterface $desde, CarbonInterface $hasta, ?array $filtro, array $cuentas, ?CarbonInterface $hoy = null): array
     {
@@ -151,29 +154,67 @@ final class Balances
         $hoy = CarbonImmutable::instance($hoy ?? CarbonImmutable::now(CuentaCorriente::ZONA))->startOfDay();
         $fin = $hasta->gt($hoy) ? $hoy : $hasta;
         $base = fn () => SeleccionCuentas::aplicar(DB::table('caja_movimientos'), $filtro);
+        $limite = $fin->endOfDay()->format('Y-m-d H:i:s');
+        $valores = Divisas::valores();
 
-        $inicial = Dinero::normalizar((string) ($base()->where('fecha', '<', $desde->format('Y-m-d H:i:s'))->selectRaw('SUM(importe * sentido) AS s')->value('s') ?? '0'));
-        $porDia = $base()->whereBetween('fecha', [$desde->format('Y-m-d H:i:s'), $fin->endOfDay()->format('Y-m-d H:i:s')])
-            ->selectRaw('DATE(fecha) AS dia, SUM(importe * sentido) AS s')->groupByRaw('DATE(fecha)')->pluck('s', 'dia')
-            ->mapWithKeys(fn ($v, $d) => [substr((string) $d, 0, 10) => Dinero::normalizar((string) $v)]);
+        // Cantidades acumuladas por moneda: se convierte el total de cada día, no cada movimiento.
+        $cantidades = self::porMoneda($base()->where('fecha', '<', $desde->format('Y-m-d H:i:s')), '0')['0'] ?? [];
+        $inicial = self::enPesos($cantidades, $valores);
+        $porDia = self::porMoneda($base()->whereBetween('fecha', [$desde->format('Y-m-d H:i:s'), $limite]), 'DATE(fecha)');
 
         $dias = [];
         $saldo = $inicial;
         for ($d = $desde; $d->lte($fin); $d = $d->addDay()) {
-            $saldo = Dinero::sumar($saldo, $porDia[$d->format('Y-m-d')] ?? '0.00');
+            foreach ($porDia[$d->format('Y-m-d')] ?? [] as $moneda => $cantidad) {
+                $cantidades[$moneda] = Dinero::sumar($cantidades[$moneda] ?? '0.00', $cantidad);
+            }
+            $saldo = self::enPesos($cantidades, $valores);
             $dias[] = ['fecha' => $d->format('Y-m-d'), 'saldo' => $saldo];
         }
         $base0 = ltrim($inicial, '-');
         $variacion = bccomp($base0, '0', 2) === 0 ? null : bcdiv(bcmul(Dinero::restar($saldo, $inicial), '100', 4), $base0, 0);
 
-        $limite = $fin->endOfDay()->format('Y-m-d H:i:s');
-        $saldos = DB::table('caja_movimientos')->where('fecha', '<=', $limite)->selectRaw('cuenta_financiera_id AS c, SUM(importe * sentido) AS s')
-            ->groupBy('cuenta_financiera_id')->get()->mapWithKeys(fn ($r) => [(int) ($r->c ?? SeleccionCuentas::SIN_CUENTA) => Dinero::normalizar((string) $r->s)]);
+        $saldos = self::porMoneda(DB::table('caja_movimientos')->where('fecha', '<=', $limite), 'COALESCE(cuenta_financiera_id, '.SeleccionCuentas::SIN_CUENTA.')');
         $porCuenta = collect($cuentas)->filter(fn ($c) => $c['marcada'])
-            ->map(fn ($c) => ['id' => $c['id'], 'nombre' => $c['nombre'], 'color' => $c['color'], 'saldo' => $saldos[$c['id']] ?? '0.00'])
+            ->map(fn ($c) => ['id' => $c['id'], 'nombre' => $c['nombre'], 'color' => $c['color'], 'saldo' => self::enPesos($saldos[$c['id']] ?? [], $valores),
+                'moneda' => $c['moneda'], 'saldo_moneda' => $saldos[$c['id']][$c['moneda']] ?? '0.00'])
             ->sortByDesc(fn ($c) => (float) $c['saldo'])->values()->all();
 
         return ['desde' => $desde->format('Y-m-d'), 'hasta' => $hasta->format('Y-m-d'), 'dias' => $dias, 'saldo' => $saldo, 'saldo_anterior' => $inicial,
             'variacion' => $variacion, 'por_cuenta' => $porCuenta];
+    }
+
+    /**
+     * Neto de una consulta de caja_movimientos por clave (expresión SQL fija) y moneda: pesos, o cantidad en la divisa.
+     *
+     * @return array<int|string, array<string, string>>
+     */
+    private static function porMoneda(Builder $q, string $clave): array
+    {
+        $divisas = DivisasDinero::migrada();
+        $moneda = $divisas ? 'moneda' : 'NULL';
+        $cantidad = $divisas ? 'CASE WHEN moneda IS NULL THEN importe ELSE importe_moneda END' : 'importe';
+        $res = [];
+        foreach ($q->selectRaw("{$clave} AS clave, {$moneda} AS moneda_mov, SUM({$cantidad} * sentido) AS s")->groupByRaw($divisas ? '1, 2' : '1')->get() as $f) {
+            $res[substr((string) $f->clave, 0, 10)][$f->moneda_mov ?? Divisas::PRINCIPAL] = Dinero::normalizar((string) $f->s);
+        }
+
+        return $res;
+    }
+
+    /**
+     * Total en pesos de cantidades por moneda, al valor actual de cada divisa.
+     *
+     * @param  array<string, string>  $cantidades
+     * @param  array<string, string>  $valores  Divisas::valores()
+     */
+    private static function enPesos(array $cantidades, array $valores): string
+    {
+        $total = '0.00';
+        foreach ($cantidades as $moneda => $cantidad) {
+            $total = Dinero::sumar($total, $moneda === Divisas::PRINCIPAL ? $cantidad : Dinero::multiplicar($cantidad, $valores[$moneda] ?? '0'));
+        }
+
+        return $total;
     }
 }

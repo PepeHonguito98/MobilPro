@@ -12,7 +12,7 @@
  * Las reglas las valida el servidor (TrabajoTecnico); si falta algo, devuelve la lista completa
  * y components/Requisitos.tsx lleva a cada solución sin perder lo cargado.
  */
-import { useForm } from '@inertiajs/react';
+import { router, useForm } from '@inertiajs/react';
 import { CheckCircle2, Lock, Minus, PackageCheck, Pencil, Plus, ShieldCheck, Trash2, Undo2, XCircle } from 'lucide-react';
 import type { FormEvent } from 'react';
 import { useState } from 'react';
@@ -22,6 +22,7 @@ import BuscadorProducto from '@/components/operaciones/BuscadorProducto';
 import SelectorProveedor from '@/components/ordenes/SelectorProveedor';
 import type { ProveedorElegido } from '@/components/ordenes/SelectorProveedor';
 import { ErroresForm, Tarjeta } from '@/components/ordenes/comun';
+import { ESTADOS_REPUESTOS } from '@/components/ordenes/Taller';
 import MensajeCliente, { mensajeDeReferencia } from '@/components/ordenes/MensajeCliente';
 import { irAAncla, sinRequisitos } from '@/components/Requisitos';
 import { usePuede } from '@/lib/permisos';
@@ -293,6 +294,28 @@ function importeNumerico(valor: string): string {
     return v;
 }
 
+/** ¿La orden ya se puede terminar? (si no, los repuestos se cargan desde «Repuestos utilizados»). */
+export function seVeOrdenLista(orden: OrdenDetalle, p01: TrabajoTecnicoOrden): boolean {
+    return !TERMINADA.includes(orden.estado) && (p01.puede_cerrar_ok || p01.puede_cerrar_no);
+}
+
+/** Repuestos elegidos, como los espera el servidor. */
+function repuestosElegidos(d: { repuestos: Usado[]; externos: Externo[] }) {
+    return {
+        repuestos: d.repuestos.map((r) => ({
+            articulo_inventario_id: r.articulo_inventario_id,
+            cantidad: r.cantidad,
+            proveedor_id: r.proveedor?.id ?? null,
+        })),
+        externos: d.externos.map((x) => ({
+            descripcion: x.descripcion.trim(),
+            costo: importeNumerico(x.costo),
+            cantidad: x.cantidad,
+            proveedor_id: x.proveedor?.id ?? null,
+        })),
+    };
+}
+
 export function OrdenLista({ orden, p01 }: { orden: OrdenDetalle; p01: TrabajoTecnicoOrden }) {
     const trabaja = usePuede()('ordenes.trabajar');
     const items = orden.control_calidad?.disponible ? orden.control_calidad.items : [];
@@ -300,7 +323,9 @@ export function OrdenLista({ orden, p01 }: { orden: OrdenDetalle; p01: TrabajoTe
     // P01 v3: el trabajo realizado parte de lo informado al cliente (último enviado; si no, último preparado).
     const referencia = mensajeDeReferencia(orden);
     const [modificando, setModificando] = useState(false);
-    const { data, setData, post, processing, errors, transform } = useForm(`orden-lista-${orden.id}`, {
+    const [guardando, setGuardando] = useState<'orden' | 'prueba' | null>(null);
+    const [errorGuardar, setErrorGuardar] = useState<Record<string, string | undefined>>({});
+    const { data, setData, post, processing, errors, setError, clearErrors, transform } = useForm(`orden-lista-${orden.id}`, {
         // OK siempre de entrada: si falta algo (p. ej. la aprobación), el servidor lo lista con su acceso.
         resultado: 'ok' as 'ok' | 'no_reparada',
         // P01d: el trabajo realizado parte de lo ya escrito (Otro detallado o el diagnóstico): no se escribe dos veces.
@@ -314,23 +339,13 @@ export function OrdenLista({ orden, p01 }: { orden: OrdenDetalle; p01: TrabajoTe
     });
     transform((d) => ({
         ...d,
-        repuestos: d.repuestos.map((r) => ({
-            articulo_inventario_id: r.articulo_inventario_id,
-            cantidad: r.cantidad,
-            proveedor_id: r.proveedor?.id ?? null,
-        })),
-        externos: d.externos.map((x) => ({
-            descripcion: x.descripcion.trim(),
-            costo: importeNumerico(x.costo),
-            cantidad: x.cantidad,
-            proveedor_id: x.proveedor?.id ?? null,
-        })),
+        ...repuestosElegidos(d),
         trabajo: referencia && !modificando ? referencia.contenido.trabajo : d.trabajo,
         mensaje_cliente_id: referencia?.id ?? null,
         control: Object.fromEntries(Object.entries(d.control).filter(([, r]) => r.resultado !== '')),
         confirmar_equipo: confirmable ? d.confirmar_equipo : true,
     }));
-    if (!trabaja || TERMINADA.includes(orden.estado) || (!p01.puede_cerrar_ok && !p01.puede_cerrar_no)) return null;
+    if (!trabaja || !seVeOrdenLista(orden, p01)) return null;
 
     const err = sinRequisitos(errors as Record<string, string | undefined>);
     const ok = data.resultado === 'ok';
@@ -364,8 +379,36 @@ export function OrdenLista({ orden, p01 }: { orden: OrdenDetalle; p01: TrabajoTe
     const modificado = Boolean(referencia) && modificando && data.trabajo.trim() !== referencia!.contenido.trabajo.trim();
     const poner = (item: string, cambio: Partial<RespuestaCC>) =>
         setData('control', { ...data.control, [item]: { ...{ resultado: '' as const, observacion: '' }, ...data.control[item], ...cambio } });
+    const elegidos = data.repuestos.length + data.externos.length;
+    const enPrueba = orden.repuestos.filter((r) => r.estado === 'prueba').length;
+    // Los deja asignados a la orden sin terminarla. Al guardar salen de esta lista: terminar no los descuenta otra vez.
+    const guardar = (modo: 'orden' | 'prueba') => {
+        if (guardando || processing) return;
+        router.post(
+            route('panel.ordenes.repuestos.guardar', orden.id),
+            { ...repuestosElegidos(data), prueba: modo === 'prueba' },
+            {
+                preserveScroll: true,
+                preserveState: true,
+                onStart: () => {
+                    setGuardando(modo);
+                    setErrorGuardar({});
+                    clearErrors();
+                },
+                onSuccess: () => setData((d) => ({ ...d, repuestos: [], externos: [] })),
+                onError: (e) => {
+                    const deFila = (k: string) => k.startsWith('repuestos.') || k.startsWith('externos.');
+                    const entradas = Object.entries(e);
+                    setError(Object.fromEntries(entradas.filter(([k]) => deFila(k))) as Parameters<typeof setError>[0]);
+                    setErrorGuardar(sinRequisitos(Object.fromEntries(entradas.filter(([k]) => !deFila(k)))));
+                },
+                onFinish: () => setGuardando(null),
+            },
+        );
+    };
     const enviar = (e: FormEvent) => {
         e.preventDefault();
+        if (guardando) return;
         post(route('panel.ordenes.cerrar', orden.id), { preserveScroll: true });
     };
 
@@ -375,7 +418,7 @@ export function OrdenLista({ orden, p01 }: { orden: OrdenDetalle; p01: TrabajoTe
                 {/* A. Repuestos */}
                 <section data-campo="orden-lista-repuestos" className="scroll-mt-28">
                     <h4 className="mb-1 text-sm font-semibold text-gray-800">Repuestos usados</h4>
-                    <p className="mb-2 text-xs text-gray-500">Los del inventario se descuentan del stock al terminar. Si no usaste, dejalo vacío.</p>
+                    <p className="mb-2 text-xs text-gray-500">Guardalos para que queden asignados a la orden, o terminala y se guardan solos. Los del inventario se descuentan del stock en ese momento.</p>
                     {data.repuestos.length > 0 && (
                         <ul className="mb-2 divide-y divide-gray-100 rounded-lg border border-gray-200">
                             {data.repuestos.map((r, i) => (
@@ -520,6 +563,33 @@ export function OrdenLista({ orden, p01 }: { orden: OrdenDetalle; p01: TrabajoTe
                     </button>
                     {data.externos.length > 0 && (
                         <p className="mt-1 text-xs text-gray-500">No descuenta stock. El costo queda registrado en la orden.</p>
+                    )}
+                    {elegidos > 0 && ESTADOS_REPUESTOS.includes(orden.estado) && (
+                        <div className="mt-3">
+                            <div className="flex flex-wrap gap-2">
+                                <button type="button" onClick={() => guardar('orden')} disabled={guardando !== null || processing} className={botonPrimario}>
+                                    {guardando === 'orden' ? 'Guardando…' : 'Guardar en la orden'}
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => guardar('prueba')}
+                                    disabled={guardando !== null || processing}
+                                    className={botonSecundario}
+                                >
+                                    {guardando === 'prueba' ? 'Guardando…' : 'Guardar como prueba'}
+                                </button>
+                            </div>
+                            <p className="mt-1 text-xs text-gray-500">
+                                Todavía sin guardar. Como prueba no cuenta en el costo hasta que confirmes que funciona.
+                            </p>
+                            <ErroresForm errores={errorGuardar} />
+                        </div>
+                    )}
+                    {enPrueba > 0 && (
+                        <p className="mt-2 rounded-lg bg-sky-50 px-3 py-2 text-sm text-sky-900">
+                            {enPrueba === 1 ? 'Hay 1 repuesto en prueba' : `Hay ${enPrueba} repuestos en prueba`}: antes de terminar, confirmá en «Repuestos utilizados»
+                            si funciona o devolvelo al stock.
+                        </p>
                     )}
                 </section>
 
@@ -714,7 +784,7 @@ export function OrdenLista({ orden, p01 }: { orden: OrdenDetalle; p01: TrabajoTe
                 />
                 <button
                     type="submit"
-                    disabled={processing}
+                    disabled={processing || guardando !== null}
                     className={`flex h-14 w-full items-center justify-center gap-2 rounded-xl text-lg font-bold text-white disabled:opacity-60 ${ok ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-red-600 hover:bg-red-700'}`}
                 >
                     <PackageCheck className="size-6" aria-hidden />

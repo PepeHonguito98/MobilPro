@@ -161,6 +161,39 @@ final class TrabajoTecnico
     }
 
     /**
+     * Deja asignados a la orden los repuestos elegidos, sin terminarla: salen del stock ahora. En prueba no cuentan en el
+     * costo hasta confirmarlos (TallerOrden::confirmarRepuesto). Todos o ninguno.
+     *
+     * @param  list<array{articulo_inventario_id: int, cantidad: int, proveedor_id?: ?int}>  $repuestos
+     * @param  list<array{descripcion: string, costo: string|int|float, cantidad?: ?int, proveedor_id?: ?int}>  $externos
+     */
+    public static function guardarRepuestos(OrdenReparacion $orden, array $repuestos, array $externos, bool $prueba, User $usuario): string
+    {
+        $externos = self::externosValidos($externos);
+        if ($repuestos === [] && $externos === []) {
+            throw ValidationException::withMessages(['repuestos' => 'Elegí al menos un repuesto.']);
+        }
+
+        return DB::transaction(function () use ($orden, $repuestos, $externos, $prueba, $usuario) {
+            $orden = OrdenReparacion::query()->lockForUpdate()->findOrFail($orden->id);
+            self::exigirResponsable($orden, $usuario);
+            if (! in_array($orden->estado, TallerOrden::ESTADOS_REPUESTOS, true)) {
+                throw ValidationException::withMessages(['orden' => TallerOrden::SIN_REPUESTOS]);
+            }
+            $req = Requisitos::para('guardar los repuestos');
+            $articulos = self::articulosConStock($repuestos, $req);
+            $req->exigir();
+            self::usarRepuestos($orden, $articulos, $usuario, $externos, $prueba);
+
+            $uno = count($articulos) + count($externos) === 1;
+
+            return $prueba
+                ? ($uno ? 'Repuesto guardado' : 'Repuestos guardados').' como prueba. Si funciona, confirmalo en «Repuestos utilizados».'
+                : ($uno ? 'Repuesto guardado' : 'Repuestos guardados').' en la orden.';
+        });
+    }
+
+    /**
      * P01c — Diagnóstico y precio en un solo paso. El texto es a la vez el diagnóstico y la
      * descripción del presupuesto (no se escribe dos veces): se guarda como versión nueva del
      * diagnóstico solo si cambió. Con precio se crea o actualiza UNA cotización de una línea
@@ -343,13 +376,13 @@ final class TrabajoTecnico
      * @param  list<array{0: ArticuloInventario, 1: int, 2: ?int}>  $articulos
      * @param  list<array{descripcion: string, costo: string, cantidad: int, proveedor_id: ?int}>  $externos
      */
-    private static function usarRepuestos(OrdenReparacion $orden, array $articulos, User $usuario, array $externos = []): void
+    private static function usarRepuestos(OrdenReparacion $orden, array $articulos, User $usuario, array $externos = [], bool $prueba = false): void
     {
         foreach ($articulos as [$articulo, $cantidad, $proveedorId]) {
-            TallerOrden::usarRepuesto($orden, ['articulo_inventario_id' => $articulo->id, 'cantidad' => $cantidad, 'proveedor_id' => $proveedorId], $usuario);
+            TallerOrden::usarRepuesto($orden, ['articulo_inventario_id' => $articulo->id, 'cantidad' => $cantidad, 'proveedor_id' => $proveedorId, 'prueba' => $prueba], $usuario);
         }
         foreach ($externos as $e) {
-            TallerOrden::usarRepuestoExterno($orden, $e['descripcion'], $e['cantidad'], $e['costo'], $usuario, $e['proveedor_id']);
+            TallerOrden::usarRepuestoExterno($orden, $e['descripcion'], $e['cantidad'], $e['costo'], $usuario, $e['proveedor_id'], $prueba);
         }
     }
 

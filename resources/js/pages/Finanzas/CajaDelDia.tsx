@@ -2,9 +2,10 @@
  * Caja del día (/panel/caja-del-dia) — caja, etapa B.
  *
  * Una sola caja física (el efectivo) y un único cierre por jornada:
- * - Apertura: conteo inicial; si no coincide con el sistema pide motivo. No bloquea.
+ * - Apertura: conteo inicial de cada cuenta de efectivo; si no coincide con el sistema pide motivo y la diferencia se puede
+ *   registrar como ajuste. No bloquea.
  * - Cierre: lo inicia vendedor, socio o Programador y bloquea el dinero para los demás hasta terminarlo.
- *   Solo socio o Programador lo desbloquean. Efectivo obligatorio; los demás medios pueden quedar en borrador.
+ *   Solo socio o Programador lo desbloquean. Efectivo obligatorio; los demás medios los informa quien supervisa o quedan en borrador.
  * - Retiros del personal con motivo y comprobante opcional, a nombre de quien se lleva el dinero. Si compró algo, lo
  *   carga («Cargar lo comprado»): entra al inventario y, si va en una orden, se usa ahí. Un socio rinde el resto
  *   (devolución o gasto) o lo anula.
@@ -19,7 +20,7 @@ import { route } from 'ziggy-js';
 import { AvisoExito, botonPeligro, botonPrimario, botonSecundario, Campo, inputClase, Modal } from '@/components/clientes/ui';
 import { AvisoDemo, ModalMotivo, Opciones } from '@/components/finanzas/Comun';
 import AdminLayout from '@/layouts/AdminLayout';
-import { soloImporte } from '@/lib/importe';
+import { normalizarImporte, soloImporte } from '@/lib/importe';
 import { usePuede } from '@/lib/permisos';
 import { moneda } from '@/types/clientes';
 import type { Opcion } from '@/types/finanzas';
@@ -43,7 +44,12 @@ type Conteo = {
     contado: string | null;
     diferencia: string | null;
     observaciones: string | null;
+    /** Detalle por cuenta de efectivo y si la diferencia quedó como ajuste de caja. */
+    cuentas: { id: string; nombre: string; esperado: string; contado: string; diferencia: string }[];
+    ajustado: boolean;
 };
+/** Cuenta de efectivo que se cuenta al abrir y al cerrar («sin»: efectivo sin cuenta asignada). */
+type CuentaEfectivo = { id: string; nombre: string; saldo: string };
 type Jornada = {
     id: number;
     estado: 'abierta' | 'cerrando' | 'cerrada';
@@ -112,6 +118,8 @@ type Props = {
     hoy: string;
     jornada: Jornada | null;
     efectivo_esperado: string;
+    cuentas_efectivo: CuentaEfectivo[];
+    /** Transferencias y tarjetas: vacío para quien no supervisa la caja. */
     medios: { medio: string; nombre: string; esperado: string }[];
     retiros_hoy: Retiro[];
     pendientes: Retiro[];
@@ -262,6 +270,14 @@ export default function CajaDelDia(props: Props) {
                     <div className="rounded-xl border border-gray-100 bg-gray-50 px-3 py-2">
                         <dt className="text-xs text-gray-600">Efectivo esperado (sistema)</dt>
                         <dd className="text-lg font-semibold text-gray-800 tabular-nums">{moneda(efectivo_esperado)}</dd>
+                        <dd className="text-xs text-gray-600">
+                            {props.cuentas_efectivo.map((c) => (
+                                <span key={c.id} className="flex justify-between gap-2">
+                                    <span className="truncate">{c.nombre}</span>
+                                    {props.cuentas_efectivo.length > 1 && <span className="tabular-nums">{moneda(c.saldo)}</span>}
+                                </span>
+                            ))}
+                        </dd>
                     </div>
                     <div className="rounded-xl border border-gray-100 bg-gray-50 px-3 py-2">
                         <dt className="text-xs text-gray-600">Apertura</dt>
@@ -346,7 +362,7 @@ export default function CajaDelDia(props: Props) {
             </section>
 
             <div className="grid gap-4 lg:grid-cols-2">
-                {!jornada?.apertura && estado === 'abierta' && puede('caja.cerrar') && <FormApertura esperado={efectivo_esperado} />}
+                {!jornada?.apertura && estado === 'abierta' && puede('caja.cerrar') && <FormApertura cuentas={props.cuentas_efectivo} />}
                 {jornada?.apertura && (
                     <ResumenConteo
                         titulo="Apertura"
@@ -361,7 +377,9 @@ export default function CajaDelDia(props: Props) {
                                             titulo: 'Cancelar la apertura',
                                             url: route('panel.caja_dia.apertura.anular', jornada.id),
                                             boton: 'Cancelar apertura',
-                                            texto: 'Se borra el conteo de apertura (no mueve dinero) y podés volver a abrir la caja. Queda en el historial con el motivo.',
+                                            texto: jornada.apertura?.ajustado
+                                                ? 'Se borra el conteo de apertura, se revierte el ajuste de caja que hizo y podés volver a abrir. Queda en el historial con el motivo.'
+                                                : 'Se borra el conteo de apertura (no mueve dinero) y podés volver a abrir la caja. Queda en el historial con el motivo.',
                                         })
                                     }
                                 >
@@ -526,6 +544,20 @@ function ResumenConteo({ titulo, c, accion }: { titulo: string; c: Conteo; accio
                 <Cifra etiqueta="Contado" valor={c.contado} />
                 <Cifra etiqueta="Diferencia" valor={c.diferencia} resaltar />
             </dl>
+            {c.cuentas.length > 1 && (
+                <ul className="mt-2 space-y-0.5 text-xs text-gray-600">
+                    {c.cuentas.map((x) => (
+                        <li key={x.id} className="flex justify-between gap-2">
+                            <span>{x.nombre}</span>
+                            <span className="tabular-nums">
+                                {moneda(x.contado)}
+                                {Number(x.diferencia) !== 0 && <span className="text-red-700"> (diferencia {moneda(x.diferencia)})</span>}
+                            </span>
+                        </li>
+                    ))}
+                </ul>
+            )}
+            {c.ajustado && <p className="mt-2 text-xs text-gray-600">La diferencia se registró como ajuste de caja.</p>}
             {c.observaciones && <p className="mt-2 text-xs text-gray-600">Motivo: {c.observaciones}</p>}
         </section>
     );
@@ -541,51 +573,84 @@ function Cifra({ etiqueta, valor, resaltar = false }: { etiqueta: string; valor:
     );
 }
 
-function FormApertura({ esperado }: { esperado: string }) {
-    const form = useForm({ contado: '', observaciones: '' });
-    const diferencia = form.data.contado === '' ? null : Number(form.data.contado.replace(',', '.')) - Number(esperado);
+/** Lo contado en cada cuenta de efectivo, con lo que dice el sistema y la diferencia. */
+function ConteoEfectivo({
+    cuentas,
+    contado,
+    errores,
+    onChange,
+}: {
+    cuentas: CuentaEfectivo[];
+    contado: Record<string, string>;
+    errores: Record<string, string | undefined>;
+    onChange: (contado: Record<string, string>) => void;
+}) {
+    return (
+        <div className="space-y-3">
+            {cuentas.map((c) => {
+                const diferencia = diferenciaDe(c, contado);
+                return (
+                    <Campo key={c.id} label={`${c.nombre} · el sistema dice ${moneda(c.saldo)}`} error={errores[`cuentas.${c.id}`]}>
+                        <input
+                            inputMode="decimal"
+                            value={contado[c.id] ?? ''}
+                            onChange={(e) => onChange({ ...contado, [c.id]: soloImporte(e.target.value) })}
+                            className={inputClase}
+                            placeholder="Contado"
+                        />
+                        {diferencia !== null && Math.abs(diferencia) >= 0.005 && (
+                            <span className="mt-1 block text-sm text-red-700">Diferencia: {moneda(diferencia.toFixed(2))}</span>
+                        )}
+                    </Campo>
+                );
+            })}
+            {(errores.contado ?? errores.efectivo_contado) && <p className="text-sm text-red-700">{errores.contado ?? errores.efectivo_contado}</p>}
+        </div>
+    );
+}
+
+/** Contado menos saldo del sistema (null si todavía no se contó). */
+function diferenciaDe(cuenta: CuentaEfectivo, contado: Record<string, string>): number | null {
+    const valor = contado[cuenta.id] ?? '';
+    const numero = Number(normalizarImporte(valor));
+    return valor === '' || Number.isNaN(numero) ? null : numero - Number(cuenta.saldo);
+}
+
+/** Todas las cuentas viajan, también las vacías: el servidor pide contarlas. */
+const conteoCompleto = (cuentas: CuentaEfectivo[], contado: Record<string, string>) => Object.fromEntries(cuentas.map((c) => [c.id, contado[c.id] ?? '']));
+
+function FormApertura({ cuentas }: { cuentas: CuentaEfectivo[] }) {
+    const form = useForm<{ cuentas: Record<string, string>; observaciones: string; ajustar: boolean }>({ cuentas: {}, observaciones: '', ajustar: true });
+    const errores = form.errors as Record<string, string | undefined>;
+    const abrir = () => {
+        form.transform((d) => ({ ...d, cuentas: conteoCompleto(cuentas, d.cuentas) }));
+        form.post(route('panel.caja_dia.apertura'), { preserveScroll: true });
+    };
     return (
         <section className="rounded-2xl border border-gray-200 bg-white p-4">
             <h2 className="mb-1 text-sm font-semibold text-gray-800">Abrir la caja</h2>
-            <p className="mb-3 text-xs text-gray-500">
-                Contá el efectivo al empezar el día. Si no coincide con el sistema ({moneda(esperado)}), explicá el motivo.
-            </p>
-            <div className="grid gap-3 sm:grid-cols-2">
-                <Campo label="Efectivo contado" error={form.errors.contado}>
-                    <input
-                        inputMode="decimal"
-                        value={form.data.contado}
-                        onChange={(e) => form.setData('contado', soloImporte(e.target.value))}
-                        className={inputClase}
-                    />
-                </Campo>
-                <Campo label="Motivo de la diferencia" error={form.errors.observaciones}>
-                    <input
-                        value={form.data.observaciones}
-                        onChange={(e) => form.setData('observaciones', e.target.value)}
-                        className={inputClase}
-                        maxLength={500}
-                    />
-                </Campo>
-            </div>
-            {diferencia !== null && !Number.isNaN(diferencia) && Math.abs(diferencia) >= 0.005 && (
-                <p className="mt-2 text-sm text-red-700">Diferencia: {moneda(diferencia.toFixed(2))}</p>
-            )}
+            <p className="mb-3 text-xs text-gray-500">Contá el efectivo al empezar el día. Si no coincide con el sistema, explicá el motivo.</p>
+            <ConteoEfectivo cuentas={cuentas} contado={form.data.cuentas} errores={errores} onChange={(v) => form.setData('cuentas', v)} />
+            <Campo label="Motivo de la diferencia" error={errores.observaciones} className="mt-3">
+                <input value={form.data.observaciones} onChange={(e) => form.setData('observaciones', e.target.value)} className={inputClase} maxLength={500} />
+            </Campo>
+            <CasillaAjuste valor={form.data.ajustar} onChange={(v) => form.setData('ajustar', v)} />
+            {errores.importe && <p className="mt-2 text-sm text-red-700">{errores.importe}</p>}
             <div className="mt-3 flex justify-end">
-                <button
-                    type="button"
-                    className={botonPrimario}
-                    disabled={form.processing}
-                    onClick={() =>
-                        form.post(route('panel.caja_dia.apertura'), {
-                            preserveScroll: true,
-                        })
-                    }
-                >
+                <button type="button" className={botonPrimario} disabled={form.processing} onClick={abrir}>
                     Abrir caja
                 </button>
             </div>
         </section>
+    );
+}
+
+function CasillaAjuste({ valor, onChange }: { valor: boolean; onChange: (v: boolean) => void }) {
+    return (
+        <label className="mt-2 inline-flex items-center gap-2 text-sm text-gray-700">
+            <input type="checkbox" checked={valor} onChange={(e) => onChange(e.target.checked)} className="rounded border-gray-300" />
+            Registrar la diferencia como ajuste de caja (sobrante o faltante)
+        </label>
     );
 }
 
@@ -618,59 +683,40 @@ function IniciarCierre() {
     );
 }
 
-function FormCierre({ efectivo_esperado, medios }: Props) {
+function FormCierre({ efectivo_esperado, cuentas_efectivo, medios }: Props) {
     const form = useForm<{
-        efectivo_contado: string;
+        cuentas: Record<string, string>;
         observaciones: string;
         ajustar: boolean;
         medios: Record<string, string>;
     }>({
-        efectivo_contado: '',
+        cuentas: {},
         observaciones: '',
         ajustar: true,
         medios: {},
     });
     const errores = form.errors as Record<string, string>;
-    const contado = Number(form.data.efectivo_contado.replace(',', '.'));
-    const diferencia = form.data.efectivo_contado === '' || Number.isNaN(contado) ? null : contado - Number(efectivo_esperado);
+    const diferencias = cuentas_efectivo.map((c) => diferenciaDe(c, form.data.cuentas));
+    const diferencia = diferencias.includes(null) ? null : diferencias.reduce<number>((a, d) => a + (d ?? 0), 0);
+    const contado = diferencia === null ? null : Number(efectivo_esperado) + diferencia;
     return (
         <section className="rounded-2xl border border-amber-200 bg-white p-4">
             <h2 className="mb-1 text-sm font-semibold text-gray-800">Cierre en curso (la caja está bloqueada para los demás)</h2>
             <p className="mb-3 text-xs text-gray-500">
-                El efectivo es obligatorio. Transferencias y tarjetas pueden quedar en borrador para conciliarlas después.
+                {medios.length > 0
+                    ? 'El efectivo es obligatorio. Transferencias y tarjetas pueden quedar en borrador para conciliarlas después.'
+                    : 'Contá el efectivo de cada cuenta. Las transferencias y tarjetas las concilia después un socio.'}
             </p>
             <dl className="mb-3 grid grid-cols-3 gap-2 text-sm">
                 <Cifra etiqueta="Esperado" valor={efectivo_esperado} />
-                <Cifra etiqueta="Contado" valor={diferencia === null ? null : contado.toFixed(2)} />
+                <Cifra etiqueta="Contado" valor={contado === null ? null : contado.toFixed(2)} />
                 <Cifra etiqueta="Diferencia" valor={diferencia === null ? null : diferencia.toFixed(2)} resaltar />
             </dl>
-            <div className="grid gap-3 sm:grid-cols-2">
-                <Campo label="Efectivo contado" error={errores.efectivo_contado}>
-                    <input
-                        inputMode="decimal"
-                        value={form.data.efectivo_contado}
-                        onChange={(e) => form.setData('efectivo_contado', soloImporte(e.target.value))}
-                        className={inputClase}
-                    />
-                </Campo>
-                <Campo label="Motivo de la diferencia" error={errores.observaciones}>
-                    <input
-                        value={form.data.observaciones}
-                        onChange={(e) => form.setData('observaciones', e.target.value)}
-                        className={inputClase}
-                        maxLength={500}
-                    />
-                </Campo>
-            </div>
-            <label className="mt-2 inline-flex items-center gap-2 text-sm text-gray-700">
-                <input
-                    type="checkbox"
-                    checked={form.data.ajustar}
-                    onChange={(e) => form.setData('ajustar', e.target.checked)}
-                    className="rounded border-gray-300"
-                />
-                Registrar la diferencia como ajuste de caja (sobrante o faltante)
-            </label>
+            <ConteoEfectivo cuentas={cuentas_efectivo} contado={form.data.cuentas} errores={errores} onChange={(v) => form.setData('cuentas', v)} />
+            <Campo label="Motivo de la diferencia" error={errores.observaciones} className="mt-3">
+                <input value={form.data.observaciones} onChange={(e) => form.setData('observaciones', e.target.value)} className={inputClase} maxLength={500} />
+            </Campo>
+            <CasillaAjuste valor={form.data.ajustar} onChange={(v) => form.setData('ajustar', v)} />
             {medios.length > 0 && (
                 <div className="mt-3 space-y-2">
                     <p className="text-xs font-semibold text-gray-600">Otros medios (opcional: vacío = borrador)</p>
@@ -696,11 +742,10 @@ function FormCierre({ efectivo_esperado, medios }: Props) {
                     type="button"
                     className={botonPrimario}
                     disabled={form.processing}
-                    onClick={() =>
-                        form.post(route('panel.caja_dia.cierre'), {
-                            preserveScroll: true,
-                        })
-                    }
+                    onClick={() => {
+                        form.transform((d) => ({ ...d, cuentas: conteoCompleto(cuentas_efectivo, d.cuentas) }));
+                        form.post(route('panel.caja_dia.cierre'), { preserveScroll: true });
+                    }}
                 >
                     Cerrar la caja
                 </button>

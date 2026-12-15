@@ -69,6 +69,26 @@ final class ValoresArticulo
         });
     }
 
+    /** Elige de qué proveedor sale el costo del artículo (uno de los que ya tiene cargados). */
+    public static function elegirProveedor(ArticuloInventario $articulo, int $proveedorId, User $usuario): string
+    {
+        return DB::transaction(function () use ($articulo, $proveedorId, $usuario) {
+            $a = ArticuloInventario::query()->lockForUpdate()->findOrFail($articulo->id);
+            $elegido = $a->proveedores->firstWhere('id', $proveedorId)
+                ?? throw ValidationException::withMessages(['proveedor_id' => 'Ese proveedor no está cargado en el producto.']);
+            if ((bool) $elegido->pivot->preferido && $a->proveedores->where('pivot.preferido', true)->count() === 1) {
+                return $elegido->nombre;
+            }
+            DB::table('articulo_proveedor')->where('articulo_inventario_id', $a->id)
+                ->update(['preferido' => DB::raw('CASE WHEN proveedor_id = '.$proveedorId.' THEN TRUE ELSE FALSE END'), 'updated_at' => now()]);
+            $a->unsetRelations();
+            RegistroActividad::registrar('inventario', 'proveedor_elegido', 'info', 'Proveedor elegido: '.NombreArticulo::para($a)['texto'],
+                ['usuario' => $usuario, 'sujeto' => $a]);
+
+            return $elegido->nombre;
+        });
+    }
+
     /**
      * Datos para editar: precio, costo en la moneda en que se carga (la del proveedor o pesos), costo en pesos y ganancia.
      *

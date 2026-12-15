@@ -16,16 +16,19 @@ use App\Support\Avatar\Papelera;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
 use App\Support\Demo\ModoDemo;
+use App\Support\Esquema\DivisasDinero;
 use App\Support\Esquema\Etapa1Tesoreria;
 use App\Support\Esquema\EtapaBCaja;
 use App\Support\Esquema\RetirosMercaderia;
 use App\Support\Estadisticas\Periodo;
 use App\Support\Finanzas\Caja;
+use App\Support\Finanzas\Divisas;
 use App\Support\Finanzas\Indicadores;
 use App\Support\Finanzas\Informes;
 use App\Support\Finanzas\ResumenCaja;
 use App\Support\Finanzas\Tesoreria;
 use App\Support\Tesoreria\Cuentas;
+use App\Support\Tesoreria\Jornadas;
 use App\Support\Tesoreria\Retiros;
 use App\Support\Ventas\HistorialVentas;
 use Illuminate\Http\RedirectResponse;
@@ -67,7 +70,12 @@ class CajaController extends Controller
             ->when($filtros['usuario'] !== '', fn ($w) => $w->where('user_id', (int) $filtros['usuario']))
             ->when($conCuentas && $filtros['cuenta'] === 'sin', fn ($w) => $w->whereNull('cuenta_financiera_id'))
             ->when($conCuentas && ! in_array($filtros['cuenta'], ['', 'sin'], true), fn ($w) => $w->where('cuenta_financiera_id', (int) $filtros['cuenta']));
-        $totales = (clone $q)->selectRaw('SUM(CASE WHEN sentido > 0 THEN importe ELSE 0 END) AS entradas, SUM(CASE WHEN sentido < 0 THEN importe ELSE 0 END) AS salidas')->first();
+        // Totales en pesos (sin el dinero en divisa) y, aparte, los de cada divisa en su moneda.
+        $totales = DivisasDinero::soloPesos(clone $q)->selectRaw('SUM(CASE WHEN sentido > 0 THEN importe ELSE 0 END) AS entradas, SUM(CASE WHEN sentido < 0 THEN importe ELSE 0 END) AS salidas')->first();
+        $totalesDivisas = ! DivisasDinero::migrada() ? [] : (clone $q)->whereNotNull('moneda')
+            ->selectRaw('moneda, SUM(CASE WHEN sentido > 0 THEN importe_moneda ELSE 0 END) AS entradas, SUM(CASE WHEN sentido < 0 THEN importe_moneda ELSE 0 END) AS salidas')
+            ->groupBy('moneda')->orderBy('moneda')->get()
+            ->map(fn ($r) => ['moneda' => (string) $r->moneda, 'entradas' => Dinero::normalizar((string) $r->entradas), 'salidas' => Dinero::normalizar((string) $r->salidas)])->all();
         // Lo anulado se compensa con su reversión: en la vista normal no se lista, salvo que se pida.
         $q->when(! $avatar && $filtros['anulados'] === '', fn ($w) => $w->where('tipo', '!=', 'reversion')->whereDoesntHave('reversion'));
 
@@ -105,6 +113,11 @@ class CajaController extends Controller
                 'cuenta' => ($m->getAttributes()['cuenta_financiera_id'] ?? null) === null ? null : ($cuentas[$m->cuenta_financiera_id]['nombre'] ?? null),
                 'cuenta_id' => $m->getAttributes()['cuenta_financiera_id'] ?? null,
                 'cuenta_color' => ($m->getAttributes()['cuenta_financiera_id'] ?? null) === null ? null : ($cuentas[$m->cuenta_financiera_id]['color'] ?? null),
+                // Divisas: cantidad en la divisa y cotización usada (el importe es su equivalente en pesos).
+                'divisa' => ($m->getAttributes()['moneda'] ?? null) === null ? null : [
+                    'moneda' => (string) $m->getAttributes()['moneda'], 'cantidad' => Dinero::normalizar((string) $m->getAttributes()['importe_moneda']),
+                    'cotizacion' => Dinero::normalizar((string) $m->getAttributes()['cotizacion']),
+                ],
                 'venta' => $m->origen_type === $tipoVenta ? ($ventas[(int) $m->origen_id] ?? null) : null,
                 'retiro' => $retiros[$m->id] ?? null,
                 'historico' => (bool) $m->historico, 'sin_orden' => isset($sinOrden[$m->id]), 'anulable' => in_array($m->tipo, Tesoreria::MANUALES, true) && $m->estado() === 'vigente',
@@ -116,18 +129,23 @@ class CajaController extends Controller
             ]),
             'resumen' => ResumenCaja::calcular($ini, $fin, $filtros),
             'totales' => ['entradas' => Dinero::normalizar((string) ($totales->entradas ?? '0')), 'salidas' => Dinero::normalizar((string) ($totales->salidas ?? '0'))],
+            'totales_divisas' => $totalesDivisas,
             'saldos' => Informes::saldosPorMedio(now(CuentaCorriente::ZONA)->format('Y-m-d H:i:s')),
             'cuentas' => $conCuentas ? self::saldosPorCuenta($listaCuentas) : [],
             'opciones' => [
                 'medios' => collect(MedioPago::opciones())->map(fn ($t, $v) => ['valor' => $v, 'texto' => $t])->values(),
                 // Etapa 1: cuentas financieras activas (con su medio) para elegir en un ingreso o ajuste.
-                'cuentas' => collect(Cuentas::listar(true))->map(fn ($c) => ['valor' => (string) $c['id'], 'texto' => $c['nombre'], 'medio' => $c['medio']])->values(),
+                'cuentas' => collect(Cuentas::listar(true))->map(fn ($c) => ['valor' => (string) $c['id'], 'texto' => $c['nombre'], 'medio' => $c['medio'], 'moneda' => $c['moneda']])->values(),
+                // Divisas activas con su valor cargado (se propone como cotización y se puede corregir).
+                'divisas' => Divisas::opciones(),
                 'cuentas_filtro' => $listaCuentas->map(fn (array $c) => ['valor' => (string) $c['id'], 'texto' => $c['nombre']])
                     ->push(['valor' => 'sin', 'texto' => 'Sin cuenta'])->values(),
                 'tipos' => collect(Caja::TIPOS)->map(fn ($t, $v) => ['valor' => $v, 'texto' => $t['texto']])->values(),
                 'usuarios' => User::query()->whereIn('id', CajaMovimiento::query()->select('user_id')->distinct())->orderBy('name')->get(['id', 'name'])
                     ->map(fn ($u) => ['valor' => (string) $u->id, 'texto' => $u->name])->values(),
             ],
+            // Aperturas y cierres de Caja del día en el período (las diferencias ajustadas figuran además como movimientos).
+            'jornadas' => Jornadas::registro($filtros['desde'], $filtros['hasta']),
             'ahora' => now(CuentaCorriente::ZONA)->format('Y-m-d\TH:i'),
             'demo' => ModoDemo::activo(),
         ]);
@@ -146,18 +164,18 @@ class CajaController extends Controller
      * saldo de movimientos sin cuenta asignada. Su suma es el total por medio.
      *
      * @param  Collection<int, array<string, mixed>>  $cuentas
-     * @return list<array{id: int|string, nombre: string, color: ?string, medio: string, saldo: string, sistema: bool}>
+     * @return list<array{id: int|string, nombre: string, color: ?string, medio: string, saldo: string, sistema: bool, moneda: string}>
      */
     private static function saldosPorCuenta(Collection $cuentas): array
     {
         $tarjetas = $cuentas->filter(fn (array $c) => $c['activa'] || Dinero::comparar($c['saldo'], '0') !== 0)
             ->map(fn (array $c) => ['id' => $c['id'], 'nombre' => $c['nombre'], 'color' => $c['color'], 'medio' => $c['medio_texto'],
-                'saldo' => $c['saldo'], 'sistema' => (bool) $c['sistema']])->values();
+                'saldo' => $c['saldo'], 'sistema' => (bool) $c['sistema'], 'moneda' => $c['moneda']])->values();
         $sinCuenta = DB::table('caja_movimientos')->whereNull('cuenta_financiera_id')->selectRaw('medio, SUM(importe * sentido) AS saldo')->groupBy('medio')->get();
         foreach ($sinCuenta as $f) {
             $saldo = Dinero::normalizar((string) ($f->saldo ?? '0'));
             if (Dinero::comparar($saldo, '0') !== 0) {
-                $tarjetas->push(['id' => 'sin', 'nombre' => 'Sin cuenta', 'color' => null, 'medio' => MedioPago::nombre($f->medio), 'saldo' => $saldo, 'sistema' => true]);
+                $tarjetas->push(['id' => 'sin', 'nombre' => 'Sin cuenta', 'color' => null, 'medio' => MedioPago::nombre($f->medio), 'saldo' => $saldo, 'sistema' => true, 'moneda' => Divisas::PRINCIPAL]);
             }
         }
 
@@ -169,15 +187,17 @@ class CajaController extends Controller
         $d = $request->validate([
             'tipo' => ['required', Rule::in(['ingreso', 'ajuste', 'transferencia'])],
             'cuenta_financiera_id' => ['nullable', 'integer'],
-            'importe' => ['required', 'string', 'max:20'],
+            'importe' => ['required_without:importe_moneda', 'nullable', 'string', 'max:20'],
+            'importe_moneda' => ['nullable', 'string', 'max:20'],
+            'cotizacion' => ['nullable', 'string', 'max:20'],
             'medio' => ['required', 'string'],
             'medio_destino' => ['nullable', 'string'],
             'sentido' => ['nullable', 'integer', Rule::in([1, -1])],
             'concepto' => ['required_unless:tipo,transferencia', 'nullable', 'string', 'max:190'],
             'observaciones' => ['nullable', 'string', 'max:500'],
             'fecha' => ['nullable', 'date_format:Y-m-d\TH:i'],
-        ], ['concepto.required_unless' => 'Indicá el concepto.']);
-        $d['importe'] = Dinero::desdeEntrada($d['importe']) ?? '0';
+        ], ['concepto.required_unless' => 'Indicá el concepto.', 'importe.required_without' => 'Indicá el importe.']);
+        $d['importe'] = Dinero::desdeEntrada($d['importe'] ?? '') ?? '0';
         $d['concepto'] ??= 'Transferencia';
         match ($d['tipo']) {
             'ingreso' => Tesoreria::ingreso($d, $request->user()),
