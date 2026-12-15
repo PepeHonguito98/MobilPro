@@ -58,8 +58,10 @@ export type MovimientoCaja = {
     concepto: string;
     observaciones: string | null;
     usuario: string | null;
-    /** Etapa 1: cuenta financiera del movimiento (null = sin asignar). */
+    /** Etapa 1: cuenta financiera del movimiento (null = sin asignar), con su id y color. */
     cuenta?: string | null;
+    cuenta_id?: number | null;
+    cuenta_color?: string | null;
     estado: 'vigente' | 'revertido' | 'reversion';
     historico: boolean;
     sin_orden: boolean;

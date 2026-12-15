@@ -25,14 +25,17 @@ import type { MovimientoCaja, Opcion, ResumenCaja, RetiroEnCaja, SaldoMedio } fr
 import type { Paginado } from '@/types/inventario';
 import { soloImporte } from '@/lib/importe';
 
-type Filtro = { desde: string; hasta: string; medio: string; tipo: string; usuario: string; anulados: string };
+type Filtro = { desde: string; hasta: string; medio: string; tipo: string; usuario: string; anulados: string; cuenta: string };
+/** Saldo actual de una cuenta (o «Sin cuenta» de un medio: id «sin»). */
+type SaldoCuenta = { id: number | 'sin'; nombre: string; color: string | null; medio: string; saldo: string; sistema: boolean };
 type Props = {
     filtros: Filtro;
     movimientos: Paginado<MovimientoCaja>;
     totales: { entradas: string; salidas: string };
     resumen: ResumenCaja;
     saldos: SaldoMedio[];
-    opciones: { medios: Opcion[]; tipos: Opcion[]; usuarios: Opcion[]; cuentas: (Opcion & { medio: string })[] };
+    cuentas: SaldoCuenta[];
+    opciones: { medios: Opcion[]; tipos: Opcion[]; usuarios: Opcion[]; cuentas: (Opcion & { medio: string })[]; cuentas_filtro: Opcion[] };
     ahora: string;
     demo: boolean;
 };
@@ -43,7 +46,7 @@ const ESTADO = {
     reversion: { texto: 'Reversión', clase: 'bg-amber-50 text-amber-800' },
 } as const;
 
-export default function Caja({ filtros, movimientos, totales, resumen, saldos, opciones, ahora, demo }: Props) {
+export default function Caja({ filtros, movimientos, totales, resumen, saldos, cuentas, opciones, ahora, demo }: Props) {
     const puede = usePuede();
     const avatarActivo = Boolean(usePage().props.avatar?.activo);
     const [intervenir, setIntervenir] = useState<{ movimiento: MovimientoCaja; accion: AccionAvatar } | null>(null);
@@ -53,7 +56,7 @@ export default function Caja({ filtros, movimientos, totales, resumen, saldos, o
     const [anular, setAnular] = useState<MovimientoCaja | null>(null);
     const aplicar = (c: Partial<Filtro> & { page?: number }) =>
         router.get(route('panel.finanzas.caja'), { ...filtros, ...c }, { preserveScroll: true, replace: true });
-    const activos = [filtros.medio, filtros.tipo, filtros.usuario].filter(Boolean).length;
+    const activos = [filtros.medio, filtros.tipo, filtros.usuario, filtros.cuenta].filter(Boolean).length;
     const total = saldos.reduce((a, s) => a + Number(s.saldo), 0);
 
     return (
@@ -66,7 +69,7 @@ export default function Caja({ filtros, movimientos, totales, resumen, saldos, o
             <section aria-labelledby="saldos" className="mb-4 rounded-2xl border border-gray-200 bg-white p-4">
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                     <h2 id="saldos" className="text-sm font-semibold text-gray-800">
-                        Saldo actual por medio
+                        {cuentas.length > 0 ? 'Saldo actual por cuenta' : 'Saldo actual por medio'}
                     </h2>
                     {puede('finanzas.registrar') && (
                         <div className="flex flex-wrap gap-2">
@@ -84,7 +87,40 @@ export default function Caja({ filtros, movimientos, totales, resumen, saldos, o
                         </div>
                     )}
                 </div>
-                {saldos.length === 0 ? (
+                {cuentas.length > 0 ? (
+                    <>
+                        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+                            {cuentas.map((c) => {
+                                const valor = String(c.id);
+                                const elegida = filtros.cuenta === valor;
+                                return (
+                                    <button
+                                        key={`${valor}-${c.medio}`}
+                                        type="button"
+                                        onClick={() => aplicar({ cuenta: elegida ? '' : valor, page: 1 })}
+                                        aria-pressed={elegida}
+                                        title={elegida ? 'Ver todas las cuentas' : `Ver solo los movimientos de ${c.nombre}`}
+                                        className={`rounded-xl border px-3 py-2 text-left ${elegida ? 'border-brand-400 bg-brand-50' : 'border-gray-100 bg-gray-50 hover:border-gray-300'}`}
+                                    >
+                                        <span className="flex items-center gap-1.5 truncate text-xs text-gray-700">
+                                            <span className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: c.color ?? '#9ca3af' }} aria-hidden />
+                                            <span className="truncate font-medium">{c.nombre}</span>
+                                        </span>
+                                        <span className="block text-[11px] text-gray-500">{c.medio}</span>
+                                        <span className={`block text-lg font-semibold tabular-nums ${Number(c.saldo) < 0 ? 'text-red-700' : 'text-gray-800'}`}>
+                                            {moneda(c.saldo)}
+                                        </span>
+                                    </button>
+                                );
+                            })}
+                        </div>
+                        <p className="mt-2 text-xs text-gray-600">
+                            {saldos.map((s) => `${s.nombre} ${moneda(s.saldo)}`).join(' · ')}
+                            {saldos.length > 0 && ' · '}
+                            <span className="font-semibold text-brand-800">Total {moneda(total.toFixed(2))}</span>
+                        </p>
+                    </>
+                ) : saldos.length === 0 ? (
                     <p className="text-sm text-gray-500">Todavía no hay movimientos de caja.</p>
                 ) : (
                     <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
@@ -117,13 +153,20 @@ export default function Caja({ filtros, movimientos, totales, resumen, saldos, o
 
             <div className="rounded-2xl border border-gray-200 bg-white">
                 <div className="flex flex-col gap-3 border-b border-gray-200 p-4">
-                    <Filtros activos={activos} onLimpiar={() => aplicar({ medio: '', tipo: '', usuario: '' })}>
+                    <Filtros activos={activos} onLimpiar={() => aplicar({ medio: '', tipo: '', usuario: '', cuenta: '' })}>
                         <div className="grid gap-3 sm:grid-cols-3">
                             <Campo label="Medio">
                                 <select value={filtros.medio} onChange={(e) => aplicar({ medio: e.target.value })} className={inputClase}>
                                     <Opciones opciones={[...opciones.medios, { valor: 'sin', texto: 'Sin medio (histórico)' }]} vacia="Todos" />
                                 </select>
                             </Campo>
+                            {opciones.cuentas_filtro.length > 1 && (
+                                <Campo label="Cuenta">
+                                    <select value={filtros.cuenta} onChange={(e) => aplicar({ cuenta: e.target.value, page: 1 })} className={inputClase}>
+                                        <Opciones opciones={opciones.cuentas_filtro} vacia="Todas" />
+                                    </select>
+                                </Campo>
+                            )}
                             {avanzado && (
                                 <>
                                     <Campo label="Tipo">
@@ -217,10 +260,11 @@ export default function Caja({ filtros, movimientos, totales, resumen, saldos, o
                                             {m.historico && (
                                                 <span className="ml-2 rounded bg-gray-100 px-1.5 py-0.5 text-[11px] text-gray-600">Histórico</span>
                                             )}
+                                            {cuentas.length > 0 && <DistintivoCuenta nombre={m.cuenta ?? null} color={m.cuenta_color ?? null} />}
                                         </p>
                                         <p className="text-xs text-gray-500">
                                             {m.fecha} · {m.tipo_texto} · {m.medio}
-                                            {m.cuenta && ` · ${m.cuenta}`}
+                                            {cuentas.length === 0 && m.cuenta && ` · ${m.cuenta}`}
                                             {m.usuario && ` · ${m.usuario}`}
                                         </p>
                                         {m.observaciones && <p className="text-xs text-gray-600">{m.observaciones}</p>}
@@ -615,5 +659,21 @@ function DetalleRetiro({ retiro }: { retiro: RetiroEnCaja }) {
                 </Link>
             </p>
         </div>
+    );
+}
+
+/** Cuenta donde quedó registrado el movimiento, con el color de la cuenta. */
+function DistintivoCuenta({ nombre, color }: { nombre: string | null; color: string | null }) {
+    if (nombre === null) {
+        return <span className="ml-2 rounded border border-dashed border-gray-300 px-1.5 py-0.5 text-[11px] text-gray-500">Sin cuenta</span>;
+    }
+    return (
+        <span
+            className="ml-2 inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[11px] font-medium text-gray-700"
+            style={{ borderColor: color ?? '#d1d5db' }}
+        >
+            <span className="size-2 rounded-full" style={{ backgroundColor: color ?? '#9ca3af' }} aria-hidden />
+            {nombre}
+        </span>
     );
 }

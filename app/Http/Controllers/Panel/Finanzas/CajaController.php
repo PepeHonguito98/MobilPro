@@ -4,7 +4,6 @@ namespace App\Http\Controllers\Panel\Finanzas;
 
 use App\Http\Controllers\Controller;
 use App\Models\CajaMovimiento;
-use App\Models\CuentaFinanciera;
 use App\Models\MedioPago;
 use App\Models\RetiroCaja;
 use App\Models\User;
@@ -32,6 +31,8 @@ use App\Support\Ventas\HistorialVentas;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Attributes\Controllers\Middleware;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -54,21 +55,27 @@ class CajaController extends Controller
             'medio' => (string) $request->query('medio', ''), 'tipo' => array_key_exists((string) $request->query('tipo'), Caja::TIPOS) ? (string) $request->query('tipo') : '',
             'usuario' => (string) (int) $request->query('usuario', 0) === '0' ? '' : (string) (int) $request->query('usuario'),
             'anulados' => $request->boolean('anulados') ? '1' : '',
+            'cuenta' => self::filtroCuenta($request),
         ];
+        $conCuentas = Etapa1Tesoreria::migrada();
         // MODO AVATAR: todos los registros, uno por uno, con eliminar y recuperar. Vista normal: resumen y solo lo vigente.
         $avatar = ModoAvatar::activo($request->user());
         $q = CajaMovimiento::query()->with(['usuario:id,name', 'reversion:id,revierte_id'])->whereBetween('fecha', [$ini, $fin])
             ->when($filtros['medio'] === 'sin', fn ($w) => $w->whereNull('medio'))
             ->when($filtros['medio'] !== '' && $filtros['medio'] !== 'sin', fn ($w) => $w->where('medio', $filtros['medio']))
             ->when($filtros['tipo'] !== '', fn ($w) => $w->where('tipo', $filtros['tipo']))
-            ->when($filtros['usuario'] !== '', fn ($w) => $w->where('user_id', (int) $filtros['usuario']));
+            ->when($filtros['usuario'] !== '', fn ($w) => $w->where('user_id', (int) $filtros['usuario']))
+            ->when($conCuentas && $filtros['cuenta'] === 'sin', fn ($w) => $w->whereNull('cuenta_financiera_id'))
+            ->when($conCuentas && ! in_array($filtros['cuenta'], ['', 'sin'], true), fn ($w) => $w->where('cuenta_financiera_id', (int) $filtros['cuenta']));
         $totales = (clone $q)->selectRaw('SUM(CASE WHEN sentido > 0 THEN importe ELSE 0 END) AS entradas, SUM(CASE WHEN sentido < 0 THEN importe ELSE 0 END) AS salidas')->first();
         // Lo anulado se compensa con su reversión: en la vista normal no se lista, salvo que se pida.
         $q->when(! $avatar && $filtros['anulados'] === '', fn ($w) => $w->where('tipo', '!=', 'reversion')->whereDoesntHave('reversion'));
 
         // Cobros de órdenes eliminadas (papelera) o inexistentes: se marcan para que no pasen por ingresos normales.
         $sinOrden = Huerfanos::ids();
-        $cuentas = Etapa1Tesoreria::migrada() ? CuentaFinanciera::query()->pluck('nombre', 'id') : collect();
+        // Cuentas con su color y saldo actual (tarjetas de arriba y distintivo de cada movimiento).
+        $listaCuentas = $conCuentas ? collect(Cuentas::listar()) : collect();
+        $cuentas = $listaCuentas->keyBy('id');
 
         $pagina = $q->orderByDesc('fecha')->orderByDesc('id')->paginate(40)->withQueryString();
         $estadosAvatar = $avatar ? MovimientosCaja::estados($pagina->getCollection()) : [];
@@ -95,7 +102,9 @@ class CajaController extends Controller
                 'id' => $m->id, 'fecha' => $m->fecha->format('d/m/Y H:i'), 'tipo' => $m->tipo, 'tipo_texto' => $m->textoTipo(),
                 'sentido' => $m->sentido, 'importe' => Dinero::normalizar($m->getRawOriginal('importe')), 'medio' => MedioPago::nombre($m->medio),
                 'concepto' => $m->concepto, 'observaciones' => $m->observaciones, 'usuario' => $m->usuario?->name, 'estado' => $m->estado(),
-                'cuenta' => ($m->getAttributes()['cuenta_financiera_id'] ?? null) === null ? null : ($cuentas[$m->cuenta_financiera_id] ?? null),
+                'cuenta' => ($m->getAttributes()['cuenta_financiera_id'] ?? null) === null ? null : ($cuentas[$m->cuenta_financiera_id]['nombre'] ?? null),
+                'cuenta_id' => $m->getAttributes()['cuenta_financiera_id'] ?? null,
+                'cuenta_color' => ($m->getAttributes()['cuenta_financiera_id'] ?? null) === null ? null : ($cuentas[$m->cuenta_financiera_id]['color'] ?? null),
                 'venta' => $m->origen_type === $tipoVenta ? ($ventas[(int) $m->origen_id] ?? null) : null,
                 'retiro' => $retiros[$m->id] ?? null,
                 'historico' => (bool) $m->historico, 'sin_orden' => isset($sinOrden[$m->id]), 'anulable' => in_array($m->tipo, Tesoreria::MANUALES, true) && $m->estado() === 'vigente',
@@ -108,10 +117,13 @@ class CajaController extends Controller
             'resumen' => ResumenCaja::calcular($ini, $fin, $filtros),
             'totales' => ['entradas' => Dinero::normalizar((string) ($totales->entradas ?? '0')), 'salidas' => Dinero::normalizar((string) ($totales->salidas ?? '0'))],
             'saldos' => Informes::saldosPorMedio(now(CuentaCorriente::ZONA)->format('Y-m-d H:i:s')),
+            'cuentas' => $conCuentas ? self::saldosPorCuenta($listaCuentas) : [],
             'opciones' => [
                 'medios' => collect(MedioPago::opciones())->map(fn ($t, $v) => ['valor' => $v, 'texto' => $t])->values(),
                 // Etapa 1: cuentas financieras activas (con su medio) para elegir en un ingreso o ajuste.
                 'cuentas' => collect(Cuentas::listar(true))->map(fn ($c) => ['valor' => (string) $c['id'], 'texto' => $c['nombre'], 'medio' => $c['medio']])->values(),
+                'cuentas_filtro' => $listaCuentas->map(fn (array $c) => ['valor' => (string) $c['id'], 'texto' => $c['nombre']])
+                    ->push(['valor' => 'sin', 'texto' => 'Sin cuenta'])->values(),
                 'tipos' => collect(Caja::TIPOS)->map(fn ($t, $v) => ['valor' => $v, 'texto' => $t['texto']])->values(),
                 'usuarios' => User::query()->whereIn('id', CajaMovimiento::query()->select('user_id')->distinct())->orderBy('name')->get(['id', 'name'])
                     ->map(fn ($u) => ['valor' => (string) $u->id, 'texto' => $u->name])->values(),
@@ -119,6 +131,37 @@ class CajaController extends Controller
             'ahora' => now(CuentaCorriente::ZONA)->format('Y-m-d\TH:i'),
             'demo' => ModoDemo::activo(),
         ]);
+    }
+
+    /** Filtro por cuenta: el id de una cuenta, «sin» (sin cuenta asignada) o vacío. */
+    private static function filtroCuenta(Request $request): string
+    {
+        $valor = (string) $request->query('cuenta', '');
+
+        return $valor === 'sin' || ctype_digit($valor) ? $valor : '';
+    }
+
+    /**
+     * Tarjetas de saldo actual por cuenta: las activas y las inactivas con saldo, más «Sin cuenta» por medio si queda
+     * saldo de movimientos sin cuenta asignada. Su suma es el total por medio.
+     *
+     * @param  Collection<int, array<string, mixed>>  $cuentas
+     * @return list<array{id: int|string, nombre: string, color: ?string, medio: string, saldo: string, sistema: bool}>
+     */
+    private static function saldosPorCuenta(Collection $cuentas): array
+    {
+        $tarjetas = $cuentas->filter(fn (array $c) => $c['activa'] || Dinero::comparar($c['saldo'], '0') !== 0)
+            ->map(fn (array $c) => ['id' => $c['id'], 'nombre' => $c['nombre'], 'color' => $c['color'], 'medio' => $c['medio_texto'],
+                'saldo' => $c['saldo'], 'sistema' => (bool) $c['sistema']])->values();
+        $sinCuenta = DB::table('caja_movimientos')->whereNull('cuenta_financiera_id')->selectRaw('medio, SUM(importe * sentido) AS saldo')->groupBy('medio')->get();
+        foreach ($sinCuenta as $f) {
+            $saldo = Dinero::normalizar((string) ($f->saldo ?? '0'));
+            if (Dinero::comparar($saldo, '0') !== 0) {
+                $tarjetas->push(['id' => 'sin', 'nombre' => 'Sin cuenta', 'color' => null, 'medio' => MedioPago::nombre($f->medio), 'saldo' => $saldo, 'sistema' => true]);
+            }
+        }
+
+        return $tarjetas->all();
     }
 
     public function store(Request $request): RedirectResponse
