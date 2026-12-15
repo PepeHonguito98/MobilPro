@@ -159,7 +159,8 @@ test('un día cerrado no admite dinero de nadie; un socio lo reabre y el histori
     // Un día distinto sí opera.
     expect(Tesoreria::ingreso(['importe' => '500', 'medio' => 'efectivo', 'concepto' => 'De ayer', 'fecha' => now()->subDay()->format('Y-m-d H:i:s')], $this->vendedor)->exists)->toBeTrue();
 
-    cddComo($this->vendedor)->post(route('panel.caja_dia.reabrir', cddJornada()), ['motivo' => 'Llegó una venta'])->assertForbidden();
+    // Solo quien cerró (el mismo día) o un socio reabren: otro vendedor no.
+    cddComo($this->otro)->post(route('panel.caja_dia.reabrir', cddJornada()), ['motivo' => 'Llegó una venta'])->assertForbidden();
     cddComo($this->socio)->post(route('panel.caja_dia.reabrir', cddJornada()), ['motivo' => 'Llegó una venta'])->assertSessionHasNoErrors();
 
     expect(cddJornada()->estado)->toBe('abierta')->and(cddIngreso($this->vendedor)->exists)->toBeTrue();

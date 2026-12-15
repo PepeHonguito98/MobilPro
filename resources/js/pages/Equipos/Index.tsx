@@ -12,15 +12,20 @@
  * Punto de stock: verde = stock > mínimo · amarillo = 1..mínimo · rojo = 0 ·
  * gris = stock todavía sin cargar (no es lo mismo que 0).
  * Precio vacío = "A definir". Tocar el modelo abre la ficha (DetalleEquipo) con "Editar".
+ * Costo y ganancia: siempre visibles para quien tiene «inventario.costos» (Laravel no los envía sin ella).
+ * «Modo edición» («inventario.valores»): precio y costo con doble clic, como en el inventario.
  */
 import { Link, router, usePage } from '@inertiajs/react';
-import { Smartphone } from 'lucide-react';
+import { Pencil, Smartphone } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { route } from 'ziggy-js';
-import { inputFiltro } from '@/components/clientes/ui';
+import { botonPrimario, botonSecundario, inputFiltro } from '@/components/clientes/ui';
 import MenuDispositivos from '@/components/dispositivos/MenuDispositivos';
 import type { ColumnaDisponible, VistaDispositivos } from '@/components/dispositivos/MenuDispositivos';
 import DetalleEquipo from '@/components/equipos/DetalleEquipo';
+import CeldaEditable from '@/components/inventario/CeldaEditable';
+import Ganancia from '@/components/inventario/Ganancia';
 import { PestanasInventario } from '@/components/inventario/Unificado';
 import type { Clasificacion } from '@/components/inventario/Unificado';
 import FiltrosPanel from '@/components/ui/Filtros';
@@ -29,9 +34,10 @@ import VistaRegistros, { SelectorVista, useModoVista } from '@/components/ui/Vis
 import type { Registro } from '@/components/ui/VistaRegistros';
 import AdminLayout from '@/layouts/AdminLayout';
 import { usePuede } from '@/lib/permisos';
+import { moneda } from '@/types/clientes';
 import { ESTADOS_STOCK_EQUIPO, capacidad, precioEquipo } from '@/types/equipos';
 import type { EquipoListado } from '@/types/equipos';
-import type { MarcaOpcion, Paginado } from '@/types/inventario';
+import type { MarcaOpcion, Paginado, ValoresArticulo } from '@/types/inventario';
 
 type Filtros = {
     buscar: string;
@@ -55,6 +61,8 @@ type Props = {
         vista: VistaDispositivos;
         columnas: { disponibles: ColumnaDisponible[]; obligatoria: string; visibles: string[] };
     };
+    /** Socio y Programador («inventario.valores»): modo edición de precio y costo con doble clic. */
+    puede_valores?: boolean;
 };
 
 /** Columnas de la vista extendida (las configurables + Acciones, que siempre se ve). */
@@ -65,6 +73,8 @@ const COLUMNAS: { clave: string; titulo: string; derecha?: boolean }[] = [
     { clave: 'ram', titulo: 'RAM', derecha: true },
     { clave: 'almacenamiento', titulo: 'Almacenamiento', derecha: true },
     { clave: 'precio', titulo: 'Precio', derecha: true },
+    { clave: 'costo', titulo: 'Costo', derecha: true },
+    { clave: 'ganancia', titulo: 'Ganancia', derecha: true },
     { clave: 'stock', titulo: 'Stock', derecha: true },
     { clave: 'stock_minimo', titulo: 'Mínimo', derecha: true },
     { clave: 'estado_fisico', titulo: 'Estado físico' },
@@ -85,12 +95,14 @@ const ORDENES: { valor: string; texto: string }[] = [
 
 const sinDato = <span className="text-gray-400">—</span>;
 
-export default function Index({ equipos, filtros, marcas, clasificaciones = [], pendientes, preferencias }: Props) {
+export default function Index({ equipos, filtros, marcas, clasificaciones = [], pendientes, preferencias, puede_valores = false }: Props) {
     const { url, props } = usePage();
     const puede = usePuede();
     const puedeEditar = puede('equipos.editar');
     // Etapa 16B: sin "inventario.precios" Laravel no envía precios (y quita la columna).
     const verPrecios = puede('inventario.precios');
+    // Costo y ganancia: siempre visibles con «inventario.costos» (no se pueden ocultar).
+    const verCostos = puede('inventario.costos');
     const exito = props.flash.success;
     const [cerrado, setCerrado] = useState<string | null>(null);
     const [buscar, setBuscar] = useState(filtros.buscar);
@@ -102,7 +114,24 @@ export default function Index({ equipos, filtros, marcas, clasificaciones = [], 
     const [visibles, setVisibles] = useState(preferencias.columnas.visibles);
     const guardarPreferencias = (datos: { vista?: VistaDispositivos; columnas?: string[] }) =>
         router.put(route('panel.preferencias.equipos'), datos, { preserveState: true, preserveScroll: true, only: ['preferencias'] });
-    const ver = (clave: string) => clave === 'acciones' || (visibles.includes(clave) && (clave !== 'precio' || verPrecios));
+    // Modo edición: precio y costo se cambian con doble clic (se fuerza la vista de tabla y la columna Precio).
+    const [edicion, setEdicion] = useState(false);
+    const [celdaEditada, setCeldaEditada] = useState<{ id: number; campo: 'precio' | 'costo' } | null>(null);
+    const [cambios, setCambios] = useState<Record<number, ValoresArticulo>>({});
+    // Al cambiar de página o de filtros llegan valores nuevos del servidor: se descartan los guardados localmente.
+    useEffect(() => setCambios({}), [equipos]);
+    const ver = (clave: string) => {
+        if (clave === 'acciones') return true;
+        if (clave === 'costo' || clave === 'ganancia') return verCostos;
+        if (clave === 'precio') return verPrecios && (visibles.includes(clave) || edicion);
+        return visibles.includes(clave);
+    };
+    const columnasVisibles = COLUMNAS.filter((c) => ver(c.clave));
+    // Filas con los valores guardados en el modo edición (sin recargar la página).
+    const filas: EquipoListado[] = equipos.data.map((e) => {
+        const c = cambios[e.id];
+        return c ? { ...e, precio: c.precio === null ? null : Number(c.precio), costo: c.costo, ganancia: c.ganancia, ganancia_pct: c.ganancia_pct } : e;
+    });
 
     // Panel de filtros: empieza cerrado; abrirlo o cerrarlo no cambia los filtros.
     // La marca no cuenta: se elige en la barra de marcas, siempre visible.
@@ -143,7 +172,7 @@ export default function Index({ equipos, filtros, marcas, clasificaciones = [], 
               : 'No hay equipos que coincidan con los filtros.';
 
     // Filas en el formato común de los modos de vista.
-    const registros: Registro[] = equipos.data.map((e) => ({
+    const registros: Registro[] = filas.map((e) => ({
         id: e.id,
         titulo: [e.nombre, e.variante].filter(Boolean).join(' '),
         subtitulo: [e.condicion ? (e.condicion === 'nuevo' ? 'Nuevo' : 'Usado') : null, e.estado_fisico].filter(Boolean).join(' · ') || undefined,
@@ -160,12 +189,34 @@ export default function Index({ equipos, filtros, marcas, clasificaciones = [], 
             ...(e.ram_gb ? [{ etiqueta: 'RAM', valor: `${e.ram_gb} GB` }] : []),
             ...(e.almacenamiento_gb ? [{ etiqueta: 'Almacenamiento', valor: capacidad(e.almacenamiento_gb) }] : []),
             ...(e.bateria !== null ? [{ etiqueta: 'Batería', valor: `${e.bateria} %` }] : []),
+            ...(verCostos && e.costo !== undefined ? [{ etiqueta: 'Costo', valor: e.costo ? moneda(e.costo) : '—' }] : []),
+            ...(verCostos && e.ganancia !== undefined ? [{ etiqueta: 'Ganancia', valor: <Ganancia ganancia={e.ganancia} pct={e.ganancia_pct} /> }] : []),
         ],
         descripcion: e.observaciones ?? undefined,
         onAbrir: () => setDetalle(e),
     }));
 
-    const celda = (e: EquipoListado, clave: string) => {
+    /** Celda de precio o costo en el modo edición (Tab pasa a la misma columna de la fila de abajo). */
+    const editable = (e: EquipoListado, fila: number, campo: 'precio' | 'costo', valor: string | null, contenido: ReactNode) => (
+        <CeldaEditable
+            articuloId={e.id}
+            url={route('panel.equipos.valores', e.id)}
+            campo={campo}
+            valor={valor}
+            moneda="ARS"
+            editando={celdaEditada?.id === e.id && celdaEditada.campo === campo}
+            onAbrir={() => setCeldaEditada({ id: e.id, campo })}
+            onCerrar={(siguiente) => {
+                const abajo = filas[fila + 1];
+                setCeldaEditada(siguiente && abajo ? { id: abajo.id, campo } : null);
+            }}
+            onGuardado={(v) => setCambios((c) => ({ ...c, [e.id]: v }))}
+        >
+            {contenido}
+        </CeldaEditable>
+    );
+
+    const celda = (e: EquipoListado, clave: string, fila: number) => {
         switch (clave) {
             case 'marca':
                 return e.marca;
@@ -185,8 +236,16 @@ export default function Index({ equipos, filtros, marcas, clasificaciones = [], 
                 return e.ram_gb ? `${e.ram_gb} GB` : sinDato;
             case 'almacenamiento':
                 return e.almacenamiento_gb ? capacidad(e.almacenamiento_gb) : sinDato;
-            case 'precio':
-                return <span className={e.precio === null ? 'text-gray-400' : 'whitespace-nowrap'}>{precioEquipo(e.precio)}</span>;
+            case 'precio': {
+                const texto = <span className={e.precio === null ? 'text-gray-400' : 'whitespace-nowrap'}>{precioEquipo(e.precio)}</span>;
+                return edicion ? editable(e, fila, 'precio', e.precio === null ? null : e.precio.toFixed(2), texto) : texto;
+            }
+            case 'costo': {
+                const texto = e.costo ? <span className="whitespace-nowrap">{moneda(e.costo)}</span> : sinDato;
+                return edicion ? editable(e, fila, 'costo', e.costo ?? null, texto) : texto;
+            }
+            case 'ganancia':
+                return <span className="whitespace-nowrap"><Ganancia ganancia={e.ganancia} pct={e.ganancia_pct} /></span>;
             case 'stock':
                 return e.stock ?? <span className="text-gray-400">Sin cargar</span>;
             case 'stock_minimo':
@@ -230,6 +289,13 @@ export default function Index({ equipos, filtros, marcas, clasificaciones = [], 
 
             {clasificaciones.length > 0 && <PestanasInventario actual="equipos" clasificaciones={clasificaciones} />}
 
+            {edicion && (
+                <div className="mb-4 rounded-xl border border-brand-200 bg-brand-50 px-4 py-3 text-sm text-brand-800">
+                    <span className="font-semibold">Modo edición:</span> doble clic en Precio o Costo para cambiarlo · Enter guarda · Tab pasa a la fila de
+                    abajo · Esc cancela. El costo se escribe en pesos.
+                </div>
+            )}
+
             <div id="listado-equipos" className="scroll-mt-20 rounded-2xl border border-gray-200 bg-white">
                 <div className="flex flex-col gap-4 border-b border-gray-200 p-5 md:p-6">
                     <div className="flex items-start justify-between gap-3">
@@ -244,6 +310,22 @@ export default function Index({ equipos, filtros, marcas, clasificaciones = [], 
                             </p>
                         </div>
                         <div className="flex shrink-0 items-center gap-2">
+                            {puede_valores && (
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        if (!edicion) {
+                                            setModo('detalles');
+                                        }
+                                        setEdicion(!edicion);
+                                        setCeldaEditada(null);
+                                    }}
+                                    aria-pressed={edicion}
+                                    className={edicion ? botonPrimario : botonSecundario}
+                                >
+                                    <Pencil className="size-4" aria-hidden="true" /> {edicion ? 'Salir de edición' : 'Modo edición'}
+                                </button>
+                            )}
                             <SelectorVista
                                 modo={modo}
                                 onCambiar={(m) => {
@@ -375,7 +457,7 @@ export default function Index({ equipos, filtros, marcas, clasificaciones = [], 
                             <table className="w-full min-w-[720px]">
                                 <thead className="border-b border-gray-200 bg-gray-50">
                                     <tr>
-                                        {COLUMNAS.filter((c) => ver(c.clave)).map((c) => (
+                                        {columnasVisibles.map((c) => (
                                             <th
                                                 key={c.clave}
                                                 className={`px-4 py-3 text-xs font-medium text-gray-500 ${c.derecha ? 'text-right' : 'text-left'}`}
@@ -386,21 +468,21 @@ export default function Index({ equipos, filtros, marcas, clasificaciones = [], 
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-gray-100">
-                                    {equipos.data.map((e) => (
+                                    {filas.map((e, fila) => (
                                         <tr key={e.id} className="hover:bg-gray-50">
-                                            {COLUMNAS.filter((c) => ver(c.clave)).map((c) => (
+                                            {columnasVisibles.map((c) => (
                                                 <td
                                                     key={c.clave}
                                                     className={`px-4 py-3 text-sm text-gray-700 ${c.derecha ? 'text-right tabular-nums' : ''} ${c.clave === 'observaciones' ? 'max-w-xs break-words' : ''}`}
                                                 >
-                                                    {celda(e, c.clave)}
+                                                    {celda(e, c.clave, fila)}
                                                 </td>
                                             ))}
                                         </tr>
                                     ))}
                                     {equipos.data.length === 0 && (
                                         <tr>
-                                            <td colSpan={visibles.length + 1} className="px-4 py-10 text-center text-sm text-gray-500">
+                                            <td colSpan={columnasVisibles.length} className="px-4 py-10 text-center text-sm text-gray-500">
                                                 {vacio}
                                             </td>
                                         </tr>

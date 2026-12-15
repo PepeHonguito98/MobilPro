@@ -2,6 +2,7 @@
 
 namespace App\Support\Tesoreria;
 
+use App\Models\CajaMovimiento;
 use App\Models\JornadaCaja;
 use App\Models\JornadaCajaEvento;
 use App\Models\JornadaCajaMedio;
@@ -10,6 +11,7 @@ use App\Models\User;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
 use App\Support\Esquema\EtapaBCaja;
+use App\Support\Finanzas\Caja;
 use App\Support\Finanzas\Informes;
 use App\Support\Finanzas\Tesoreria;
 use Illuminate\Support\Carbon;
@@ -26,7 +28,9 @@ use Illuminate\Validation\ValidationException;
  * - Cierre: lo termina quien lo inició. El efectivo es obligatorio (esperado, contado, diferencia con motivo y,
  *   si se pide, ajuste de caja). Transferencias y tarjetas pueden quedar en borrador para conciliarlas después.
  * - Un día cerrado no admite dinero con su fecha; socio o Programador puede reabrirlo con motivo y el historial
- *   conserva el cierre anterior.
+ *   conserva el cierre anterior. Si el cierre ajustó la caja, el ajuste se revierte.
+ * - Errores: quien abrió, inició o terminó el cierre lo cancela el mismo día, con motivo (la apertura se anula, el
+ *   cierre iniciado se desbloquea y el terminado se reabre); socio o Programador, siempre.
  *
  * Todo queda en jornada_caja_eventos (quién, cuándo, qué y por qué).
  */
@@ -106,6 +110,28 @@ final class Jornadas
         });
     }
 
+    /** Anula una apertura hecha por error (quien la hizo, el mismo día, o socio): no movió dinero; se puede volver a abrir. */
+    public static function anularApertura(JornadaCaja $jornada, string $motivo, User $u): void
+    {
+        $motivo = self::motivo($motivo);
+        DB::transaction(function () use ($jornada, $motivo, $u) {
+            $j = JornadaCaja::query()->lockForUpdate()->findOrFail($jornada->id);
+            self::exigirAutor($j, $j->apertura_por, $u);
+            if ($j->apertura_at === null) {
+                throw ValidationException::withMessages(['motivo' => 'La caja de ese día no tiene apertura.']);
+            }
+            if ($j->estado !== 'abierta') {
+                throw ValidationException::withMessages(['motivo' => 'La caja está en cierre o cerrada: primero cancelá el cierre.']);
+            }
+            $anterior = ['apertura_at' => $j->apertura_at->toIso8601String(), 'apertura_por' => $j->apertura_por, 'apertura_por_nombre' => self::quien($j->apertura_por)]
+                + collect(['apertura_esperado', 'apertura_contado', 'apertura_diferencia'])->mapWithKeys(fn ($c) => [$c => $j->getRawOriginal($c)])->all()
+                + ['apertura_observaciones' => $j->apertura_observaciones];
+            $j->update(['apertura_at' => null, 'apertura_por' => null, 'apertura_esperado' => null, 'apertura_contado' => null,
+                'apertura_diferencia' => null, 'apertura_observaciones' => null]);
+            self::evento($j, 'apertura_anulada', $u, $motivo, ['apertura_anterior' => $anterior]);
+        });
+    }
+
     /** Inicia el cierre de hoy y bloquea la caja para los demás. */
     public static function iniciarCierre(User $u): JornadaCaja
     {
@@ -126,18 +152,19 @@ final class Jornadas
         });
     }
 
-    /** Socio o Programador: deja operar de nuevo durante un cierre iniciado. */
+    /** Deja operar de nuevo durante un cierre iniciado: socio o Programador, o quien lo inició (lo cancela) el mismo día. */
     public static function desbloquear(JornadaCaja $jornada, string $motivo, User $u): void
     {
         $motivo = self::motivo($motivo);
         DB::transaction(function () use ($jornada, $motivo, $u) {
             $j = JornadaCaja::query()->lockForUpdate()->findOrFail($jornada->id);
+            self::exigirAutor($j, $j->cierre_iniciado_por, $u);
             if ($j->estado !== 'cerrando') {
                 throw ValidationException::withMessages(['motivo' => 'La caja no está bloqueada por un cierre.']);
             }
             $iniciado = $j->cierre_iniciado_por;
             $j->update(['estado' => 'abierta', 'cierre_iniciado_por' => null, 'cierre_iniciado_at' => null, 'desbloqueado_por' => $u->id, 'desbloqueado_at' => now()]);
-            self::evento($j, 'desbloqueo', $u, $motivo, ['cierre_iniciado_por' => $iniciado, 'iniciado_por' => self::quien($iniciado)]);
+            self::evento($j, (int) $iniciado === $u->id ? 'cierre_cancelado' : 'desbloqueo', $u, $motivo, ['cierre_iniciado_por' => $iniciado, 'iniciado_por' => self::quien($iniciado)]);
         });
     }
 
@@ -177,12 +204,16 @@ final class Jornadas
         });
     }
 
-    /** Socio o Programador: reabre un día cerrado. El cierre anterior queda en el historial. */
+    /**
+     * Reabre un día cerrado: socio o Programador, o quien lo cerró (cancela su cierre) el mismo día. El cierre anterior
+     * queda en el historial; si ajustó la caja, el ajuste se revierte (con la fecha de hoy).
+     */
     public static function reabrir(JornadaCaja $jornada, string $motivo, User $u): void
     {
         $motivo = self::motivo($motivo);
         DB::transaction(function () use ($jornada, $motivo, $u) {
             $j = JornadaCaja::query()->lockForUpdate()->findOrFail($jornada->id);
+            self::exigirAutor($j, $j->cerrada_por, $u);
             if ($j->estado !== 'cerrada') {
                 throw ValidationException::withMessages(['motivo' => 'El día no está cerrado.']);
             }
@@ -190,7 +221,11 @@ final class Jornadas
                 + ['cerrada_at' => $j->cerrada_at?->toIso8601String(), 'cerrada_por_nombre' => self::quien($j->cerrada_por)];
             $j->update(['estado' => 'abierta', 'cierre_iniciado_por' => null, 'cierre_iniciado_at' => null, 'cerrada_por' => null, 'cerrada_at' => null,
                 'efectivo_esperado' => null, 'efectivo_contado' => null, 'efectivo_diferencia' => null, 'cierre_observaciones' => null, 'ajuste_movimiento_id' => null]);
-            self::evento($j, 'reapertura', $u, $motivo, ['cierre_anterior' => $anterior]);
+            // Con el día abierto, el ajuste del cierre que ya no rige se revierte (si alguien no lo revirtió antes).
+            $ajuste = $anterior['ajuste_movimiento_id'] ? CajaMovimiento::query()->find($anterior['ajuste_movimiento_id']) : null;
+            $reversion = $ajuste !== null && ! $ajuste->reversion()->exists() ? Caja::revertir($ajuste, "Cancelación del cierre: {$motivo}", $u) : null;
+            self::evento($j, (int) $anterior['cerrada_por'] === $u->id ? 'cierre_cancelado' : 'reapertura', $u, $motivo,
+                ['cierre_anterior' => $anterior, 'ajuste_revertido_id' => $reversion?->id]);
         });
     }
 
@@ -248,6 +283,20 @@ final class Jornadas
         }
 
         return self::de($hoy, true) ?? throw new \RuntimeException('No se pudo crear la jornada de caja de hoy.');
+    }
+
+    /** Socio o Programador (caja.supervisar), o el autor de la acción si la jornada es de hoy. */
+    private static function exigirAutor(JornadaCaja $j, ?int $autor, User $u): void
+    {
+        if ($u->can('caja.supervisar')) {
+            return;
+        }
+        if ($autor !== null && (int) $autor === $u->id && $j->fecha->format('Y-m-d') === self::hoy()) {
+            return;
+        }
+        abort(403, $autor !== null && (int) $autor === $u->id
+            ? 'Solo se cancela el mismo día. Pedile a un socio que lo haga.'
+            : 'Solo quien lo hizo (el mismo día) o un socio lo puede cancelar.');
     }
 
     private static function contado(mixed $valor, string $campo): string

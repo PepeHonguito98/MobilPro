@@ -42,7 +42,11 @@ test('costo y ganancia: los ven Socio y Programador; al vendedor no se le envía
     Costos::registrar('articulo', $this->modulo->id, '10000', $this->admin);
 
     foreach ([$this->admin, e17Usuario('socio')] as $u) {
+        // Aunque su preferencia guardada no las tenga, costo y ganancia se muestran siempre (fijas).
+        $u->forceFill(['preferencias' => ['columnas' => ['inventario' => ['articulo', 'stock']]]])->save();
         rcComo($u)->get(route('panel.inventario'))->assertOk()->assertInertia(fn ($p) => $p
+            ->where('columnas.visibles', ['articulo', 'costo', 'ganancia', 'stock'])
+            ->where('columnas.disponibles', fn ($c) => collect($c)->whereIn('clave', ['costo', 'ganancia'])->every(fn ($x) => ($x['fija'] ?? false) === true))
             ->where('articulos.data.0.costo', '10000.00')
             ->where('articulos.data.0.ganancia', '5000.00')
             ->where('articulos.data.0.ganancia_pct', '50.0')

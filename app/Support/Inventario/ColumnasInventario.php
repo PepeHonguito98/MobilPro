@@ -39,6 +39,9 @@ class ColumnasInventario
      */
     public const BLOQUEADAS = ['costo' => 'inventario.costos', 'ganancia' => 'inventario.costos'];
 
+    /** Siempre visibles (no se pueden ocultar) para quien ve costos; sin la capacidad, bloqueadas. */
+    public const FIJAS_CON_COSTOS = ['costo', 'ganancia'];
+
     /** Siempre visible (identifica el artículo). */
     public const OBLIGATORIA = 'articulo';
 
@@ -54,6 +57,29 @@ class ColumnasInventario
         $guardadas = $usuario?->preferencias['columnas']['inventario'] ?? null;
 
         return is_array($guardadas) ? self::limpiar($guardadas) : self::PREDETERMINADAS;
+    }
+
+    /**
+     * Columnas que se muestran: con costos, las elegidas más costo y ganancia (fijas); sin costos, sin las bloqueadas.
+     *
+     * @return list<string>
+     */
+    public static function visibles(?User $usuario, bool $verCostos): array
+    {
+        return $verCostos
+            ? self::limpiar([...self::de($usuario), ...self::FIJAS_CON_COSTOS])
+            : array_values(array_diff(self::de($usuario), array_keys(self::BLOQUEADAS)));
+    }
+
+    /**
+     * Columnas del menú: costo y ganancia, fijas con costos o bloqueadas sin ellos.
+     *
+     * @return list<array{clave: string, titulo: string, fija?: bool, bloqueada?: bool}>
+     */
+    public static function disponibles(bool $verCostos): array
+    {
+        return collect(self::COLUMNAS)->map(fn ($titulo, $clave) => ['clave' => $clave, 'titulo' => $titulo]
+            + (isset(self::BLOQUEADAS[$clave]) ? ($verCostos ? ['fija' => true] : ['bloqueada' => true]) : []))->values()->all();
     }
 
     /** @param  list<string>  $columnas */

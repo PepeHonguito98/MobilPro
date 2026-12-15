@@ -20,12 +20,14 @@ type Props = {
     /** siguiente = pasar a la fila de abajo (Tab). */
     onCerrar: (siguiente: boolean) => void;
     onGuardado: (valores: ValoresArticulo) => void;
+    /** Dirección donde se guarda (por defecto, la del artículo del inventario; Equipos pasa la suya). */
+    url?: string;
     children: ReactNode;
 };
 
 const aTexto = (v: string | null) => (v === null ? '' : v.replace('.', ','));
 
-export default function CeldaEditable({ articuloId, campo, valor, moneda, editando, onAbrir, onCerrar, onGuardado, children }: Props) {
+export default function CeldaEditable({ articuloId, campo, valor, moneda, editando, onAbrir, onCerrar, onGuardado, url, children }: Props) {
     const [texto, setTexto] = useState(aTexto(valor));
     const [estado, setEstado] = useState<'normal' | 'guardando' | 'ok' | 'error'>('normal');
     const [error, setError] = useState<string | null>(null);
@@ -52,7 +54,7 @@ export default function CeldaEditable({ articuloId, campo, valor, moneda, editan
         }
         setEstado('guardando');
         const r = await enviarJson<ValoresArticulo & { errors?: Record<string, string[]> }>(
-            route('panel.inventario.valores', articuloId),
+            url ?? route('panel.inventario.valores', articuloId),
             'PATCH',
             { campo, valor: texto.trim() },
         );

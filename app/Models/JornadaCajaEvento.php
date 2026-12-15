@@ -12,6 +12,7 @@ class JornadaCajaEvento extends Model
     public const ACCIONES = [
         'apertura' => 'Apertura', 'inicio_cierre' => 'Inicio del cierre (caja bloqueada)', 'desbloqueo' => 'Desbloqueo',
         'cierre' => 'Cierre', 'reapertura' => 'Reapertura del día', 'conciliacion' => 'Conciliación de un medio',
+        'apertura_anulada' => 'Apertura anulada', 'cierre_cancelado' => 'Cierre cancelado',
     ];
 
     public const UPDATED_AT = null;

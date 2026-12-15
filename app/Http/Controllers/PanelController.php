@@ -2,8 +2,10 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\RetiroCaja;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Demo\ModoDemo;
+use App\Support\Esquema\EtapaBCaja;
 use App\Support\Panel\PanelInicio;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Attributes\Controllers\Middleware;
@@ -26,6 +28,9 @@ class PanelController extends Controller
             'fecha' => Str::ucfirst(now(CuentaCorriente::ZONA)->translatedFormat('l j \d\e F \d\e Y')),
             'panel' => PanelInicio::para($request->user()),
             'demo' => ModoDemo::activo(),
+            // Retiros de caja a nombre del usuario sin rendir: aviso para cargar lo que compró.
+            'retiros_por_rendir' => EtapaBCaja::migrada() ? RetiroCaja::query()->where('user_id', $request->user()->id)
+                ->whereNull('rendido_at')->whereNull('anulado_at')->count() : 0,
         ]);
     }
 }

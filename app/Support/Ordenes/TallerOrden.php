@@ -27,7 +27,7 @@ use Illuminate\Validation\ValidationException;
 final class TallerOrden
 {
     /** Estados en los que se pueden registrar repuestos usados. */
-    private const ESTADOS_REPUESTOS = ['en_diagnostico', 'esperando_repuesto', 'pendiente_reparacion', 'en_reparacion', 'en_control_calidad'];
+    public const ESTADOS_REPUESTOS = ['en_diagnostico', 'esperando_repuesto', 'pendiente_reparacion', 'en_reparacion', 'en_control_calidad'];
 
     /** Nueva versión del diagnóstico. La falla declarada por el cliente no se toca. */
     public static function diagnosticar(OrdenReparacion $orden, array $datos, User $usuario): void
@@ -72,7 +72,8 @@ final class TallerOrden
                 'cantidad' => $datos['cantidad'],
                 'precio_unitario' => $articulo?->getRawOriginal('precio_venta'),
                 // Etapa 19C: costo de ese momento (null si no tiene costo registrado). Libre: el costo indicado.
-                'costo_unitario' => $articulo ? Costos::actual('articulo', $articulo->id) : ($datos['costo'] ?? null),
+                // Compra con un retiro de caja: el costo real de esa compra (costo_compra; no viene de formularios).
+                'costo_unitario' => $articulo ? ($datos['costo_compra'] ?? Costos::actual('articulo', $articulo->id)) : ($datos['costo'] ?? null),
                 'estado' => ! empty($datos['prueba']) ? 'prueba' : 'usado',
                 'user_id' => $usuario->id,
                 ...self::conProveedor($datos['proveedor_id'] ?? null),

@@ -190,14 +190,11 @@ class InventarioController extends Controller
             // Barra Repuestos · Equipos · Insumos · Accesorios · Otros, con cantidades.
             'clasificaciones' => ClasificacionInventario::resumen(),
             // Menú "Columnas visibles": todas las disponibles y las que eligió este usuario.
-            // Costo y ganancia sin «inventario.costos»: se ven bloqueadas en el menú y nunca visibles.
+            // Costo y ganancia: con «inventario.costos» siempre visibles (fijas); sin ella, bloqueadas en el menú y nunca visibles.
             'columnas' => (fn (array $c) => $verPrecios ? $c : DatosEconomicos::sinColumna($c, 'precio'))([
-                'disponibles' => collect(ColumnasInventario::COLUMNAS)
-                    ->map(fn ($titulo, $clave) => ['clave' => $clave, 'titulo' => $titulo]
-                        + (! $verCostos && isset(ColumnasInventario::BLOQUEADAS[$clave]) ? ['bloqueada' => true] : []))->values(),
+                'disponibles' => ColumnasInventario::disponibles($verCostos),
                 'obligatoria' => ColumnasInventario::OBLIGATORIA,
-                'visibles' => $verCostos ? ColumnasInventario::de($request->user())
-                    : array_values(array_diff(ColumnasInventario::de($request->user()), array_keys(ColumnasInventario::BLOQUEADAS))),
+                'visibles' => ColumnasInventario::visibles($request->user(), $verCostos),
             ]),
             'ver_precios' => $verPrecios,
             'puede_valores' => $editaValores && $verPrecios && $verCostos,

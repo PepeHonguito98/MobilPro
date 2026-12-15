@@ -9,6 +9,7 @@ use App\Models\Marca;
 use App\Models\Proveedor;
 use App\Support\Demo\FotosDemo;
 use App\Support\Esquema\P01Complemento;
+use App\Support\Inventario\AltaArticulo;
 use App\Support\Inventario\NombreArticulo;
 use App\Support\Inventario\ResumenCambios;
 use App\Support\Inventario\RetornoInventario;
@@ -133,22 +134,7 @@ class ArticuloInventarioController extends Controller
     /** Solo los campos del artículo (sin relaciones ni "volver"). */
     private function datosArticulo(ArticuloInventarioRequest $request): array
     {
-        $datos = collect($request->validated())
-            // `marca` y `modelo` (texto original) no se reciben: la marca es marca_id.
-            ->only([
-                'marca_id', 'descripcion', 'precio_venta', 'stock', 'stock_minimo',
-                'en_camino', 'activo', 'con_marco', 'color', 'calidad', 'categoria',
-            ])
-            // Complemento P01: la categoría solo se guarda en bases migradas y si llegó (vacía = no cambia).
-            ->reject(fn ($v, $k) => $k === 'categoria' && ($v === null || ! P01Complemento::migrada()))
-            ->all();
-
-        // Insumos, accesorios y otros: el nombre escrito se guarda como texto del artículo.
-        if (P01Complemento::migrada() && ArticuloInventario::esLibre($request->categoriaFinal())) {
-            $datos['modelo'] = $request->validated('nombre');
-        }
-
-        return $datos;
+        return AltaArticulo::datos($request);
     }
 
     /** Nombre visible armado con el catálogo (el mismo del listado). */

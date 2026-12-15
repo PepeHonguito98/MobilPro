@@ -2,9 +2,11 @@
 
 namespace App\Support\Finanzas\Contabilizadores;
 
+use App\Models\RetiroRendicion;
 use App\Support\Clientes\Dinero;
 use App\Support\Esquema\Etapa1Tesoreria;
 use App\Support\Esquema\EtapaBCaja;
+use App\Support\Esquema\RetirosMercaderia;
 use App\Support\Finanzas\Contabilidad;
 use Illuminate\Support\Facades\DB;
 
@@ -114,6 +116,21 @@ final class ContabilizadorCaja
             $imp = Dinero::normalizar((string) $f->importe);
             $c->crear("rendicion:{$f->id}", $c->deUtc($f->created_at), "Rendición del retiro #{$f->retiro_id} como {$f->nombre}: {$f->motivo}",
                 [[(int) $f->cuenta_id, $imp, '0'], [Contabilidad::cuenta('fondos_a_rendir'), '0', $imp]]);
+        }
+        if (! RetirosMercaderia::migrada()) {
+            return;
+        }
+        // Mercadería comprada con el retiro: entra al inventario contra «Fondos a rendir». Su reversión (importe negativo), al revés.
+        $compras = DB::table('retiro_rendiciones as x')->join('retiros_caja as r', 'r.id', '=', 'x.retiro_id')
+            ->where('x.tipo', RetiroRendicion::MERCADERIA)->orderBy('x.id')->get(['x.id', 'x.importe', 'x.created_at', 'x.retiro_id', 'x.revierte_id', 'r.motivo']);
+        foreach ($compras as $f) {
+            $imp = Dinero::normalizar((string) $f->importe);
+            $positivo = Dinero::esPositivo($imp);
+            $abs = $positivo ? $imp : Dinero::negar($imp);
+            $lineas = [[Contabilidad::cuenta('mercaderias'), $abs, '0'], [Contabilidad::cuenta('fondos_a_rendir'), '0', $abs]];
+            $c->crear("rendicion:{$f->id}", $c->deUtc($f->created_at),
+                ($positivo ? "Compra con el retiro #{$f->retiro_id}" : "Reversión de una compra con el retiro #{$f->retiro_id}").": {$f->motivo}",
+                $positivo ? $lineas : [[$lineas[1][0], $abs, '0'], [$lineas[0][0], '0', $abs]]);
         }
     }
 }

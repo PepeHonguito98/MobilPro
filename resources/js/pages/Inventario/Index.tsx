@@ -36,6 +36,7 @@ import { route } from 'ziggy-js';
 import { botonPrimario, botonSecundario, Campo, inputClase, inputFiltro, Modal } from '@/components/clientes/ui';
 import CeldaEditable from '@/components/inventario/CeldaEditable';
 import DetalleArticulo from '@/components/inventario/DetalleArticulo';
+import Ganancia from '@/components/inventario/Ganancia';
 import MenuInventario from '@/components/inventario/MenuInventario';
 import ModoRecuento from '@/components/inventario/ModoRecuento';
 import type { ColumnaDisponible } from '@/components/inventario/MenuInventario';
@@ -243,20 +244,6 @@ function ModalEliminarRecuento({ recuento, onClose }: { recuento: RecuentoAbiert
     );
 }
 
-/** Ganancia en pesos y porcentaje sobre el costo (en rojo si es negativa). */
-function Ganancia({ articulo: a }: { articulo: Articulo }) {
-    if (!a.ganancia) {
-        return <span className="text-gray-400">—</span>;
-    }
-    const negativa = Number(a.ganancia) < 0;
-    return (
-        <span className={negativa ? 'text-red-600' : 'text-green-700'}>
-            {moneda(a.ganancia)}
-            {a.ganancia_pct !== null && a.ganancia_pct !== undefined && <span className="ml-1 text-xs">({a.ganancia_pct.replace('.', ',')} %)</span>}
-        </span>
-    );
-}
-
 export default function Index({ articulos, marcas, filtros, columnas, categorias = null, clasificaciones = [], recuentos = null, totales = null, puede_valores = false }: Props) {
     const clasificacion = filtros.clasificacion ?? 'repuestos';
     const nombreClasificacion = clasificaciones.find((c) => c.clave === clasificacion)?.texto ?? 'Repuestos';
@@ -392,7 +379,7 @@ export default function Index({ articulos, marcas, filtros, columnas, categorias
             ...(a.en_camino ? [{ etiqueta: 'En camino', valor: a.en_camino }] : []),
             ...(a.proveedor ? [{ etiqueta: 'Proveedor', valor: a.proveedor }] : []),
             ...(verCostos && a.costo !== undefined ? [{ etiqueta: 'Costo', valor: a.costo ? moneda(a.costo) : '—' }] : []),
-            ...(verCostos && a.ganancia !== undefined ? [{ etiqueta: 'Ganancia', valor: <Ganancia articulo={a} /> }] : []),
+            ...(verCostos && a.ganancia !== undefined ? [{ etiqueta: 'Ganancia', valor: <Ganancia ganancia={a.ganancia} pct={a.ganancia_pct} /> }] : []),
         ],
         onAbrir: () => setDetalle(a),
     }));
@@ -804,7 +791,7 @@ export default function Index({ articulos, marcas, filtros, columnas, categorias
                                             )}
                                             {ver('ganancia') && verCostos && (
                                                 <td className="px-3 py-3 text-right text-sm whitespace-nowrap tabular-nums sm:px-4">
-                                                    <Ganancia articulo={a} />
+                                                    <Ganancia ganancia={a.ganancia} pct={a.ganancia_pct} />
                                                 </td>
                                             )}
                                             {ver('stock') && (

@@ -5,10 +5,14 @@
  * - Apertura: conteo inicial; si no coincide con el sistema pide motivo. No bloquea.
  * - Cierre: lo inicia vendedor, socio o Programador y bloquea el dinero para los demás hasta terminarlo.
  *   Solo socio o Programador lo desbloquean. Efectivo obligatorio; los demás medios pueden quedar en borrador.
- * - Retiros del personal con motivo y comprobante opcional; un socio los rinde (devolución o gasto) o los anula.
+ * - Retiros del personal con motivo y comprobante opcional, a nombre de quien se lleva el dinero. Si compró algo, lo
+ *   carga («Cargar lo comprado»): entra al inventario y, si va en una orden, se usa ahí. Un socio rinde el resto
+ *   (devolución o gasto) o lo anula.
+ * - Lo hecho por error se cancela: quien abrió, inició o cerró la caja, el mismo día (o un socio, siempre).
+ * Quien no abre ni cierra la caja entra solo para cargar lo comprado con sus retiros.
  * Todo queda en el historial de la jornada.
  */
-import { useForm } from '@inertiajs/react';
+import { useForm, usePage } from '@inertiajs/react';
 import { Lock, LockOpen, Plus } from 'lucide-react';
 import { useState } from 'react';
 import { route } from 'ziggy-js';
@@ -19,6 +23,9 @@ import { soloImporte } from '@/lib/importe';
 import { usePuede } from '@/lib/permisos';
 import { moneda } from '@/types/clientes';
 import type { Opcion } from '@/types/finanzas';
+import type { MarcaOpcion } from '@/types/inventario';
+import ModalCompraRetiro from '@/components/finanzas/CompraRetiro';
+import type { OrdenTaller } from '@/components/finanzas/CompraRetiro';
 import { ListaTransferencias } from '@/components/finanzas/LlegadaTransferencia';
 import type { TransferenciaFila } from '@/components/finanzas/LlegadaTransferencia';
 
@@ -49,8 +56,16 @@ type Jornada = {
     } | null;
     desbloqueo: { hora: string; por: string | null } | null;
     cierre: Conteo | null;
+    /** Cancelar lo hecho por error: quien lo hizo (el mismo día) o un socio. */
+    puede_anular_apertura: boolean;
+    puede_cancelar_cierre: boolean;
+    puede_reabrir: boolean;
+    /** El cierre (iniciado o terminado) es de este usuario. */
+    cierre_propio: boolean;
+    con_ajuste: boolean;
     eventos: Evento[];
 };
+type Compra = { id: number; articulo: string; cantidad: number; importe: string; en_orden: boolean; revertida: boolean };
 type Retiro = {
     id: number;
     fecha: string;
@@ -59,6 +74,12 @@ type Retiro = {
     motivo: string;
     comprobante: boolean;
     estado: 'pendiente' | 'rendido' | 'anulado';
+    /** Quien lo cargó, si no es el responsable. */
+    cargado_por: string | null;
+    comprado: string;
+    falta: string;
+    puede_cargar_compra: boolean;
+    compras: Compra[];
 };
 type MedioCierre = {
     id: number;
@@ -91,6 +112,15 @@ type Props = {
     categorias: Opcion[];
     ahora: string;
     demo: boolean;
+    /** Sin caja.cerrar: solo «Mis retiros por rendir». */
+    solo_mis_retiros: boolean;
+    mis_retiros: Retiro[];
+    /** La base admite compras con retiros (migración aplicada). */
+    compras: boolean;
+    personal: { id: number; nombre: string }[];
+    ordenes_taller: OrdenTaller[];
+    marcas: MarcaOpcion[];
+    categorias_articulo: Record<string, string> | null;
 };
 
 const ESTADO_RETIRO = {
@@ -111,8 +141,58 @@ export default function CajaDelDia(props: Props) {
     const [rendir, setRendir] = useState<Retiro | null>(null);
     const [conciliar, setConciliar] = useState<MedioCierre | null>(null);
     const [retirar, setRetirar] = useState(false);
+    const [comprar, setComprar] = useState<Retiro | null>(null);
     const estado = jornada?.estado ?? 'abierta';
     const bloqueada = estado === 'cerrando' && !jornada?.cierre_iniciado?.soy_yo;
+    const supervisa = puede('caja.supervisar');
+
+    // Acciones de cada retiro: cargar lo comprado (quien se llevó el dinero o socio) y revertir una compra (socio).
+    const accionesCompra = (r: Retiro) =>
+        props.compras &&
+        r.puede_cargar_compra && (
+            <button type="button" onClick={() => setComprar(r)} className="text-xs font-medium text-brand-700 hover:underline">
+                Cargar lo comprado
+            </button>
+        );
+    const revertirCompra = (c: Compra) =>
+        setMotivo({
+            titulo: 'Revertir compra',
+            url: route('panel.caja_dia.compras.revertir', c.id),
+            boton: 'Revertir',
+            texto: `${c.cantidad} × ${c.articulo} por ${moneda(c.importe)}. Sale del inventario${c.en_orden ? ' (antes vuelve de la orden)' : ''} y el importe queda otra vez sin rendir.`,
+        });
+    const modales = (
+        <>
+            {comprar && (
+                <ModalCompraRetiro
+                    retiro={comprar}
+                    ordenes={props.ordenes_taller}
+                    marcas={props.marcas}
+                    categorias={props.categorias_articulo}
+                    onClose={() => setComprar(null)}
+                />
+            )}
+            {motivo && (
+                <ModalMotivo
+                    abierto
+                    titulo={motivo.titulo}
+                    url={motivo.url}
+                    boton={motivo.boton}
+                    texto={<p>{motivo.texto}</p>}
+                    onClose={() => setMotivo(null)}
+                />
+            )}
+        </>
+    );
+    const misRetiros = props.mis_retiros.length > 0 && (
+        <section className="mb-4 rounded-2xl border border-amber-200 bg-white p-4">
+            <h2 className="mb-1 text-sm font-semibold text-gray-800">Mis retiros por rendir</h2>
+            <p className="mb-3 text-xs text-gray-500">
+                Si compraste algo con el dinero, cargalo: entra al inventario (y a la orden, si es para una). Lo que sobró se lo devolvés a un socio.
+            </p>
+            <ListaRetiros retiros={props.mis_retiros} acciones={accionesCompra} onRevertir={supervisa ? revertirCompra : undefined} />
+        </section>
+    );
 
     if (!migrada) {
         return (
@@ -124,10 +204,22 @@ export default function CajaDelDia(props: Props) {
         );
     }
 
+    if (props.solo_mis_retiros) {
+        return (
+            <AdminLayout title="Caja del día">
+                <AvisoDemo demo={demo} />
+                <AvisoExito />
+                {misRetiros}
+                {modales}
+            </AdminLayout>
+        );
+    }
+
     return (
         <AdminLayout title="Caja del día">
             <AvisoDemo demo={demo} />
             <AvisoExito />
+            {misRetiros}
 
             <section className="mb-4 rounded-2xl border border-gray-200 bg-white p-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
@@ -176,7 +268,7 @@ export default function CajaDelDia(props: Props) {
                             <Lock className="size-4" aria-hidden /> {jornada?.cierre_iniciado?.por} está haciendo el cierre: no se puede registrar dinero hasta
                             que termine.
                         </span>
-                        {puede('caja.supervisar') && jornada && (
+                        {jornada?.puede_cancelar_cierre && (
                             <button
                                 type="button"
                                 className={botonSecundario}
@@ -194,21 +286,41 @@ export default function CajaDelDia(props: Props) {
                         )}
                     </div>
                 )}
-                {estado === 'cerrada' && puede('caja.supervisar') && jornada && (
+                {estado === 'cerrando' && jornada?.cierre_iniciado?.soy_yo && jornada.puede_cancelar_cierre && (
                     <div className="mt-3 flex justify-end">
                         <button
                             type="button"
                             className={botonSecundario}
                             onClick={() =>
                                 setMotivo({
-                                    titulo: 'Reabrir el día',
-                                    url: route('panel.caja_dia.reabrir', jornada.id),
-                                    boton: 'Reabrir',
-                                    texto: 'Vuelve a permitir dinero con fecha de hoy. El cierre actual queda en el historial; después hay que cerrar de nuevo.',
+                                    titulo: 'Cancelar el cierre',
+                                    url: route('panel.caja_dia.desbloquear', jornada.id),
+                                    boton: 'Cancelar cierre',
+                                    texto: 'La caja vuelve a operar para todos, como antes de iniciar el cierre. Queda registrado en el historial con el motivo.',
                                 })
                             }
                         >
-                            Reabrir el día
+                            <LockOpen className="size-4" aria-hidden /> Cancelar cierre
+                        </button>
+                    </div>
+                )}
+                {estado === 'cerrada' && jornada?.puede_reabrir && (
+                    <div className="mt-3 flex justify-end">
+                        <button
+                            type="button"
+                            className={botonSecundario}
+                            onClick={() =>
+                                setMotivo({
+                                    titulo: jornada.cierre_propio && !supervisa ? 'Cancelar el cierre' : 'Reabrir el día',
+                                    url: route('panel.caja_dia.reabrir', jornada.id),
+                                    boton: jornada.cierre_propio && !supervisa ? 'Cancelar cierre' : 'Reabrir',
+                                    texto:
+                                        'Vuelve a permitir dinero con fecha de hoy. El cierre actual queda en el historial; después hay que cerrar de nuevo.' +
+                                        (jornada.con_ajuste ? ' El ajuste de caja que hizo el cierre se revierte.' : ''),
+                                })
+                            }
+                        >
+                            {jornada.cierre_propio && !supervisa ? 'Cancelar cierre' : 'Reabrir el día'}
                         </button>
                     </div>
                 )}
@@ -216,7 +328,30 @@ export default function CajaDelDia(props: Props) {
 
             <div className="grid gap-4 lg:grid-cols-2">
                 {!jornada?.apertura && estado === 'abierta' && puede('caja.cerrar') && <FormApertura esperado={efectivo_esperado} />}
-                {jornada?.apertura && <ResumenConteo titulo="Apertura" c={jornada.apertura} />}
+                {jornada?.apertura && (
+                    <ResumenConteo
+                        titulo="Apertura"
+                        c={jornada.apertura}
+                        accion={
+                            jornada.puede_anular_apertura && (
+                                <button
+                                    type="button"
+                                    className="text-xs font-medium text-red-700 hover:underline"
+                                    onClick={() =>
+                                        setMotivo({
+                                            titulo: 'Cancelar la apertura',
+                                            url: route('panel.caja_dia.apertura.anular', jornada.id),
+                                            boton: 'Cancelar apertura',
+                                            texto: 'Se borra el conteo de apertura (no mueve dinero) y podés volver a abrir la caja. Queda en el historial con el motivo.',
+                                        })
+                                    }
+                                >
+                                    Cancelar apertura
+                                </button>
+                            )
+                        }
+                    />
+                )}
 
                 {estado === 'abierta' && puede('caja.cerrar') && <IniciarCierre />}
                 {estado === 'cerrando' && jornada?.cierre_iniciado?.soy_yo && <FormCierre {...props} />}
@@ -244,19 +379,22 @@ export default function CajaDelDia(props: Props) {
                         </button>
                     )}
                 </div>
-                <ListaRetiros retiros={retiros_hoy} />
+                <ListaRetiros retiros={retiros_hoy} onRevertir={supervisa ? revertirCompra : undefined} />
             </section>
 
             {puede('caja.supervisar') && (
                 <section className="mt-4 rounded-2xl border border-gray-200 bg-white p-4">
                     <h2 className="mb-1 text-sm font-semibold text-gray-800">Retiros a rendir</h2>
                     <p className="mb-3 text-xs text-gray-500">
-                        Lo devuelto vuelve a la caja; lo gastado se imputa a una categoría de gasto (sin otra salida de caja).
+                        Lo comprado ya entró al inventario; del resto, lo devuelto vuelve a la caja y lo gastado se imputa a una categoría de gasto (sin otra
+                        salida de caja).
                     </p>
                     <ListaRetiros
                         retiros={pendientes}
+                        onRevertir={revertirCompra}
                         acciones={(r) => (
                             <>
+                                {accionesCompra(r)}
                                 <button type="button" onClick={() => setRendir(r)} className="text-xs font-medium text-brand-700 hover:underline">
                                     Rendir
                                 </button>
@@ -346,27 +484,21 @@ export default function CajaDelDia(props: Props) {
                 </section>
             )}
 
-            {retirar && <ModalRetiro ahora={props.ahora} onClose={() => setRetirar(false)} />}
+            {retirar && <ModalRetiro ahora={props.ahora} personal={props.personal} onClose={() => setRetirar(false)} />}
             {rendir && <ModalRendir retiro={rendir} categorias={props.categorias} onClose={() => setRendir(null)} />}
             {conciliar && <ModalConciliar medio={conciliar} onClose={() => setConciliar(null)} />}
-            {motivo && (
-                <ModalMotivo
-                    abierto
-                    titulo={motivo.titulo}
-                    url={motivo.url}
-                    boton={motivo.boton}
-                    texto={<p>{motivo.texto}</p>}
-                    onClose={() => setMotivo(null)}
-                />
-            )}
+            {modales}
         </AdminLayout>
     );
 }
 
-function ResumenConteo({ titulo, c }: { titulo: string; c: Conteo }) {
+function ResumenConteo({ titulo, c, accion }: { titulo: string; c: Conteo; accion?: React.ReactNode }) {
     return (
         <section className="rounded-2xl border border-gray-200 bg-white p-4 text-sm">
-            <h2 className="mb-2 font-semibold text-gray-800">{titulo}</h2>
+            <div className="mb-2 flex items-center justify-between gap-2">
+                <h2 className="font-semibold text-gray-800">{titulo}</h2>
+                {accion}
+            </div>
             <p className="text-xs text-gray-500">
                 {c.hora} · {c.por}
             </p>
@@ -558,7 +690,15 @@ function FormCierre({ efectivo_esperado, medios }: Props) {
     );
 }
 
-function ListaRetiros({ retiros, acciones }: { retiros: Retiro[]; acciones?: (r: Retiro) => React.ReactNode }) {
+function ListaRetiros({
+    retiros,
+    acciones,
+    onRevertir,
+}: {
+    retiros: Retiro[];
+    acciones?: (r: Retiro) => React.ReactNode;
+    onRevertir?: (c: Compra) => void;
+}) {
     if (retiros.length === 0) return <p className="text-sm text-gray-500">No hay retiros.</p>;
     return (
         <ul className="divide-y divide-gray-100">
@@ -571,6 +711,7 @@ function ListaRetiros({ retiros, acciones }: { retiros: Retiro[]; acciones?: (r:
                         </p>
                         <p className="text-xs text-gray-500">
                             {r.fecha} · {r.responsable}
+                            {r.cargado_por && ` (cargó ${r.cargado_por})`}
                             {r.comprobante && (
                                 <>
                                     {' · '}
@@ -585,6 +726,23 @@ function ListaRetiros({ retiros, acciones }: { retiros: Retiro[]; acciones?: (r:
                                 </>
                             )}
                         </p>
+                        {r.compras.length > 0 && (
+                            <ul className="mt-1 space-y-0.5 text-xs text-gray-600">
+                                {r.compras.map((c) => (
+                                    <li key={c.id} className={c.revertida ? 'line-through' : ''}>
+                                        Compró {c.cantidad} × {c.articulo} · {moneda(c.importe)}
+                                        {c.en_orden && ' · usado en una orden'}
+                                        {c.revertida && ' (revertida)'}
+                                        {!c.revertida && r.estado === 'pendiente' && onRevertir && (
+                                            <button type="button" onClick={() => onRevertir(c)} className="ml-2 font-medium text-red-700 no-underline hover:underline">
+                                                Revertir
+                                            </button>
+                                        )}
+                                    </li>
+                                ))}
+                                {r.estado === 'pendiente' && <li className="font-medium text-gray-700">Falta rendir: {moneda(r.falta)}</li>}
+                            </ul>
+                        )}
                     </div>
                     <div className="flex shrink-0 items-center gap-3">
                         <span className="font-semibold text-red-700 tabular-nums">−{moneda(r.importe)}</span>
@@ -596,17 +754,33 @@ function ListaRetiros({ retiros, acciones }: { retiros: Retiro[]; acciones?: (r:
     );
 }
 
-function ModalRetiro({ ahora, onClose }: { ahora: string; onClose: () => void }) {
+function ModalRetiro({ ahora, personal, onClose }: { ahora: string; personal: { id: number; nombre: string }[]; onClose: () => void }) {
+    const { props } = usePage();
+    const yo = props.auth?.user?.id;
     const form = useForm<{
         importe: string;
         motivo: string;
         fecha: string;
         comprobante: File | null;
-    }>({ importe: '', motivo: '', fecha: ahora, comprobante: null });
+        responsable_id: string;
+    }>({ importe: '', motivo: '', fecha: ahora, comprobante: null, responsable_id: yo ? String(yo) : '' });
     return (
         <Modal abierto titulo="Retirar efectivo de la caja" onClose={onClose}>
             <div className="space-y-3">
-                <p className="text-xs text-gray-600">Queda a tu nombre como responsable y pendiente de rendir hasta que un socio lo clasifique.</p>
+                <p className="text-xs text-gray-600">
+                    Queda pendiente de rendir. Si con el dinero se compra algo, quien se lo lleva lo carga al volver y entra al inventario.
+                </p>
+                {personal.length > 0 && (
+                    <Campo label="¿Quién se lleva el dinero?" error={(form.errors as Record<string, string>).responsable_id}>
+                        <select value={form.data.responsable_id} onChange={(e) => form.setData('responsable_id', e.target.value)} className={inputClase}>
+                            {personal.map((p) => (
+                                <option key={p.id} value={p.id}>
+                                    {p.nombre}
+                                </option>
+                            ))}
+                        </select>
+                    </Campo>
+                )}
                 <div className="grid gap-3 sm:grid-cols-2">
                     <Campo label="Importe" error={form.errors.importe}>
                         <input
@@ -668,14 +842,18 @@ type LineaRendicion = {
 };
 
 function ModalRendir({ retiro, categorias, onClose }: { retiro: Retiro; categorias: Opcion[]; onClose: () => void }) {
+    // Lo comprado con el retiro ya está rendido (entró al inventario): se rinde lo que falta.
+    const sinResto = Number(retiro.falta) === 0;
     const form = useForm<{ lineas: LineaRendicion[] }>({
-        lineas: [
-            {
-                tipo: 'gasto',
-                importe: retiro.importe,
-                categoria_id: categorias[0]?.valor ?? '',
-            },
-        ],
+        lineas: sinResto
+            ? []
+            : [
+                  {
+                      tipo: 'gasto',
+                      importe: retiro.falta,
+                      categoria_id: categorias[0]?.valor ?? '',
+                  },
+              ],
     });
     const errores = form.errors as Record<string, string>;
     const total = form.data.lineas.reduce((s, l) => s + (Number(l.importe.replace(',', '.')) || 0), 0);
@@ -688,8 +866,12 @@ function ModalRendir({ retiro, categorias, onClose }: { retiro: Retiro; categori
         <Modal abierto titulo="Rendir retiro" onClose={onClose}>
             <div className="space-y-3 text-sm">
                 <p>
-                    {retiro.responsable} retiró {moneda(retiro.importe)} el {retiro.fecha}: «{retiro.motivo}». La rendición tiene que sumar lo retirado.
+                    {retiro.responsable} retiró {moneda(retiro.importe)} el {retiro.fecha}: «{retiro.motivo}».{' '}
+                    {Number(retiro.comprado) > 0
+                        ? `Ya cargó compras por ${moneda(retiro.comprado)}: la rendición tiene que sumar lo que falta, ${moneda(retiro.falta)}.`
+                        : 'La rendición tiene que sumar lo retirado.'}
                 </p>
+                {sinResto && <p className="text-emerald-700">Lo comprado cubre todo el retiro: solo falta cerrar la rendición.</p>}
                 {Object.entries(errores).map(([k, v]) => (
                     <p key={k} role="alert" className="text-red-700">
                         {v}
@@ -745,7 +927,7 @@ function ModalRendir({ retiro, categorias, onClose }: { retiro: Retiro; categori
                     >
                         + Agregar línea
                     </button>
-                    <span className={Math.abs(total - Number(retiro.importe)) < 0.005 ? 'text-emerald-700' : 'text-red-700'}>
+                    <span className={Math.abs(total - Number(retiro.falta)) < 0.005 ? 'text-emerald-700' : 'text-red-700'}>
                         Suma: {moneda(total.toFixed(2))}
                     </span>
                 </div>
@@ -759,7 +941,7 @@ function ModalRendir({ retiro, categorias, onClose }: { retiro: Retiro; categori
                         disabled={form.processing}
                         onClick={() => form.post(route('panel.caja_dia.retiros.rendir', retiro.id), { preserveScroll: true, onSuccess: onClose })}
                     >
-                        Rendir
+                        {sinResto && form.data.lineas.length === 0 ? 'Cerrar rendición' : 'Rendir'}
                     </button>
                 </div>
             </div>

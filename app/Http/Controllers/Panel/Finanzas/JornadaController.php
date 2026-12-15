@@ -3,20 +3,32 @@
 namespace App\Http\Controllers\Panel\Finanzas;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\ArticuloInventarioRequest;
+use App\Models\ArticuloInventario;
 use App\Models\GastoCategoria;
 use App\Models\JornadaCaja;
 use App\Models\JornadaCajaEvento;
 use App\Models\JornadaCajaMedio;
+use App\Models\Marca;
 use App\Models\MedioPago;
+use App\Models\OrdenReparacion;
 use App\Models\RetiroCaja;
+use App\Models\RetiroRendicion;
+use App\Models\User;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
 use App\Support\Demo\ModoDemo;
 use App\Support\Esquema\EtapaBCaja;
+use App\Support\Esquema\P01Complemento;
+use App\Support\Esquema\RetirosMercaderia;
 use App\Support\Finanzas\Transferencias;
+use App\Support\Inventario\AltaArticulo;
+use App\Support\Inventario\Stock;
+use App\Support\Ordenes\TallerOrden;
 use App\Support\Tesoreria\Jornadas;
 use App\Support\Tesoreria\Retiros;
 use Carbon\CarbonInterface;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Attributes\Controllers\Middleware;
@@ -28,6 +40,9 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 /**
  * Caja del día (caja, etapa B): apertura, cierre único por jornada con bloqueo y desbloqueo, retiros del personal y
  * su rendición. Las reglas están en App\Support\Tesoreria\Jornadas y Retiros; acá se valida y se delega.
+ *
+ * Entra quien abre y cierra la caja (caja.cerrar) y, para cargar lo que compró, quien tiene un retiro pendiente a su
+ * nombre: esa persona ve solo «Mis retiros por rendir».
  */
 #[Middleware('auth')]
 #[Middleware('verified')]
@@ -37,20 +52,44 @@ class JornadaController extends Controller
     {
         $u = $request->user();
         $migrada = EtapaBCaja::migrada();
+        $cajero = $u->can('caja.cerrar');
+        $mios = $migrada ? RetiroCaja::query()->with(['responsable:id,name', 'rendiciones.articulo'])->where('user_id', $u->id)
+            ->whereNull('rendido_at')->whereNull('anulado_at')->orderBy('fecha')->limit(50)->get() : collect();
+        abort_unless($cajero || $mios->isNotEmpty(), 403);
+        $compras = RetirosMercaderia::migrada();
+        $extra = [
+            'mis_retiros' => $mios->map(fn (RetiroCaja $r) => self::retiro($r, $u))->values(),
+            'compras' => $compras,
+            'personal' => $cajero ? Retiros::personal() : [],
+            // Para «Cargar lo comprado»: órdenes donde se pueden usar repuestos y marcas del alta rápida.
+            'ordenes_taller' => $compras && $u->can('ordenes.trabajar') ? OrdenReparacion::query()->whereIn('estado', TallerOrden::ESTADOS_REPUESTOS)
+                ->orderByDesc('id')->limit(300)->get()->map(fn (OrdenReparacion $o) => ['id' => $o->id, 'numero' => $o->numero, 'equipo' => $o->nombreEquipo()])->values() : [],
+            'marcas' => $compras ? Marca::orderBy('nombre')->get(['id', 'nombre']) : [],
+            'categorias_articulo' => $compras && P01Complemento::migrada() ? ArticuloInventario::CATEGORIAS : null,
+        ];
+        if (! $cajero) {
+            // Sin caja.cerrar: solo sus retiros pendientes (para cargar lo comprado).
+            return Inertia::render('Finanzas/CajaDelDia', $extra + [
+                'solo_mis_retiros' => true, 'migrada' => $migrada, 'hoy' => Jornadas::hoy(), 'jornada' => null, 'efectivo_esperado' => '0.00', 'medios' => [],
+                'retiros_hoy' => [], 'pendientes' => [], 'recientes' => [], 'transferencias_pendientes' => [], 'categorias' => [],
+                'ahora' => now(CuentaCorriente::ZONA)->format('Y-m-d\TH:i'), 'demo' => ModoDemo::activo(),
+            ]);
+        }
         $hoy = $migrada ? Jornadas::de(Jornadas::hoy()) : null;
         $supervisa = $u->can('caja.supervisar');
         $saldos = $migrada ? collect(MedioPago::claves())->mapWithKeys(fn ($m) => [$m => Jornadas::saldo($m)]) : collect();
 
-        return Inertia::render('Finanzas/CajaDelDia', [
+        return Inertia::render('Finanzas/CajaDelDia', $extra + [
+            'solo_mis_retiros' => false,
             'migrada' => $migrada,
             'hoy' => Jornadas::hoy(),
-            'jornada' => $hoy ? self::jornada($hoy, $u->id) : null,
+            'jornada' => $hoy ? self::jornada($hoy, $u) : null,
             'efectivo_esperado' => $saldos[Jornadas::EFECTIVO] ?? '0.00',
             'medios' => $saldos->except(Jornadas::EFECTIVO)->map(fn ($saldo, $m) => ['medio' => $m, 'nombre' => MedioPago::nombre($m), 'esperado' => $saldo])->values(),
-            'retiros_hoy' => $migrada ? RetiroCaja::query()->with('responsable:id,name')->whereDate('fecha', Jornadas::hoy())->orderByDesc('fecha')->orderByDesc('id')->get()
-                ->map(fn (RetiroCaja $r) => self::retiro($r))->values() : [],
-            'pendientes' => $migrada && $supervisa ? RetiroCaja::query()->with('responsable:id,name')->whereNull('rendido_at')->whereNull('anulado_at')->orderBy('fecha')->limit(100)->get()
-                ->map(fn (RetiroCaja $r) => self::retiro($r))->values() : [],
+            'retiros_hoy' => $migrada ? RetiroCaja::query()->with(['responsable:id,name', 'rendiciones.articulo'])->whereDate('fecha', Jornadas::hoy())->orderByDesc('fecha')->orderByDesc('id')->get()
+                ->map(fn (RetiroCaja $r) => self::retiro($r, $u))->values() : [],
+            'pendientes' => $migrada && $supervisa ? RetiroCaja::query()->with(['responsable:id,name', 'rendiciones.articulo'])->whereNull('rendido_at')->whereNull('anulado_at')->orderBy('fecha')->limit(100)->get()
+                ->map(fn (RetiroCaja $r) => self::retiro($r, $u))->values() : [],
             'recientes' => $migrada ? JornadaCaja::query()->with(['medios', 'cerradaPor:id,name'])->orderByDesc('fecha')->limit(15)->get()->map(fn (JornadaCaja $j) => [
                 'id' => $j->id, 'fecha' => $j->fecha->format('d/m/Y'), 'estado' => $j->estado, 'estado_texto' => JornadaCaja::ESTADOS[$j->estado] ?? $j->estado,
                 'cerrada_por' => $j->cerradaPor?->name, 'efectivo_diferencia' => self::importe($j->getRawOriginal('efectivo_diferencia')),
@@ -94,20 +133,30 @@ class JornadaController extends Controller
         return back()->with('success', 'Caja cerrada.');
     }
 
+    public function anularApertura(Request $request, JornadaCaja $jornada): RedirectResponse
+    {
+        $d = $request->validate(['motivo' => ['required', 'string', 'max:500']]);
+        Jornadas::anularApertura($jornada, $d['motivo'], $request->user());
+
+        return back()->with('success', 'Apertura cancelada: podés volver a abrir la caja.');
+    }
+
     public function desbloquear(Request $request, JornadaCaja $jornada): RedirectResponse
     {
         $d = $request->validate(['motivo' => ['required', 'string', 'max:500']]);
+        $propio = (int) $jornada->cierre_iniciado_por === $request->user()->id;
         Jornadas::desbloquear($jornada, $d['motivo'], $request->user());
 
-        return back()->with('success', 'Caja desbloqueada.');
+        return back()->with('success', $propio ? 'Cierre cancelado: la caja volvió a operar.' : 'Caja desbloqueada.');
     }
 
     public function reabrir(Request $request, JornadaCaja $jornada): RedirectResponse
     {
         $d = $request->validate(['motivo' => ['required', 'string', 'max:500']]);
+        $ajuste = $jornada->ajuste_movimiento_id !== null;
         Jornadas::reabrir($jornada, $d['motivo'], $request->user());
 
-        return back()->with('success', 'Día reabierto: el cierre anterior quedó en el historial.');
+        return back()->with('success', 'Día reabierto: el cierre anterior quedó en el historial'.($ajuste ? ' y su ajuste de caja se revirtió.' : '.'));
     }
 
     public function conciliarMedio(Request $request, JornadaCajaMedio $medio): RedirectResponse
@@ -125,6 +174,7 @@ class JornadaController extends Controller
             'motivo' => ['required', 'string', 'max:255'],
             'fecha' => ['nullable', 'date_format:Y-m-d\TH:i'],
             'comprobante' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png,webp', 'max:5120'],
+            'responsable_id' => ['nullable', 'integer'],
         ]);
         Retiros::registrar($d, $request->file('comprobante'), $request->user());
 
@@ -142,7 +192,8 @@ class JornadaController extends Controller
     public function rendirRetiro(Request $request, RetiroCaja $retiro): RedirectResponse
     {
         $d = $request->validate([
-            'lineas' => ['required', 'array', 'min:1', 'max:10'],
+            // Sin líneas: lo comprado ya cubrió todo el retiro.
+            'lineas' => ['present', 'array', 'max:10'],
             'lineas.*.tipo' => ['required', 'string'],
             'lineas.*.importe' => ['required', 'string', 'max:20'],
             'lineas.*.categoria_id' => ['nullable'],
@@ -150,6 +201,40 @@ class JornadaController extends Controller
         Retiros::rendir($retiro, $d['lineas'], $request->user());
 
         return back()->with('success', 'Retiro rendido.');
+    }
+
+    /** Quien se llevó el dinero (o un socio) carga lo que compró: entra al inventario y, si va en una orden, se usa ahí. */
+    public function compra(Request $request, RetiroCaja $retiro): RedirectResponse
+    {
+        $d = $request->validate([
+            'lineas' => ['required', 'array', 'min:1', 'max:20'],
+            'lineas.*.articulo_inventario_id' => ['required', 'integer'],
+            'lineas.*.cantidad' => ['required', 'integer'],
+            'lineas.*.importe' => ['required', 'string', 'max:20'],
+            'lineas.*.orden_id' => ['nullable', 'integer'],
+            'lineas.*.prueba' => ['nullable', 'boolean'],
+        ], ['lineas.*.articulo_inventario_id.required' => 'Elegí el artículo comprado.', 'lineas.*.importe.required' => 'Escribí cuánto se pagó.']);
+        Retiros::registrarCompra($retiro, $d['lineas'], $request->user());
+
+        return back()->with('success', 'Compra cargada: entró al inventario.');
+    }
+
+    /** Alta rápida del artículo comprado (mismas reglas que el alta del inventario; nace con stock 0). */
+    public function articuloNuevo(ArticuloInventarioRequest $request, RetiroCaja $retiro): JsonResponse
+    {
+        Retiros::exigirResponsable($retiro, $request->user());
+        abort_unless(RetirosMercaderia::migrada(), 422, 'Esta base todavía no admite compras con retiros.');
+        $a = AltaArticulo::crearRapido($request);
+
+        return response()->json(['id' => $a->id, 'nombre' => Stock::nombre($a->fresh())]);
+    }
+
+    public function revertirCompra(Request $request, RetiroRendicion $compra): RedirectResponse
+    {
+        $d = $request->validate(['motivo' => ['required', 'string', 'max:255']]);
+        Retiros::revertirCompra($compra, $d['motivo'], $request->user());
+
+        return back()->with('success', 'Compra revertida: salió del inventario (y de la orden, si se había usado).');
     }
 
     public function comprobante(RetiroCaja $retiro): StreamedResponse
@@ -160,8 +245,12 @@ class JornadaController extends Controller
     }
 
     /** @return array<string, mixed> */
-    private static function jornada(JornadaCaja $j, int $yo): array
+    private static function jornada(JornadaCaja $j, User $u): array
     {
+        $yo = $u->id;
+        $supervisa = $u->can('caja.supervisar');
+        $deHoy = $j->fecha->format('Y-m-d') === Jornadas::hoy();
+        $autor = fn (?int $id) => $supervisa || ($deHoy && $id !== null && (int) $id === $yo);
         $j->load(['abiertaPor:id,name', 'iniciadaPor:id,name', 'desbloqueadaPor:id,name', 'cerradaPor:id,name']);
 
         return [
@@ -174,6 +263,12 @@ class JornadaController extends Controller
             'cierre' => $j->cerrada_at === null ? null : ['hora' => self::hora($j->cerrada_at), 'por' => $j->cerradaPor?->name,
                 'esperado' => self::importe($j->getRawOriginal('efectivo_esperado')), 'contado' => self::importe($j->getRawOriginal('efectivo_contado')),
                 'diferencia' => self::importe($j->getRawOriginal('efectivo_diferencia')), 'observaciones' => $j->cierre_observaciones],
+            // Cancelar lo hecho por error: quien lo hizo, el mismo día, o un socio.
+            'puede_anular_apertura' => $j->apertura_at !== null && $j->estado === 'abierta' && $autor($j->apertura_por),
+            'puede_cancelar_cierre' => $j->estado === 'cerrando' && $autor($j->cierre_iniciado_por),
+            'puede_reabrir' => $j->estado === 'cerrada' && $autor($j->cerrada_por),
+            'cierre_propio' => (int) $j->cierre_iniciado_por === $yo || (int) $j->cerrada_por === $yo,
+            'con_ajuste' => $j->ajuste_movimiento_id !== null,
             'eventos' => $j->eventos()->with('usuario:id,name')->orderByDesc('id')->get()->map(fn (JornadaCajaEvento $e) => [
                 'id' => $e->id, 'hora' => self::hora($e->created_at), 'accion' => JornadaCajaEvento::ACCIONES[$e->accion] ?? $e->accion,
                 'usuario' => $e->usuario?->name, 'motivo' => $e->motivo,
@@ -182,11 +277,25 @@ class JornadaController extends Controller
     }
 
     /** @return array<string, mixed> */
-    private static function retiro(RetiroCaja $r): array
+    private static function retiro(RetiroCaja $r, User $u): array
     {
+        $compras = $r->rendiciones->where('tipo', RetiroRendicion::MERCADERIA);
+        $revertidas = $compras->pluck('revierte_id')->filter()->all();
+        $comprado = $compras->reduce(fn (string $t, RetiroRendicion $c) => Dinero::sumar($t, Dinero::normalizar($c->getRawOriginal('importe'))), '0.00');
+        $cargadoPor = $r->movimiento()->value('user_id');
+        $importe = self::importe($r->getRawOriginal('importe'));
+
         return [
-            'id' => $r->id, 'fecha' => $r->fecha->format('d/m/Y H:i'), 'responsable' => $r->responsable?->name, 'importe' => self::importe($r->getRawOriginal('importe')),
+            'id' => $r->id, 'fecha' => $r->fecha->format('d/m/Y H:i'), 'responsable' => $r->responsable?->name, 'importe' => $importe,
+            'cargado_por' => $cargadoPor !== null && (int) $cargadoPor !== (int) $r->user_id ? User::query()->whereKey($cargadoPor)->value('name') : null,
             'motivo' => $r->motivo, 'comprobante' => $r->comprobante !== null, 'estado' => $r->estado(),
+            'comprado' => $comprado, 'falta' => Dinero::restar($importe, $comprado),
+            'puede_cargar_compra' => $r->estado() === 'pendiente' && ((int) $r->user_id === $u->id || $u->can('caja.supervisar')),
+            'compras' => $compras->whereNull('revierte_id')->map(fn (RetiroRendicion $c) => [
+                'id' => $c->id, 'articulo' => $c->articulo ? Stock::nombre($c->articulo) : '—', 'cantidad' => (int) $c->cantidad,
+                'importe' => Dinero::normalizar($c->getRawOriginal('importe')), 'en_orden' => $c->orden_repuesto_id !== null,
+                'revertida' => in_array($c->id, $revertidas, true),
+            ])->values(),
         ];
     }
 

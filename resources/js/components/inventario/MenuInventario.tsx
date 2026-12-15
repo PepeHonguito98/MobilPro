@@ -13,8 +13,9 @@ import { Link } from '@inertiajs/react';
 import { Lock } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
-/** bloqueada: columna que exige una capacidad que el usuario no tiene (se ve con candado, no se puede elegir). */
-export type ColumnaDisponible = { clave: string; titulo: string; bloqueada?: boolean };
+/** bloqueada: columna que exige una capacidad que el usuario no tiene (se ve con candado, no se puede elegir).
+ * fija: siempre visible, no se puede ocultar (costo y ganancia para quien ve costos). */
+export type ColumnaDisponible = { clave: string; titulo: string; bloqueada?: boolean; fija?: boolean };
 export type Vista = 'compacta' | 'tabla';
 
 type Props = {
@@ -139,7 +140,7 @@ export default function MenuInventario({ urlNuevo, urlImportarHerramientas, vist
                             Columnas de la vista Tabla ({visibles.length}/{disponibles.length})
                         </p>
                         {disponibles.map((c) => {
-                            const fija = c.clave === obligatoria;
+                            const fija = c.clave === obligatoria || Boolean(c.fija);
                             const bloqueada = Boolean(c.bloqueada);
                             return (
                                 <label

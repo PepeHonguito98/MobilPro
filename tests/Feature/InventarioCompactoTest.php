@@ -67,7 +67,8 @@ test('la configuración de tabla guarda y conserva las columnas del usuario', fu
         ->assertRedirect();
 
     $this->actingAs($this->user->fresh())->get(route('panel.inventario'))
-        ->assertInertia(fn (Assert $page) => $page->where('columnas.visibles', ['articulo', 'precio', 'stock']));
+        // Costo y ganancia se suman siempre para quien ve costos (el usuario sin rol actúa como Programador).
+        ->assertInertia(fn (Assert $page) => $page->where('columnas.visibles', ['articulo', 'precio', 'costo', 'ganancia', 'stock']));
 
     expect(ColumnasInventario::de($this->user->fresh()))->toBe(['articulo', 'precio', 'stock']);
 });

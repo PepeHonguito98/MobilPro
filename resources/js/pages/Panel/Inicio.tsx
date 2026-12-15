@@ -56,9 +56,11 @@ type Props = {
     fecha: string;
     panel: { tipo: 'admin' | 'socio' | 'vendedor' | 'tecnico' | 'asistente' | 'sin_rol'; bloques: Bloques };
     demo: boolean;
+    /** Retiros de caja a nombre del usuario que todavía no se rindieron. */
+    retiros_por_rendir?: number;
 };
 
-export default function Inicio({ fecha, panel, demo }: Props) {
+export default function Inicio({ fecha, panel, demo, retiros_por_rendir = 0 }: Props) {
     const { user, rol } = usePage().props;
     const b = panel.bloques;
 
@@ -91,6 +93,18 @@ export default function Inicio({ fecha, panel, demo }: Props) {
                     </div>
                 )}
             </div>
+
+            {retiros_por_rendir > 0 && (
+                <div role="status" className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                    <p>
+                        Tenés {retiros_por_rendir === 1 ? 'un retiro de caja' : `${retiros_por_rendir} retiros de caja`} por rendir. Si compraste algo,
+                        cargalo para que entre al inventario (o a la orden).
+                    </p>
+                    <Link href={route('panel.caja_dia.index')} className={botonSecundario}>
+                        Cargar lo comprado
+                    </Link>
+                </div>
+            )}
 
             {b.a_cargo && <ACargo bloque={b.a_cargo} />}
             {b.alertas && b.alertas.length > 0 && <Alertas alertas={b.alertas} />}

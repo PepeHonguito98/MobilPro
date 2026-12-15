@@ -179,6 +179,7 @@ Route::get('/panel/equipos/nuevo', [EquipoVentaController::class, 'create'])->ca
 Route::post('/panel/equipos', [EquipoVentaController::class, 'store'])->can('equipos.editar')->name('panel.equipos.store');
 Route::get('/panel/equipos/{equipo}/editar', [EquipoVentaController::class, 'edit'])->can('equipos.editar')->name('panel.equipos.edit');
 Route::put('/panel/equipos/{equipo}', [EquipoVentaController::class, 'update'])->can('equipos.editar')->name('panel.equipos.update');
+Route::patch('/panel/equipos/{equipo}/valores', [EquipoVentaController::class, 'valores'])->whereNumber('equipo')->can('inventario.valores')->name('panel.equipos.valores');
 
 // Catálogo de dispositivos
 Route::get('/panel/dispositivos', [DispositivoController::class, 'index'])->can('catalogo.ver')->name('panel.dispositivos.index');
@@ -470,16 +471,24 @@ Route::post('/panel/transferencias/{transferencia}/confirmar', [TransferenciaCon
 Route::post('/panel/transferencias/{transferencia}/no-llego', [TransferenciaController::class, 'noLlego'])->whereNumber('transferencia')->can('cuentas.anular')->name('panel.transferencias.no_llego');
 // Caja, etapa B: caja del día (apertura, cierre único por jornada con bloqueo, retiros del personal y su rendición).
 Route::prefix('/panel/caja-del-dia')->name('panel.caja_dia.')->group(function () {
-    Route::get('/', [JornadaController::class, 'index'])->can('caja.cerrar')->name('index');
+    // Con caja.cerrar, todo; sin ella, solo quien tiene un retiro pendiente a su nombre (lo controla el controlador).
+    // inventario.ver: lo tienen todos los que abren la caja o cargan compras (vendedor, técnico, socio).
+    Route::get('/', [JornadaController::class, 'index'])->can('inventario.ver')->name('index');
     Route::post('/apertura', [JornadaController::class, 'abrir'])->can('caja.cerrar')->name('apertura');
+    // Cancelar lo hecho por error: quien lo hizo (el mismo día) o socio; el control fino está en Jornadas.
+    Route::post('/jornadas/{jornada}/anular-apertura', [JornadaController::class, 'anularApertura'])->whereNumber('jornada')->can('caja.cerrar')->name('apertura.anular');
     Route::post('/cierre/iniciar', [JornadaController::class, 'iniciarCierre'])->can('caja.cerrar')->name('cierre.iniciar');
     Route::post('/cierre', [JornadaController::class, 'cerrar'])->can('caja.cerrar')->name('cierre');
-    Route::post('/jornadas/{jornada}/desbloquear', [JornadaController::class, 'desbloquear'])->whereNumber('jornada')->can('caja.supervisar')->name('desbloquear');
-    Route::post('/jornadas/{jornada}/reabrir', [JornadaController::class, 'reabrir'])->whereNumber('jornada')->can('caja.supervisar')->name('reabrir');
+    Route::post('/jornadas/{jornada}/desbloquear', [JornadaController::class, 'desbloquear'])->whereNumber('jornada')->can('caja.cerrar')->name('desbloquear');
+    Route::post('/jornadas/{jornada}/reabrir', [JornadaController::class, 'reabrir'])->whereNumber('jornada')->can('caja.cerrar')->name('reabrir');
     Route::post('/medios/{medio}/conciliar', [JornadaController::class, 'conciliarMedio'])->whereNumber('medio')->can('caja.supervisar')->name('medios.conciliar');
     Route::post('/retiros', [JornadaController::class, 'retirar'])->can('caja.retirar')->name('retiros.store');
     Route::post('/retiros/{retiro}/anular', [JornadaController::class, 'anularRetiro'])->whereNumber('retiro')->can('caja.supervisar')->name('retiros.anular');
     Route::post('/retiros/{retiro}/rendir', [JornadaController::class, 'rendirRetiro'])->whereNumber('retiro')->can('caja.supervisar')->name('retiros.rendir');
+    // Compras con el retiro: quien se llevó el dinero o un socio (Retiros::exigirResponsable).
+    Route::post('/retiros/{retiro}/compra', [JornadaController::class, 'compra'])->whereNumber('retiro')->can('inventario.ver')->name('retiros.compra');
+    Route::post('/retiros/{retiro}/articulo-nuevo', [JornadaController::class, 'articuloNuevo'])->whereNumber('retiro')->can('inventario.ver')->name('retiros.articulo_nuevo');
+    Route::post('/compras/{compra}/revertir', [JornadaController::class, 'revertirCompra'])->whereNumber('compra')->can('caja.supervisar')->name('compras.revertir');
     Route::get('/retiros/{retiro}/comprobante', [JornadaController::class, 'comprobante'])->whereNumber('retiro')->can('caja.cerrar')->name('retiros.comprobante');
 });
 Route::get('/panel/finanzas/gastos', [GastoController::class, 'index'])->can('finanzas.ver')->name('panel.finanzas.gastos');

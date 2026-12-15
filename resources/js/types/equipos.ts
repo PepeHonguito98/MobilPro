@@ -19,6 +19,10 @@ export type EquipoListado = {
     ram_gb: number | null;
     almacenamiento_gb: number | null;
     precio: number | null; // null = "A definir"
+    /** Solo con «inventario.costos»: costo actual en pesos, ganancia y % sobre el costo (null sin costo o sin precio). */
+    costo?: string | null;
+    ganancia?: string | null;
+    ganancia_pct?: string | null;
     stock: number | null; // null = sin cargar
     stock_minimo: number | null;
     estado: EstadoStockEquipo;

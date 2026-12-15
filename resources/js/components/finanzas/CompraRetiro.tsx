@@ -1,0 +1,280 @@
+/**
+ * «Cargar lo comprado» con un retiro de caja: cada línea es un artículo del inventario (o uno nuevo, con alta rápida),
+ * cantidad e importe pagado. Entra al stock y, si se elige una orden, se usa en ella con el costo real de la compra.
+ * No cambia el costo actual del artículo. Lo carga quien se llevó el dinero (o un socio).
+ */
+import { useForm } from '@inertiajs/react';
+import { Trash2 } from 'lucide-react';
+import { useState } from 'react';
+import { route } from 'ziggy-js';
+import { botonPrimario, botonSecundario, Campo, inputClase, Modal } from '@/components/clientes/ui';
+import SelectorMarca from '@/components/inventario/SelectorMarca';
+import SelectorModelo from '@/components/inventario/SelectorModelo';
+import BuscadorProducto from '@/components/operaciones/BuscadorProducto';
+import { enviarJson } from '@/lib/http';
+import { soloImporte } from '@/lib/importe';
+import { moneda } from '@/types/clientes';
+import type { DispositivoOpcion, MarcaOpcion } from '@/types/inventario';
+
+export type OrdenTaller = { id: number; numero: string; equipo: string };
+export type RetiroCompra = { id: number; responsable: string | null; importe: string; motivo: string; falta: string };
+
+type Linea = {
+    articulo: { id: number; nombre: string } | null;
+    cantidad: string;
+    importe: string;
+    orden_id: string;
+    prueba: boolean;
+};
+
+const CATEGORIAS_LIBRES = ['insumo', 'accesorio', 'otro'];
+
+const lineaVacia = (): Linea => ({ articulo: null, cantidad: '1', importe: '', orden_id: '', prueba: false });
+
+export default function ModalCompraRetiro({
+    retiro,
+    ordenes,
+    marcas,
+    categorias,
+    onClose,
+}: {
+    retiro: RetiroCompra;
+    ordenes: OrdenTaller[];
+    marcas: MarcaOpcion[];
+    /** Categorías del inventario (null en una base sin la migración: solo módulos). */
+    categorias: Record<string, string> | null;
+    onClose: () => void;
+}) {
+    const [lineas, setLineas] = useState<Linea[]>([lineaVacia()]);
+    const [altaEn, setAltaEn] = useState<number | null>(null);
+    const form = useForm<{ lineas: { articulo_inventario_id: number | null; cantidad: string; importe: string; orden_id: string | null; prueba: boolean }[] }>({
+        lineas: [],
+    });
+    const errores = form.errors as Record<string, string>;
+    const cambiar = (i: number, c: Partial<Linea>) => setLineas((ls) => ls.map((l, j) => (j === i ? { ...l, ...c } : l)));
+    const total = lineas.reduce((s, l) => s + (Number(l.importe.replace(',', '.')) || 0), 0);
+
+    const guardar = () => {
+        form.transform(() => ({
+            lineas: lineas.map((l) => ({
+                articulo_inventario_id: l.articulo?.id ?? null,
+                cantidad: l.cantidad,
+                importe: l.importe,
+                orden_id: l.orden_id === '' ? null : l.orden_id,
+                prueba: l.orden_id !== '' && l.prueba,
+            })),
+        }));
+        form.post(route('panel.caja_dia.retiros.compra', retiro.id), { preserveScroll: true, onSuccess: onClose });
+    };
+
+    return (
+        <Modal abierto titulo="Cargar lo comprado con el retiro" onClose={onClose}>
+            <div className="space-y-3 text-sm">
+                <p className="text-gray-600">
+                    Retiro de {retiro.responsable} por {moneda(retiro.importe)} («{retiro.motivo}»). Quedan {moneda(retiro.falta)} sin rendir. Lo que cargues entra
+                    al inventario; si lo usás en una orden, queda en la orden con lo que pagaste.
+                </p>
+                {Object.entries(errores).map(([k, v]) => (
+                    <p key={k} role="alert" className="text-red-700">
+                        {v}
+                    </p>
+                ))}
+                {lineas.map((l, i) => (
+                    <div key={i} className="space-y-2 rounded-xl border border-gray-200 p-3">
+                        <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0 flex-1">
+                                {l.articulo ? (
+                                    <p className="font-medium text-gray-800">
+                                        {l.articulo.nombre}{' '}
+                                        <button type="button" className="ml-1 text-xs text-brand-700 hover:underline" onClick={() => cambiar(i, { articulo: null })}>
+                                            cambiar
+                                        </button>
+                                    </p>
+                                ) : altaEn === i ? (
+                                    <AltaRapida
+                                        retiroId={retiro.id}
+                                        marcas={marcas}
+                                        categorias={categorias}
+                                        onCreado={(a) => {
+                                            cambiar(i, { articulo: a });
+                                            setAltaEn(null);
+                                        }}
+                                        onCancelar={() => setAltaEn(null)}
+                                    />
+                                ) : (
+                                    <div className="space-y-1">
+                                        <BuscadorProducto
+                                            tipo="articulo"
+                                            permitirSinStock
+                                            placeholder="Buscar el artículo comprado…"
+                                            onElegir={(p) => cambiar(i, { articulo: { id: p.id, nombre: p.nombre } })}
+                                        />
+                                        <button type="button" className="text-xs font-medium text-brand-700 hover:underline" onClick={() => setAltaEn(i)}>
+                                            + No está en el inventario: cargarlo como nuevo
+                                        </button>
+                                    </div>
+                                )}
+                            </div>
+                            {lineas.length > 1 && (
+                                <button
+                                    type="button"
+                                    aria-label="Quitar línea"
+                                    className="text-gray-400 hover:text-red-600"
+                                    onClick={() => setLineas((ls) => ls.filter((_, j) => j !== i))}
+                                >
+                                    <Trash2 className="size-4" />
+                                </button>
+                            )}
+                        </div>
+                        <div className="grid gap-2 sm:grid-cols-3">
+                            <Campo label="Cantidad">
+                                <input
+                                    inputMode="numeric"
+                                    value={l.cantidad}
+                                    onChange={(e) => cambiar(i, { cantidad: e.target.value.replace(/\D/g, '') })}
+                                    className={inputClase}
+                                />
+                            </Campo>
+                            <Campo label="Pagado (total)">
+                                <input inputMode="decimal" value={l.importe} onChange={(e) => cambiar(i, { importe: soloImporte(e.target.value) })} className={inputClase} />
+                            </Campo>
+                            {ordenes.length > 0 && (
+                                <Campo label="¿Para una orden?">
+                                    <select value={l.orden_id} onChange={(e) => cambiar(i, { orden_id: e.target.value })} className={inputClase}>
+                                        <option value="">No: queda en el inventario</option>
+                                        {ordenes.map((o) => (
+                                            <option key={o.id} value={o.id}>
+                                                {o.numero} · {o.equipo}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </Campo>
+                            )}
+                        </div>
+                        {l.orden_id !== '' && (
+                            <label className="flex items-center gap-2 text-xs text-gray-700">
+                                <input type="checkbox" checked={l.prueba} onChange={(e) => cambiar(i, { prueba: e.target.checked })} className="size-4 accent-brand-500" />
+                                Pedido para pruebas (si funciona, se confirma desde la orden)
+                            </label>
+                        )}
+                    </div>
+                ))}
+                <div className="flex items-center justify-between">
+                    <button type="button" className="text-xs font-medium text-brand-700 hover:underline" onClick={() => setLineas((ls) => [...ls, lineaVacia()])}>
+                        + Agregar otro artículo
+                    </button>
+                    <span className={total > Number(retiro.falta) + 0.005 ? 'text-red-700' : 'text-gray-700'}>Total: {moneda(total.toFixed(2))}</span>
+                </div>
+                <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">
+                    <button type="button" onClick={onClose} className={botonSecundario}>
+                        Cancelar
+                    </button>
+                    <button type="button" className={botonPrimario} disabled={form.processing || lineas.some((l) => l.articulo === null)} onClick={guardar}>
+                        {form.processing ? 'Guardando…' : 'Cargar al inventario'}
+                    </button>
+                </div>
+            </div>
+        </Modal>
+    );
+}
+
+/** Alta rápida: las mismas reglas que el alta del inventario; nace con stock 0 (lo suma la compra). */
+function AltaRapida({
+    retiroId,
+    marcas,
+    categorias,
+    onCreado,
+    onCancelar,
+}: {
+    retiroId: number;
+    marcas: MarcaOpcion[];
+    categorias: Record<string, string> | null;
+    onCreado: (a: { id: number; nombre: string }) => void;
+    onCancelar: () => void;
+}) {
+    const [listaMarcas, setListaMarcas] = useState(marcas);
+    const [categoria, setCategoria] = useState('modulo');
+    const [nombre, setNombre] = useState('');
+    const [marca, setMarca] = useState<MarcaOpcion | null>(null);
+    const [modelo, setModelo] = useState<DispositivoOpcion | null>(null);
+    const [precio, setPrecio] = useState('');
+    const [errores, setErrores] = useState<Record<string, string>>({});
+    const [guardando, setGuardando] = useState(false);
+    const libre = CATEGORIAS_LIBRES.includes(categoria);
+
+    const crear = async () => {
+        setGuardando(true);
+        const r = await enviarJson<{ id: number; nombre: string; errors?: Record<string, string[]> }>(route('panel.caja_dia.retiros.articulo_nuevo', retiroId), 'POST', {
+            ...(categorias ? { categoria } : {}),
+            nombre: libre ? nombre : null,
+            marca_id: libre ? null : (marca?.id ?? null),
+            dispositivo_principal_id: libre ? null : (modelo?.id ?? null),
+            dispositivos: [],
+            precio_venta: precio.replace(',', '.') || '0',
+            stock: 0,
+            stock_minimo: 0,
+            en_camino: 0,
+            activo: true,
+        });
+        setGuardando(false);
+        if (r.ok) {
+            onCreado({ id: r.datos.id, nombre: r.datos.nombre });
+            return;
+        }
+        setErrores(Object.fromEntries(Object.entries(r.datos.errors ?? {}).map(([k, v]) => [k, v[0]])));
+        if (!r.datos.errors) {
+            setErrores({ general: r.datos.message ?? 'No se pudo crear el artículo.' });
+        }
+    };
+
+    return (
+        <div className="space-y-2 rounded-lg bg-gray-50 p-3">
+            <p className="text-xs font-semibold text-gray-700">Artículo nuevo (después completás la ficha desde Inventario)</p>
+            {errores.general && <p className="text-xs text-red-700">{errores.general}</p>}
+            {categorias && (
+                <Campo label="Categoría" error={errores.categoria}>
+                    <select value={categoria} onChange={(e) => setCategoria(e.target.value)} className={inputClase}>
+                        {Object.entries(categorias).map(([c, t]) => (
+                            <option key={c} value={c}>
+                                {t}
+                            </option>
+                        ))}
+                    </select>
+                </Campo>
+            )}
+            {libre ? (
+                <Campo label="Nombre" error={errores.nombre}>
+                    <input value={nombre} onChange={(e) => setNombre(e.target.value)} className={inputClase} maxLength={120} />
+                </Campo>
+            ) : (
+                <div className="grid gap-2 sm:grid-cols-2">
+                    <SelectorMarca
+                        marcas={listaMarcas}
+                        valor={marca}
+                        onChange={(m) => {
+                            setMarca(m);
+                            setModelo(null);
+                        }}
+                        onCreada={(m) => {
+                            setListaMarcas((ms) => [...ms, m]);
+                            setMarca(m);
+                        }}
+                        error={errores.marca_id}
+                    />
+                    <SelectorModelo marca={marca} valor={modelo} onChange={setModelo} error={errores.dispositivo_principal_id} />
+                </div>
+            )}
+            <Campo label="Precio de venta" error={errores.precio_venta}>
+                <input inputMode="decimal" value={precio} onChange={(e) => setPrecio(soloImporte(e.target.value))} className={inputClase} placeholder="0 = a definir" />
+            </Campo>
+            <div className="flex justify-end gap-2">
+                <button type="button" onClick={onCancelar} className={botonSecundario}>
+                    Volver a buscar
+                </button>
+                <button type="button" onClick={crear} disabled={guardando} className={botonPrimario}>
+                    {guardando ? 'Creando…' : 'Crear artículo'}
+                </button>
+            </div>
+        </div>
+    );
+}

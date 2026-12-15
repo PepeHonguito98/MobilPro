@@ -9,10 +9,14 @@ use App\Models\Marca;
 use App\Support\Catalogo\Normalizador;
 use App\Support\Demo\FotosDemo;
 use App\Support\Equipos\PreferenciasEquipos;
+use App\Support\Equipos\ValoresEquipo;
+use App\Support\Finanzas\Costos;
 use App\Support\Inventario\ClasificacionInventario;
 use App\Support\Inventario\NombreArticulo;
 use App\Support\Inventario\RetornoInventario;
+use App\Support\Inventario\ValoresArticulo;
 use App\Support\Permisos\DatosEconomicos;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Attributes\Controllers\Middleware;
@@ -45,6 +49,8 @@ class EquipoVentaController extends Controller
     {
         // Etapa 16B: sin "inventario.precios" no se envía el precio ni se ordena por él.
         $verPrecios = DatosEconomicos::mostrarPrecios($request->user());
+        // Costo y ganancia: solo con «inventario.costos» (sin la capacidad las claves no se envían).
+        $verCostos = DatosEconomicos::mostrarCostos($request->user());
         $filtros = [
             'buscar' => trim((string) $request->query('buscar', '')),
             'marca' => (string) $request->query('marca', ''),
@@ -92,8 +98,10 @@ class EquipoVentaController extends Controller
             ->orderBy('equipos_venta.ram_gb')
             ->orderBy('equipos_venta.id')
             ->paginate($filtros['por_pagina'])
-            ->withQueryString()
-            ->through(fn (EquipoVenta $e) => $this->fila($e, $verPrecios));
+            ->withQueryString();
+        $costos = $verCostos ? Costos::actuales('equipo', $equipos->getCollection()->pluck('id')->all()) : [];
+        $equipos = $equipos->through(fn (EquipoVenta $e) => $this->fila($e, $verPrecios)
+            + ($verCostos ? ValoresArticulo::ganancia($e->getRawOriginal('precio_venta'), $costos[$e->id] ?? null) : []));
 
         return Inertia::render('Equipos/Index', [
             'equipos' => $equipos,
@@ -120,7 +128,21 @@ class EquipoVentaController extends Controller
                 return $p;
             })(PreferenciasEquipos::paraPagina($request->user())),
             'ver_precios' => $verPrecios,
+            'ver_costos' => $verCostos,
+            // Modo edición (precio y costo con doble clic): «inventario.valores», como en el inventario.
+            'puede_valores' => (bool) $request->user()?->can('inventario.valores') && $verPrecios && $verCostos,
         ]);
+    }
+
+    /** Modo edición: guarda el precio de venta o el costo de un equipo y devuelve sus valores actualizados. */
+    public function valores(Request $request, EquipoVenta $equipo): JsonResponse
+    {
+        $datos = $request->validate(['campo' => ['required', 'in:precio,costo'], 'valor' => ['required']], ['valor.required' => 'Escribí un valor.']);
+        $datos['campo'] === 'precio'
+            ? ValoresEquipo::precio($equipo, $datos['valor'], $request->user())
+            : ValoresEquipo::costo($equipo, $datos['valor'], $request->user());
+
+        return response()->json(ValoresEquipo::edicion($equipo->id));
     }
 
     public function create(Request $request): Response

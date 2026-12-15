@@ -1,0 +1,51 @@
+<?php
+
+namespace App\Support\Inventario;
+
+use App\Http\Requests\ArticuloInventarioRequest;
+use App\Models\ArticuloInventario;
+use App\Support\Esquema\P01Complemento;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * Datos de un artículo del inventario tal como los valida el formulario (ArticuloInventarioRequest), compartidos por
+ * el alta normal y el alta rápida de una compra con un retiro de caja.
+ */
+final class AltaArticulo
+{
+    /** @return array<string, mixed> */
+    public static function datos(ArticuloInventarioRequest $request): array
+    {
+        $datos = collect($request->validated())
+            // `marca` y `modelo` (texto original) no se reciben: la marca es marca_id.
+            ->only([
+                'marca_id', 'descripcion', 'precio_venta', 'stock', 'stock_minimo',
+                'en_camino', 'activo', 'con_marco', 'color', 'calidad', 'categoria',
+            ])
+            // Complemento P01: la categoría solo se guarda en bases migradas y si llegó (vacía = no cambia).
+            ->reject(fn ($v, $k) => $k === 'categoria' && ($v === null || ! P01Complemento::migrada()))
+            ->all();
+
+        // Insumos, accesorios y otros: el nombre escrito se guarda como texto del artículo.
+        if (P01Complemento::migrada() && ArticuloInventario::esLibre($request->categoriaFinal())) {
+            $datos['modelo'] = $request->validated('nombre');
+        }
+
+        return $datos;
+    }
+
+    /**
+     * Alta rápida (compra con un retiro): el artículo nace con stock 0 (el ingreso lo hace la compra, con su
+     * movimiento) y con su modelo principal y compatibilidades; los proveedores se cargan después desde Inventario.
+     */
+    public static function crearRapido(ArticuloInventarioRequest $request): ArticuloInventario
+    {
+        return DB::transaction(function () use ($request) {
+            $articulo = ArticuloInventario::create(['stock' => 0, 'en_camino' => 0] + self::datos($request));
+            $principal = $request->validated('dispositivo_principal_id');
+            $articulo->guardarCompatibilidades($principal !== null ? (int) $principal : null, $request->validated('dispositivos', []));
+
+            return $articulo;
+        });
+    }
+}

@@ -141,13 +141,15 @@ test('la columna se actualiza sola cuando cambian las compatibilidades o los có
 
 // --- Columnas visibles ------------------------------------------------------------------------
 
-test('el listado ofrece las columnas disponibles y, sin preferencia guardada, las predeterminadas', function () {
+test('el listado ofrece las columnas disponibles y, sin preferencia guardada, las predeterminadas (más costo y ganancia, fijas)', function () {
+    // El usuario sin rol actúa como Programador: ve costos, así que costo y ganancia se muestran siempre.
     $this->actingAs($this->user)->get(route('panel.inventario'))
         ->assertInertia(fn (Assert $p) => $p->component('Inventario/Index')
             ->where('columnas.obligatoria', 'articulo')
-            ->where('columnas.visibles', ColumnasInventario::PREDETERMINADAS)
+            ->where('columnas.visibles', ColumnasInventario::limpiar([...ColumnasInventario::PREDETERMINADAS, 'costo', 'ganancia']))
             ->where('columnas.disponibles', collect(ColumnasInventario::COLUMNAS)
-                ->map(fn ($t, $c) => ['clave' => $c, 'titulo' => $t])->values()->all()));
+                ->map(fn ($t, $c) => ['clave' => $c, 'titulo' => $t] + (in_array($c, ['costo', 'ganancia'], true) ? ['fija' => true] : []))
+                ->values()->all()));
 });
 
 test('las columnas elegidas se guardan por usuario y se recuerdan en la próxima visita', function () {
@@ -160,13 +162,14 @@ test('las columnas elegidas se guardan por usuario y se recuerdan en la próxima
     $esperadas = ['articulo', 'modelos_tecnicos', 'precio', 'color'];
     expect($this->user->fresh()->preferencias['columnas']['inventario'])->toBe($esperadas);
 
+    // Se muestran las elegidas más costo y ganancia (fijas para quien ve costos).
     $this->actingAs($this->user)->get(route('panel.inventario'))
-        ->assertInertia(fn (Assert $p) => $p->where('columnas.visibles', $esperadas));
+        ->assertInertia(fn (Assert $p) => $p->where('columnas.visibles', ['articulo', 'modelos_tecnicos', 'precio', 'costo', 'ganancia', 'color']));
 
     // Otro usuario no se ve afectado.
     $otro = User::factory()->create();
     $this->actingAs($otro)->get(route('panel.inventario'))
-        ->assertInertia(fn (Assert $p) => $p->where('columnas.visibles', ColumnasInventario::PREDETERMINADAS));
+        ->assertInertia(fn (Assert $p) => $p->where('columnas.visibles', ColumnasInventario::limpiar([...ColumnasInventario::PREDETERMINADAS, 'costo', 'ganancia'])));
 });
 
 test('no se puede ocultar Artículo ni guardar columnas desconocidas; ocultar no toca los datos', function () {
@@ -196,7 +199,7 @@ test('las columnas no alteran la búsqueda, los filtros ni la paginación', func
     expect($r['articulos']['total'])->toBe(6)
         ->and($r['articulos']['data'])->toHaveCount(6)
         ->and($r['articulos']['data'][0])->toHaveKeys(['precio', 'stock', 'codigos_tecnicos']) // los datos siguen llegando
-        ->and($r['columnas']['visibles'])->toBe(['articulo']);
+        ->and($r['columnas']['visibles'])->toBe(['articulo', 'costo', 'ganancia']); // costo y ganancia no se ocultan
 
     $r = filasInventario($this, ['por_pagina' => 10, 'page' => 2]);
     expect($r['articulos']['current_page'])->toBe(2)->and($r['articulos']['data'])->toHaveCount(2);
