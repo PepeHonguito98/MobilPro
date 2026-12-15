@@ -9,10 +9,12 @@ use App\Models\GastoCategoria;
 use App\Models\MedioPago;
 use App\Models\Proveedor;
 use App\Models\ProveedorMovimiento;
+use App\Models\RetiroRendicion;
 use App\Models\User;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
 use App\Support\Demo\ModoDemo;
+use App\Support\Esquema\RetirosMercaderia;
 use App\Support\Impuestos\Desglose;
 use App\Support\Tesoreria\Compras;
 use Illuminate\Http\UploadedFile;
@@ -252,10 +254,18 @@ final class Tesoreria
         });
     }
 
-    public static function revertirProveedor(ProveedorMovimiento $m, string $motivo, User $u): ProveedorMovimiento
+    /**
+     * @param  bool  $desdeRetiro  true solo desde Retiros::revertirCompra: la compra con un retiro de caja (y su pago) se
+     *                             revierte desde Caja del día, junto con el stock y la fila del retiro.
+     */
+    public static function revertirProveedor(ProveedorMovimiento $m, string $motivo, User $u, bool $desdeRetiro = false): ProveedorMovimiento
     {
         if (mb_strlen(trim($motivo)) < 5) {
             throw ValidationException::withMessages(['motivo' => 'Explicá por qué se revierte.']);
+        }
+        if (! $desdeRetiro && RetirosMercaderia::conCuentaProveedor() && RetiroRendicion::query()
+            ->where(fn ($q) => $q->where('proveedor_compra_id', $m->id)->orWhere('proveedor_pago_id', $m->id))->exists()) {
+            throw ValidationException::withMessages(['motivo' => 'Es una compra con un retiro de caja: se revierte desde Caja del día (revertir la compra), así vuelve también el stock.']);
         }
 
         return DB::transaction(function () use ($m, $motivo, $u) {

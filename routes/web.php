@@ -491,6 +491,7 @@ Route::prefix('/panel/caja-del-dia')->name('panel.caja_dia.')->group(function ()
     // Proveedor de la compra: buscar o dar de alta por nombre (el mismo registro general de proveedores).
     Route::get('/proveedores/opciones', [ProveedorRapidoController::class, 'buscar'])->can('inventario.ver')->name('proveedores.opciones');
     Route::post('/proveedores/rapido', [ProveedorRapidoController::class, 'crear'])->can('inventario.ver')->name('proveedores.rapido');
+    Route::post('/devoluciones/{devolucion}/revertir', [JornadaController::class, 'revertirDevolucion'])->whereNumber('devolucion')->can('caja.supervisar')->name('devoluciones.revertir');
     Route::post('/compras/{compra}/revertir', [JornadaController::class, 'revertirCompra'])->whereNumber('compra')->can('caja.supervisar')->name('compras.revertir');
     Route::get('/retiros/{retiro}/comprobante', [JornadaController::class, 'comprobante'])->whereNumber('retiro')->can('caja.cerrar')->name('retiros.comprobante');
 });

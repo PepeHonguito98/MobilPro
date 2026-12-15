@@ -16,6 +16,9 @@ final class RetirosMercaderia
     /** @var array<string, bool> */
     private static array $cacheProveedor = [];
 
+    /** @var array<string, bool> */
+    private static array $cacheCuenta = [];
+
     public static function migrada(?string $conexion = null): bool
     {
         $conexion ??= DB::getDefaultConnection();
@@ -35,9 +38,20 @@ final class RetirosMercaderia
             && DB::connection($conexion)->getSchemaBuilder()->hasColumn('retiro_rendiciones', 'proveedor_id');
     }
 
+    /** ¿La compra con proveedor queda también en la cuenta del proveedor? (migración 2026_12_29_190000) */
+    public static function conCuentaProveedor(?string $conexion = null): bool
+    {
+        $conexion ??= DB::getDefaultConnection();
+        $clave = $conexion.'|'.DB::connection($conexion)->getDatabaseName();
+
+        return self::$cacheCuenta[$clave] ??= self::conProveedor($conexion)
+            && DB::connection($conexion)->getSchemaBuilder()->hasColumn('retiro_rendiciones', 'proveedor_pago_id');
+    }
+
     public static function olvidar(): void
     {
         self::$cache = [];
         self::$cacheProveedor = [];
+        self::$cacheCuenta = [];
     }
 }

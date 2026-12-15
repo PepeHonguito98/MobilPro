@@ -12,7 +12,6 @@ use App\Models\JornadaCajaMedio;
 use App\Models\Marca;
 use App\Models\MedioPago;
 use App\Models\OrdenReparacion;
-use App\Models\Proveedor;
 use App\Models\RetiroCaja;
 use App\Models\RetiroRendicion;
 use App\Models\User;
@@ -209,7 +208,8 @@ class JornadaController extends Controller
     public function compra(Request $request, RetiroCaja $retiro): RedirectResponse
     {
         $d = $request->validate([
-            'lineas' => ['required', 'array', 'min:1', 'max:20'],
+            'lineas' => ['present', 'array', 'max:20'],
+            'vuelto' => ['nullable', 'string', 'max:20'],
             'lineas.*.articulo_inventario_id' => ['required', 'integer'],
             'lineas.*.cantidad' => ['required', 'integer'],
             'lineas.*.importe' => ['required', 'string', 'max:20'],
@@ -217,9 +217,20 @@ class JornadaController extends Controller
             'lineas.*.prueba' => ['nullable', 'boolean'],
             'lineas.*.proveedor_id' => ['nullable', 'integer'],
         ], ['lineas.*.articulo_inventario_id.required' => 'Elegí el artículo comprado.', 'lineas.*.importe.required' => 'Escribí cuánto se pagó.']);
-        Retiros::registrarCompra($retiro, $d['lineas'], $request->user());
+        Retiros::registrarCompra($retiro, $d['lineas'], $request->user(), $d['vuelto'] ?? null);
+        $rendido = $retiro->fresh()->estado() === 'rendido';
 
-        return back()->with('success', 'Compra cargada: entró al inventario.');
+        return back()->with('success', ($d['lineas'] === [] ? 'Vuelto registrado: volvió a la caja.' : 'Compra cargada: entró al inventario.')
+            .($rendido ? ' El retiro quedó rendido.' : ''));
+    }
+
+    /** Socio: revierte un vuelto devuelto a la caja por error. */
+    public function revertirDevolucion(Request $request, RetiroRendicion $devolucion): RedirectResponse
+    {
+        $d = $request->validate(['motivo' => ['required', 'string', 'max:255']]);
+        Retiros::revertirDevolucion($devolucion, $d['motivo'], $request->user());
+
+        return back()->with('success', 'Vuelto revertido: salió otra vez de la caja y el retiro queda con eso por rendir.');
     }
 
     /** Alta rápida del artículo comprado (mismas reglas que el alta del inventario; nace con stock 0). */
@@ -282,11 +293,6 @@ class JornadaController extends Controller
     /** @return array<string, mixed> */
     private static function retiro(RetiroCaja $r, User $u): array
     {
-        $compras = $r->rendiciones->where('tipo', RetiroRendicion::MERCADERIA);
-        $revertidas = $compras->pluck('revierte_id')->filter()->all();
-        $idsProveedor = $compras->pluck('proveedor_id')->filter()->unique()->all();
-        $proveedores = $idsProveedor === [] ? [] : Proveedor::query()->whereIn('id', $idsProveedor)->pluck('nombre', 'id')->all();
-        $comprado = $compras->reduce(fn (string $t, RetiroRendicion $c) => Dinero::sumar($t, Dinero::normalizar($c->getRawOriginal('importe'))), '0.00');
         $cargadoPor = $r->movimiento()->value('user_id');
         $importe = self::importe($r->getRawOriginal('importe'));
 
@@ -294,15 +300,8 @@ class JornadaController extends Controller
             'id' => $r->id, 'fecha' => $r->fecha->format('d/m/Y H:i'), 'responsable' => $r->responsable?->name, 'importe' => $importe,
             'cargado_por' => $cargadoPor !== null && (int) $cargadoPor !== (int) $r->user_id ? User::query()->whereKey($cargadoPor)->value('name') : null,
             'motivo' => $r->motivo, 'comprobante' => $r->comprobante !== null, 'estado' => $r->estado(),
-            'comprado' => $comprado, 'falta' => Dinero::restar($importe, $comprado),
             'puede_cargar_compra' => $r->estado() === 'pendiente' && ((int) $r->user_id === $u->id || $u->can('caja.supervisar')),
-            'compras' => $compras->whereNull('revierte_id')->map(fn (RetiroRendicion $c) => [
-                'proveedor' => $c->proveedor_id !== null ? ($proveedores[$c->proveedor_id] ?? null) : null,
-                'id' => $c->id, 'articulo' => $c->articulo ? Stock::nombre($c->articulo) : '—', 'cantidad' => (int) $c->cantidad,
-                'importe' => Dinero::normalizar($c->getRawOriginal('importe')), 'en_orden' => $c->orden_repuesto_id !== null,
-                'revertida' => in_array($c->id, $revertidas, true),
-            ])->values(),
-        ];
+        ] + Retiros::resumen($r);
     }
 
     private static function importe(mixed $valor): ?string

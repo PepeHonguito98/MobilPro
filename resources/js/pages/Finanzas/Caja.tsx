@@ -21,7 +21,7 @@ import AdminLayout from '@/layouts/AdminLayout';
 import { SoloAvanzado, useAvanzado } from '@/lib/modo';
 import { usePuede } from '@/lib/permisos';
 import { moneda } from '@/types/clientes';
-import type { MovimientoCaja, Opcion, ResumenCaja, SaldoMedio } from '@/types/finanzas';
+import type { MovimientoCaja, Opcion, ResumenCaja, RetiroEnCaja, SaldoMedio } from '@/types/finanzas';
 import type { Paginado } from '@/types/inventario';
 import { soloImporte } from '@/lib/importe';
 
@@ -224,6 +224,7 @@ export default function Caja({ filtros, movimientos, totales, resumen, saldos, o
                                             {m.usuario && ` · ${m.usuario}`}
                                         </p>
                                         {m.observaciones && <p className="text-xs text-gray-600">{m.observaciones}</p>}
+                                        {m.retiro && <DetalleRetiro retiro={m.retiro} />}
                                     </div>
                                     <div className="flex shrink-0 items-center gap-3">
                                         <Importe valor={m.importe} signo={m.sentido} fuerte />
@@ -588,5 +589,31 @@ function ModalAvatarCaja({ movimiento, accion, onClose }: { movimiento: Movimien
                 </div>
             </div>
         </Modal>
+    );
+}
+
+/** Qué pasó con un retiro del personal: lo comprado (entra al inventario, no mueve la caja), el vuelto y lo que falta. */
+function DetalleRetiro({ retiro }: { retiro: RetiroEnCaja }) {
+    const compras = (retiro.compras ?? []).filter((c) => !c.revertida);
+    const devuelto = Number(retiro.devuelto ?? 0);
+    const estado =
+        retiro.estado === 'rendido' ? 'Rendido' : retiro.estado === 'anulado' ? 'Anulado' : `Falta rendir ${moneda(retiro.falta ?? '0')}`;
+    return (
+        <div className="mt-0.5 text-xs text-gray-600">
+            {compras.map((c) => (
+                <p key={c.id}>
+                    Compró {c.cantidad} × {c.articulo}
+                    {c.proveedor && ` a ${c.proveedor}`} · {moneda(c.importe)}
+                </p>
+            ))}
+            <p>
+                {devuelto > 0 && `Vuelto a la caja ${moneda(retiro.devuelto ?? '0')} · `}
+                <span className={retiro.estado === 'pendiente' ? 'font-medium text-amber-700' : ''}>{estado}</span>
+                {' · '}
+                <Link href={route('panel.caja_dia.index')} className="text-brand-700 hover:underline">
+                    Ver en Caja del día
+                </Link>
+            </p>
+        </div>
     );
 }

@@ -34,10 +34,21 @@ export type CuentaCobro = {
 /** Saldo de un medio de pago (caja). */
 export type SaldoMedio = { medio: string; nombre: string; saldo: string };
 
+export type RetiroEnCaja = {
+    id: number;
+    estado: 'pendiente' | 'rendido' | 'anulado';
+    comprado?: string;
+    devuelto?: string;
+    falta?: string;
+    compras?: { id: number; articulo: string; cantidad: number; importe: string; proveedor: string | null; revertida: boolean }[];
+};
+
 export type MovimientoCaja = {
     id: number;
     /** Venta de origen, si el usuario puede abrirla (el concepto lleva a ella). */
     venta?: { id: number; numero: string; eliminada: boolean; abrible: boolean } | null;
+    /** Retiro del personal: lo comprado (no mueve la caja), el vuelto y lo que falta rendir. */
+    retiro?: RetiroEnCaja | null;
     fecha: string;
     tipo: string;
     tipo_texto: string;

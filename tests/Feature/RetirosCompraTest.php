@@ -7,9 +7,11 @@
  */
 
 use App\Models\ArticuloInventario;
+use App\Models\CajaMovimiento;
 use App\Models\GastoCategoria;
 use App\Models\InventarioMovimiento;
 use App\Models\Proveedor;
+use App\Models\ProveedorMovimiento;
 use App\Models\RetiroCaja;
 use App\Models\RetiroRendicion;
 use App\Models\User;
@@ -18,7 +20,9 @@ use App\Support\Finanzas\Contabilidad;
 use App\Support\Finanzas\Costos;
 use App\Support\Finanzas\Invariantes;
 use App\Support\Finanzas\Tesoreria;
+use App\Support\Tesoreria\Retiros;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 beforeEach(function () {
     $this->sinRolImplicito();
@@ -49,9 +53,16 @@ function rcpRetiro(User $responsable, string $importe = '20000'): RetiroCaja
     return RetiroCaja::query()->latest('id')->firstOrFail();
 }
 
-function rcpComprar(User $u, RetiroCaja $r, array $lineas): mixed
+function rcpComprar(User $u, RetiroCaja $r, array $lineas, ?string $vuelto = null): mixed
 {
-    return rcpComo($u)->post(route('panel.caja_dia.retiros.compra', $r), ['lineas' => $lineas]);
+    return rcpComo($u)->post(route('panel.caja_dia.retiros.compra', $r), ['lineas' => $lineas, 'vuelto' => $vuelto]);
+}
+
+/** Saldo neto de una cuenta contable (debe − haber). */
+function rcpSaldoCuenta(string $clave): float
+{
+    return (float) DB::table('asiento_lineas as l')->join('cuentas_contables as c', 'c.id', '=', 'l.cuenta_id')->where('c.clave', $clave)
+        ->selectRaw('COALESCE(SUM(l.debe - l.haber), 0) AS s')->value('s');
 }
 
 function rcpConsistente(): void
@@ -152,7 +163,7 @@ test('solo quien se llevó el dinero o un socio cargan lo comprado, sin pasar lo
     expect($this->modulo->fresh()->stock)->toBe(3);
 });
 
-test('el socio rinde lo que falta; si lo comprado cubre todo, solo cierra la rendición', function () {
+test('el socio rinde lo que falta; si lo comprado cubre todo, el retiro queda rendido solo', function () {
     $categoria = GastoCategoria::query()->where('activo', true)->firstOrFail();
     $r = rcpRetiro($this->tecnico, '10000');
     rcpComprar($this->tecnico, $r, [['articulo_inventario_id' => $this->modulo->id, 'cantidad' => 1, 'importe' => '7000']])->assertSessionHasNoErrors();
@@ -165,8 +176,9 @@ test('el socio rinde lo que falta; si lo comprado cubre todo, solo cierra la ren
 
     $r2 = rcpRetiro($this->tecnico, '5000');
     rcpComprar($this->tecnico, $r2, [['articulo_inventario_id' => $this->modulo->id, 'cantidad' => 1, 'importe' => '5000']])->assertSessionHasNoErrors();
-    rcpComo($this->socio)->post(route('panel.caja_dia.retiros.rendir', $r2), ['lineas' => []])->assertSessionHasNoErrors();
+    // Lo comprado cubre todo el retiro: queda rendido sin paso del socio.
     expect($r2->fresh()->estado())->toBe('rendido');
+    rcpComo($this->socio)->post(route('panel.caja_dia.retiros.rendir', $r2), ['lineas' => []])->assertSessionHasErrors();
     rcpConsistente();
 });
 
@@ -241,4 +253,98 @@ test('desde Caja del día se buscan y dan de alta proveedores sin duplicar; el a
     $asistente = e17Usuario('asistente');
     rcpComo($asistente)->getJson(route('panel.caja_dia.proveedores.opciones'))->assertForbidden();
     rcpComo($asistente)->postJson(route('panel.caja_dia.proveedores.rapido'), ['nombre' => 'Otro'])->assertForbidden();
+});
+
+test('compra con proveedor y vuelto: el vuelto vuelve a la caja, el retiro queda rendido y el proveedor ve compra y pago', function () {
+    $proveedor = Proveedor::create(['nombre' => 'CASA DEL MODULO', 'activo' => true]);
+    $r = rcpRetiro($this->tecnico, '20000');
+    $salidasAntes = CajaMovimiento::query()->where('sentido', -1)->count();
+
+    rcpComprar($this->tecnico, $r, [['articulo_inventario_id' => $this->modulo->id, 'cantidad' => 1, 'importe' => '15000', 'proveedor_id' => $proveedor->id]], '5000')
+        ->assertSessionHasNoErrors();
+
+    $vuelto = CajaMovimiento::query()->where('tipo', 'rendicion_fondos')->sole();
+    expect(Dinero::normalizar($vuelto->getRawOriginal('importe')))->toBe('5000.00')
+        ->and($vuelto->medio)->toBe('efectivo')
+        ->and($r->fresh()->estado())->toBe('rendido')
+        ->and(CajaMovimiento::query()->where('sentido', -1)->count())->toBe($salidasAntes)
+        ->and(Costos::actual('articulo', $this->modulo->id))->toBe('6000.00')
+        ->and($this->modulo->fresh()->stock)->toBe(3);
+
+    $movs = ProveedorMovimiento::query()->where('proveedor_id', $proveedor->id)->orderBy('id')->get();
+    expect($movs->pluck('tipo')->all())->toBe(['compra', 'pago'])
+        ->and($movs[1]->medio)->toBeNull()
+        ->and(Tesoreria::saldoProveedor($proveedor->id)['deuda'])->toBe('0.00');
+    $fila = RetiroRendicion::query()->where('tipo', 'mercaderia')->sole();
+    expect($fila->proveedor_compra_id)->toBe($movs[0]->id)->and($fila->proveedor_pago_id)->toBe($movs[1]->id);
+
+    // Contabilidad: neto, Mercaderías contra Fondos a rendir (sin asiento duplicado de la fila del retiro).
+    Contabilidad::sincronizar();
+    foreach (['balance', 'reversiones', 'caja', 'proveedores'] as $control) {
+        expect(Invariantes::$control()['estado'])->toBe('ok', $control);
+    }
+    expect(DB::table('asientos')->where('origen_clave', "rendicion:{$fila->id}")->exists())->toBeFalse()
+        ->and(rcpSaldoCuenta('mercaderias'))->toBe(15000.0)
+        ->and(rcpSaldoCuenta('proveedores'))->toBe(0.0)
+        ->and(rcpSaldoCuenta('fondos_a_rendir'))->toBe(0.0);
+
+    // Finanzas › Caja: la fila del retiro trae lo comprado, el vuelto y el estado.
+    rcpComo($this->socio)->get(route('panel.finanzas.caja'))->assertInertia(fn ($p) => $p
+        ->where('movimientos.data', fn ($data) => collect($data)->contains(fn ($m) => ($m['retiro']['estado'] ?? null) === 'rendido'
+            && $m['retiro']['compras'][0]['proveedor'] === 'CASA DEL MODULO' && $m['retiro']['devuelto'] === '5000.00')));
+});
+
+test('solo el vuelto: entra a la caja y, si no cubre todo, el socio rinde el resto; no se pasa de lo retirado', function () {
+    $categoria = GastoCategoria::query()->where('activo', true)->firstOrFail();
+    $r = rcpRetiro($this->tecnico, '10000');
+
+    rcpComprar($this->tecnico, $r, [])->assertSessionHasErrors('lineas');
+    rcpComprar($this->tecnico, $r, [], '10000,01')->assertSessionHasErrors('lineas');
+    rcpComprar($this->tecnico, $r, [], '4000')->assertSessionHasNoErrors();
+    expect($r->fresh()->estado())->toBe('pendiente');
+    rcpComprar($this->tecnico, $r, [['articulo_inventario_id' => $this->modulo->id, 'cantidad' => 1, 'importe' => '5000']], '1500')
+        ->assertSessionHasErrors('lineas'); // quedan 6000
+
+    rcpComo($this->socio)->post(route('panel.caja_dia.retiros.rendir', $r), ['lineas' => [['tipo' => 'gasto', 'importe' => '6000', 'categoria_id' => $categoria->id]]])
+        ->assertSessionHasNoErrors();
+    expect($r->fresh()->estado())->toBe('rendido');
+    rcpConsistente();
+});
+
+test('revertir el vuelto (socio) lo saca otra vez de la caja y el retiro vuelve a pendiente', function () {
+    $r = rcpRetiro($this->tecnico, '5000');
+    rcpComprar($this->tecnico, $r, [], '5000')->assertSessionHasNoErrors();
+    expect($r->fresh()->estado())->toBe('rendido');
+    $devolucion = RetiroRendicion::query()->where('tipo', 'devolucion')->sole();
+
+    rcpComo($this->tecnico)->post(route('panel.caja_dia.devoluciones.revertir', $devolucion), ['motivo' => 'Me equivoqué'])->assertForbidden();
+    rcpComo($this->socio)->post(route('panel.caja_dia.devoluciones.revertir', $devolucion), ['motivo' => 'No devolvió nada'])->assertSessionHasNoErrors();
+
+    expect($r->fresh()->estado())->toBe('pendiente')
+        ->and(CajaMovimiento::query()->where('tipo', 'rendicion_fondos')->sole()->reversion()->exists())->toBeTrue()
+        ->and(Retiros::rendidoParcial($r->fresh()))->toBe('0.00');
+    rcpComo($this->socio)->post(route('panel.caja_dia.devoluciones.revertir', $devolucion), ['motivo' => 'Otra vez'])->assertSessionHasErrors('motivo');
+    rcpConsistente();
+});
+
+test('revertir la compra con proveedor revierte su compra y su pago; desde Proveedores no se revierte suelta', function () {
+    $proveedor = Proveedor::create(['nombre' => 'CASA DEL MODULO', 'activo' => true]);
+    $r = rcpRetiro($this->tecnico, '20000');
+    rcpComprar($this->tecnico, $r, [['articulo_inventario_id' => $this->modulo->id, 'cantidad' => 1, 'importe' => '15000', 'proveedor_id' => $proveedor->id]])
+        ->assertSessionHasNoErrors();
+    $fila = RetiroRendicion::query()->where('tipo', 'mercaderia')->sole();
+
+    expect(fn () => Tesoreria::revertirProveedor(ProveedorMovimiento::findOrFail($fila->proveedor_pago_id), 'Desde proveedores', $this->socio))
+        ->toThrow(ValidationException::class);
+
+    rcpComo($this->socio)->post(route('panel.caja_dia.compras.revertir', $fila), ['motivo' => 'Cargado por error'])->assertSessionHasNoErrors();
+    expect(ProveedorMovimiento::query()->where('proveedor_id', $proveedor->id)->where('tipo', 'reversion')->count())->toBe(2)
+        ->and(Tesoreria::saldoProveedor($proveedor->id)['deuda'])->toBe('0.00')
+        ->and($this->modulo->fresh()->stock)->toBe(2);
+
+    Contabilidad::sincronizar();
+    foreach (['balance', 'reversiones', 'caja', 'proveedores'] as $control) {
+        expect(Invariantes::$control()['estado'])->toBe('ok', $control);
+    }
+    expect(rcpSaldoCuenta('mercaderias'))->toBe(0.0)->and(rcpSaldoCuenta('fondos_a_rendir'))->toBe(20000.0);
 });

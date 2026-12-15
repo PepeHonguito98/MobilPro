@@ -65,6 +65,7 @@ type Jornada = {
     con_ajuste: boolean;
     eventos: Evento[];
 };
+type Devolucion = { id: number; importe: string; revertida: boolean };
 type Compra = { id: number; articulo: string; cantidad: number; importe: string; en_orden: boolean; revertida: boolean; proveedor: string | null };
 
 /** Acciones de cada retiro (cargar lo comprado, rendir, anular): botones chicos. */
@@ -83,9 +84,11 @@ type Retiro = {
     /** Quien lo cargó, si no es el responsable. */
     cargado_por: string | null;
     comprado: string;
+    devuelto: string;
     falta: string;
     puede_cargar_compra: boolean;
     compras: Compra[];
+    devoluciones: Devolucion[];
 };
 type MedioCierre = {
     id: number;
@@ -159,11 +162,18 @@ export default function CajaDelDia(props: Props) {
         props.compras &&
         r.puede_cargar_compra && (
             <button type="button" onClick={() => setComprar(r)} className={botonAccion}>
-                Cargar lo comprado
+                Cargar compra y vuelto
             </button>
         );
-    const revertirCompra = (c: Compra) =>
-        setMotivo({
+    const revertirCompra = (c: Compra | { vuelto: Devolucion }) =>
+        'vuelto' in c
+            ? setMotivo({
+                  titulo: 'Revertir el vuelto',
+                  url: route('panel.caja_dia.devoluciones.revertir', c.vuelto.id),
+                  boton: 'Revertir',
+                  texto: `Vuelto de ${moneda(c.vuelto.importe)}. Sale otra vez de la caja (con una reversión) y el retiro queda con eso por rendir.`,
+              })
+            : setMotivo({
             titulo: 'Revertir compra',
             url: route('panel.caja_dia.compras.revertir', c.id),
             boton: 'Revertir',
@@ -706,7 +716,7 @@ function ListaRetiros({
 }: {
     retiros: Retiro[];
     acciones?: (r: Retiro) => React.ReactNode;
-    onRevertir?: (c: Compra) => void;
+    onRevertir?: (c: Compra | { vuelto: Devolucion }) => void;
 }) {
     if (retiros.length === 0) return <p className="text-sm text-gray-500">No hay retiros.</p>;
     return (
@@ -735,7 +745,7 @@ function ListaRetiros({
                                 </>
                             )}
                         </p>
-                        {r.compras.length > 0 && (
+                        {(r.compras.length > 0 || r.devoluciones.length > 0) && (
                             <ul className="mt-1 space-y-0.5 text-xs text-gray-600">
                                 {r.compras.map((c) => (
                                     <li key={c.id} className={c.revertida ? 'line-through' : ''}>
@@ -743,8 +753,23 @@ function ListaRetiros({
                                         {c.proveedor && ` · a ${c.proveedor}`}
                                         {c.en_orden && ' · usado en una orden'}
                                         {c.revertida && ' (revertida)'}
-                                        {!c.revertida && r.estado === 'pendiente' && onRevertir && (
+                                        {!c.revertida && r.estado !== 'anulado' && onRevertir && (
                                             <button type="button" onClick={() => onRevertir(c)} className="ml-2 font-medium text-red-700 no-underline hover:underline">
+                                                Revertir
+                                            </button>
+                                        )}
+                                    </li>
+                                ))}
+                                {r.devoluciones.map((d) => (
+                                    <li key={`v${d.id}`} className={d.revertida ? 'line-through' : ''}>
+                                        Devolvió a la caja {moneda(d.importe)}
+                                        {d.revertida && ' (revertido)'}
+                                        {!d.revertida && r.estado !== 'anulado' && onRevertir && (
+                                            <button
+                                                type="button"
+                                                onClick={() => onRevertir({ vuelto: d })}
+                                                className="ml-2 font-medium text-red-700 no-underline hover:underline"
+                                            >
                                                 Revertir
                                             </button>
                                         )}
@@ -877,8 +902,8 @@ function ModalRendir({ retiro, categorias, onClose }: { retiro: Retiro; categori
             <div className="space-y-3 text-sm">
                 <p>
                     {retiro.responsable} retiró {moneda(retiro.importe)} el {retiro.fecha}: «{retiro.motivo}».{' '}
-                    {Number(retiro.comprado) > 0
-                        ? `Ya cargó compras por ${moneda(retiro.comprado)}: la rendición tiene que sumar lo que falta, ${moneda(retiro.falta)}.`
+                    {Number(retiro.importe) - Number(retiro.falta) > 0.005
+                        ? `Ya se cargaron ${moneda((Number(retiro.importe) - Number(retiro.falta)).toFixed(2))} entre compras y vuelto: la rendición tiene que sumar lo que falta, ${moneda(retiro.falta)}.`
                         : 'La rendición tiene que sumar lo retirado.'}
                 </p>
                 {sinResto && <p className="text-emerald-700">Lo comprado cubre todo el retiro: solo falta cerrar la rendición.</p>}

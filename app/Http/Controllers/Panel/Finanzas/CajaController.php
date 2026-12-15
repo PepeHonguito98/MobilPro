@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\CajaMovimiento;
 use App\Models\CuentaFinanciera;
 use App\Models\MedioPago;
+use App\Models\RetiroCaja;
 use App\Models\User;
 use App\Models\Venta;
 use App\Support\Avatar\CuentasFinancieras;
@@ -17,6 +18,8 @@ use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
 use App\Support\Demo\ModoDemo;
 use App\Support\Esquema\Etapa1Tesoreria;
+use App\Support\Esquema\EtapaBCaja;
+use App\Support\Esquema\RetirosMercaderia;
 use App\Support\Estadisticas\Periodo;
 use App\Support\Finanzas\Caja;
 use App\Support\Finanzas\Indicadores;
@@ -24,6 +27,7 @@ use App\Support\Finanzas\Informes;
 use App\Support\Finanzas\ResumenCaja;
 use App\Support\Finanzas\Tesoreria;
 use App\Support\Tesoreria\Cuentas;
+use App\Support\Tesoreria\Retiros;
 use App\Support\Ventas\HistorialVentas;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -70,6 +74,12 @@ class CajaController extends Controller
         $estadosAvatar = $avatar ? MovimientosCaja::estados($pagina->getCollection()) : [];
         // Movimientos de una venta: enlace a la venta, solo si el usuario puede abrirla (si no, daría 403). Una venta en
         // la papelera del MODO AVATAR no se abre desde Ventas: con el modo encendido, el enlace va a su registro.
+        // Retiros del personal de la página: qué se compró, el vuelto y lo que falta rendir (la compra no mueve la caja).
+        $idsRetiro = $pagina->getCollection()->where('tipo', 'retiro_personal')->pluck('id')->all();
+        $retiros = $idsRetiro === [] || ! EtapaBCaja::migrada() ? collect() : RetiroCaja::query()
+            ->with(RetirosMercaderia::migrada() ? ['rendiciones.articulo'] : [])->whereIn('caja_movimiento_id', $idsRetiro)->get()
+            ->mapWithKeys(fn (RetiroCaja $r) => [(int) $r->caja_movimiento_id => ['id' => $r->id, 'estado' => $r->estado()]
+                + (RetirosMercaderia::migrada() ? Retiros::resumen($r) : [])]);
         $tipoVenta = (new Venta)->getMorphClass();
         $idsVenta = $pagina->getCollection()->where('origen_type', $tipoVenta)->pluck('origen_id')->map(fn ($id) => (int) $id)->unique()->values()->all();
         $abribles = $request->user()->can('ventas.ver') ? HistorialVentas::abribles($idsVenta, $request->user()) : [];
@@ -87,6 +97,7 @@ class CajaController extends Controller
                 'concepto' => $m->concepto, 'observaciones' => $m->observaciones, 'usuario' => $m->usuario?->name, 'estado' => $m->estado(),
                 'cuenta' => ($m->getAttributes()['cuenta_financiera_id'] ?? null) === null ? null : ($cuentas[$m->cuenta_financiera_id] ?? null),
                 'venta' => $m->origen_type === $tipoVenta ? ($ventas[(int) $m->origen_id] ?? null) : null,
+                'retiro' => $retiros[$m->id] ?? null,
                 'historico' => (bool) $m->historico, 'sin_orden' => isset($sinOrden[$m->id]), 'anulable' => in_array($m->tipo, Tesoreria::MANUALES, true) && $m->estado() === 'vigente',
                 // MODO AVATAR: además, si se puede pasar a otra cuenta del mismo medio (cobros y devoluciones).
                 'avatar' => isset($estadosAvatar[$m->id]) ? $estadosAvatar[$m->id] + [

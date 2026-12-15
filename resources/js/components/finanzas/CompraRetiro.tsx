@@ -2,7 +2,9 @@
  * «Cargar lo comprado» con un retiro de caja: cada línea es un artículo del inventario (o uno nuevo, con alta rápida),
  * cantidad e importe pagado. Entra al stock y, si se elige una orden, se usa en ella con el costo real de la compra.
  * No cambia el costo actual del artículo. Lo carga quien se llevó el dinero (o un socio).
- * Cada línea puede llevar el proveedor al que se le compró (uno existente o uno nuevo, por nombre).
+ * Cada línea puede llevar el proveedor al que se le compró (uno existente o uno nuevo, por nombre): queda también en su
+ * cuenta, pagada con el retiro. El vuelto vuelve a la caja en el acto; si compras y vuelto cubren todo, el retiro queda
+ * rendido.
  */
 import { useForm } from '@inertiajs/react';
 import { Trash2 } from 'lucide-react';
@@ -54,12 +56,18 @@ export default function ModalCompraRetiro({
 }) {
     const [lineas, setLineas] = useState<Linea[]>([lineaVacia()]);
     const [altaEn, setAltaEn] = useState<number | null>(null);
-    const form = useForm<{ lineas: { articulo_inventario_id: number | null; cantidad: string; importe: string; orden_id: string | null; prueba: boolean; proveedor_id: number | null }[] }>({
-        lineas: [],
-    });
+    const [vuelto, setVuelto] = useState('');
+    const form = useForm<{
+        lineas: { articulo_inventario_id: number | null; cantidad: string; importe: string; orden_id: string | null; prueba: boolean; proveedor_id: number | null }[];
+        vuelto: string;
+    }>({ lineas: [], vuelto: '' });
     const errores = form.errors as Record<string, string>;
     const cambiar = (i: number, c: Partial<Linea>) => setLineas((ls) => ls.map((l, j) => (j === i ? { ...l, ...c } : l)));
-    const total = lineas.reduce((s, l) => s + (Number(l.importe.replace(',', '.')) || 0), 0);
+    const comprado = lineas.reduce((s, l) => s + (Number(l.importe.replace(',', '.')) || 0), 0);
+    const montoVuelto = Number(vuelto.replace(',', '.')) || 0;
+    const total = comprado + montoVuelto;
+    const resto = Number(retiro.falta) - total;
+    const sinNada = lineas.length === 0 && montoVuelto <= 0;
 
     const guardar = () => {
         form.transform(() => ({
@@ -71,16 +79,17 @@ export default function ModalCompraRetiro({
                 prueba: l.orden_id !== '' && l.prueba,
                 proveedor_id: l.proveedor?.id ?? null,
             })),
+            vuelto,
         }));
         form.post(route('panel.caja_dia.retiros.compra', retiro.id), { preserveScroll: true, onSuccess: onClose });
     };
 
     return (
-        <Modal abierto titulo="Cargar lo comprado con el retiro" onClose={onClose}>
+        <Modal abierto titulo="Cargar lo comprado y el vuelto" onClose={onClose}>
             <div className="space-y-3 text-sm">
                 <p className="text-gray-600">
                     Retiro de {retiro.responsable} por {moneda(retiro.importe)} («{retiro.motivo}»). Quedan {moneda(retiro.falta)} sin rendir. Lo que cargues entra
-                    al inventario; si lo usás en una orden, queda en la orden con lo que pagaste.
+                    al inventario; si lo usás en una orden, queda en la orden con lo que pagaste. El vuelto vuelve a la caja.
                 </p>
                 {Object.entries(errores).map(([k, v]) => (
                     <p key={k} role="alert" className="text-red-700">
@@ -176,18 +185,39 @@ export default function ModalCompraRetiro({
                         )}
                     </div>
                 ))}
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center gap-3">
                     <button type="button" className="text-xs font-medium text-brand-700 hover:underline" onClick={() => setLineas((ls) => [...ls, lineaVacia()])}>
-                        + Agregar otro artículo
+                        + Agregar {lineas.length === 0 ? 'un' : 'otro'} artículo
                     </button>
-                    <span className={total > Number(retiro.falta) + 0.005 ? 'text-red-700' : 'text-gray-700'}>Total: {moneda(total.toFixed(2))}</span>
+                    {lineas.length > 0 && (
+                        <button type="button" className="text-xs font-medium text-gray-600 hover:underline" onClick={() => setLineas([])}>
+                            Sin compras: solo el vuelto
+                        </button>
+                    )}
+                </div>
+                <div className="rounded-lg border border-gray-200 p-3">
+                    <Campo label="Vuelto que devolvés a la caja (efectivo)" error={errores.vuelto}>
+                        <input inputMode="decimal" value={vuelto} onChange={(e) => setVuelto(soloImporte(e.target.value))} placeholder="0" className={inputClase} />
+                    </Campo>
+                </div>
+                <div className="space-y-0.5 text-right">
+                    <p className={resto < -0.005 ? 'text-red-700' : 'text-gray-700'}>
+                        Comprado {moneda(comprado.toFixed(2))} + vuelto {moneda(montoVuelto.toFixed(2))} = {moneda(total.toFixed(2))}
+                    </p>
+                    {resto < -0.005 ? (
+                        <p className="text-red-700">Pasa lo que queda sin rendir ({moneda(retiro.falta)}).</p>
+                    ) : Math.abs(resto) < 0.005 ? (
+                        <p className="font-medium text-emerald-700">Con esto el retiro queda rendido.</p>
+                    ) : (
+                        <p className="text-gray-500">Quedan {moneda(resto.toFixed(2))} sin rendir: los rinde un socio.</p>
+                    )}
                 </div>
                 <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">
                     <button type="button" onClick={onClose} className={botonSecundario}>
                         Cancelar
                     </button>
-                    <button type="button" className={botonPrimario} disabled={form.processing || lineas.some((l) => l.articulo === null)} onClick={guardar}>
-                        {form.processing ? 'Guardando…' : 'Cargar al inventario'}
+                    <button type="button" className={botonPrimario} disabled={form.processing || sinNada || lineas.some((l) => l.articulo === null)} onClick={guardar}>
+                        {form.processing ? 'Guardando…' : lineas.length === 0 ? 'Registrar el vuelto' : 'Guardar'}
                     </button>
                 </div>
             </div>

@@ -101,7 +101,7 @@ export default function Inicio({ fecha, panel, demo, retiros_por_rendir = 0 }: P
                         cargalo para que entre al inventario (o a la orden).
                     </p>
                     <Link href={route('panel.caja_dia.index')} className={botonSecundario}>
-                        Cargar lo comprado
+                        Cargar compra y vuelto
                     </Link>
                 </div>
             )}

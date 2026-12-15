@@ -3,10 +3,12 @@
 namespace App\Support\Tesoreria;
 
 use App\Models\ArticuloInventario;
+use App\Models\CajaMovimiento;
 use App\Models\GastoCategoria;
 use App\Models\OrdenReparacion;
 use App\Models\OrdenRepuesto;
 use App\Models\Proveedor;
+use App\Models\ProveedorMovimiento;
 use App\Models\RetiroCaja;
 use App\Models\RetiroRendicion;
 use App\Models\User;
@@ -117,8 +119,8 @@ final class Retiros
             if ($r->estado() !== 'pendiente') {
                 throw ValidationException::withMessages(['motivo' => $r->estado() === 'anulado' ? 'El retiro ya estaba anulado.' : 'El retiro ya se rindió: no se anula.']);
             }
-            if (Dinero::comparar(self::comprado($r), '0') !== 0) {
-                throw ValidationException::withMessages(['motivo' => 'Con este retiro se cargaron compras: revertilas antes de anularlo.']);
+            if (Dinero::comparar(self::rendidoParcial($r), '0') !== 0) {
+                throw ValidationException::withMessages(['motivo' => 'Con este retiro se cargaron compras o vuelto: revertilos antes de anularlo.']);
             }
             if ($r->movimiento) {
                 Caja::revertir($r->movimiento, "Anulación del retiro: {$motivo}", $u, $r);
@@ -158,15 +160,15 @@ final class Retiros
             if ($r->estado() !== 'pendiente') {
                 throw ValidationException::withMessages(['lineas' => $r->estado() === 'anulado' ? 'El retiro está anulado.' : 'El retiro ya se rindió.']);
             }
-            // Lo comprado con el retiro (mercadería) ya está rendido: se rinde el resto.
-            $comprado = self::comprado($r);
+            // Lo comprado con el retiro y el vuelto que ya devolvió quien lo retiró ya están rendidos: se rinde el resto.
+            $comprado = self::rendidoParcial($r);
             $falta = Dinero::restar(Dinero::normalizar($r->getRawOriginal('importe')), $comprado);
             if ($plan === [] && Dinero::comparar($falta, '0') !== 0) {
                 throw ValidationException::withMessages(['lineas' => 'Indicá cómo se rinde el retiro.']);
             }
             if (Dinero::comparar($total, $falta) !== 0) {
                 throw ValidationException::withMessages(['lineas' => 'La rendición suma '.Dinero::formatear($total).' y falta rendir '.Dinero::formatear($falta)
-                    .(Dinero::esPositivo($comprado) ? ' (el retiro menos lo comprado, '.Dinero::formatear($comprado).')' : '').': tienen que coincidir.']);
+                    .(Dinero::esPositivo($comprado) ? ' (el retiro menos lo ya cargado, '.Dinero::formatear($comprado).')' : '').': tienen que coincidir.']);
             }
             $nombre = $r->responsable?->name ?? 'personal';
             foreach ($plan as [$tipo, $importe, $categoria]) {
@@ -182,17 +184,23 @@ final class Retiros
     }
 
     /**
-     * Carga lo comprado con un retiro pendiente: entra al inventario y, si se indica una orden, se usa en ella.
-     * Lo hace quien se llevó el dinero o un socio (caja.supervisar).
+     * Carga lo comprado con un retiro pendiente y el vuelto. Lo comprado entra al inventario y, si se indica una orden,
+     * se usa en ella; con proveedor, queda también en su cuenta como compra pagada con el retiro (compra y pago por el
+     * mismo importe, sin otra salida de caja). El vuelto vuelve a la caja en efectivo. Si compras y vuelto cubren todo
+     * el retiro, queda rendido. Lo hace quien se llevó el dinero o un socio (caja.supervisar).
      *
-     * @param  list<array{articulo_inventario_id: int|string, cantidad: int|string, importe: string, orden_id?: int|string|null, prueba?: bool}>  $lineas
+     * @param  list<array{articulo_inventario_id: int|string, cantidad: int|string, importe: string, orden_id?: int|string|null, prueba?: bool, proveedor_id?: int|string|null}>  $lineas
      */
-    public static function registrarCompra(RetiroCaja $retiro, array $lineas, User $u): void
+    public static function registrarCompra(RetiroCaja $retiro, array $lineas, User $u, ?string $vuelto = null): void
     {
         self::exigirCompras();
         self::exigirResponsable($retiro, $u);
         $plan = [];
         $total = '0.00';
+        $vuelto = $vuelto === null || trim($vuelto) === '' ? '0.00' : Dinero::desdeEntrada($vuelto);
+        if ($vuelto === null || Dinero::comparar($vuelto, '0') < 0) {
+            throw ValidationException::withMessages(['vuelto' => 'Escribí el vuelto que devolvés a la caja (o dejalo vacío).']);
+        }
         foreach (array_values($lineas) as $i => $l) {
             $articulo = ArticuloInventario::query()->find((int) ($l['articulo_inventario_id'] ?? 0))
                 ?? throw ValidationException::withMessages(["lineas.{$i}.articulo_inventario_id" => 'Elegí el artículo comprado (o cargalo como nuevo).']);
@@ -220,33 +228,68 @@ final class Retiros
             $plan[] = [$articulo, $cantidad, $importe, $orden, (bool) ($l['prueba'] ?? false), $proveedorId];
             $total = Dinero::sumar($total, $importe);
         }
-        if ($plan === []) {
-            throw ValidationException::withMessages(['lineas' => 'Cargá al menos un artículo comprado.']);
+        if ($plan === [] && ! Dinero::esPositivo($vuelto)) {
+            throw ValidationException::withMessages(['lineas' => 'Cargá lo comprado o el vuelto que devolvés.']);
         }
 
-        DB::transaction(function () use ($retiro, $plan, $total, $u) {
+        DB::transaction(function () use ($retiro, $plan, $total, $vuelto, $u) {
             $r = RetiroCaja::query()->lockForUpdate()->findOrFail($retiro->id);
             if ($r->estado() !== 'pendiente') {
                 throw ValidationException::withMessages(['lineas' => 'El retiro ya no está pendiente: no se le cargan compras.']);
             }
-            $disponible = Dinero::restar(Dinero::normalizar($r->getRawOriginal('importe')), self::comprado($r));
-            if (Dinero::comparar($total, $disponible) > 0) {
-                throw ValidationException::withMessages(['lineas' => 'Lo comprado suma '.Dinero::formatear($total).' y del retiro quedan '.Dinero::formatear($disponible).' sin rendir.']);
+            $importeRetiro = Dinero::normalizar($r->getRawOriginal('importe'));
+            $disponible = Dinero::restar($importeRetiro, self::rendidoParcial($r));
+            if (Dinero::comparar(Dinero::sumar($total, $vuelto), $disponible) > 0) {
+                throw ValidationException::withMessages(['lineas' => 'Lo comprado ('.Dinero::formatear($total).') más el vuelto ('.Dinero::formatear($vuelto)
+                    .') pasa lo que queda sin rendir del retiro, '.Dinero::formatear($disponible).'.']);
             }
+            $enCuenta = RetirosMercaderia::conCuentaProveedor();
             foreach ($plan as $i => [$articulo, $cantidad, $importe, $orden, $prueba, $proveedorId]) {
                 // Primero entra al stock; si va en una orden, sale de ahí con el costo real de la compra.
                 Stock::mover($articulo, $cantidad, 'ingreso_mercaderia', $r, $u, "Compra con el retiro #{$r->id}", "lineas.{$i}.cantidad");
                 $repuesto = $orden === null ? null : TallerOrden::usarRepuesto($orden, ['articulo_inventario_id' => $articulo->id, 'cantidad' => $cantidad,
                     'prueba' => $prueba, 'costo_compra' => bcdiv($importe, (string) $cantidad, 2), 'proveedor_id' => $proveedorId], $u);
+                $nombre = Stock::nombre($articulo);
+                $cuenta = $proveedorId !== null && $enCuenta ? self::enCuentaProveedor($r, $proveedorId, $importe, "{$cantidad} × {$nombre}", $u) : [];
                 RetiroRendicion::create(['retiro_id' => $r->id, 'tipo' => self::MERCADERIA, 'importe' => $importe, 'articulo_inventario_id' => $articulo->id,
                     'cantidad' => $cantidad, 'orden_repuesto_id' => $repuesto?->id, 'user_id' => $u->id, 'created_at' => now()]
-                    + ($proveedorId !== null ? ['proveedor_id' => $proveedorId] : []));
-                $nombre = Stock::nombre($articulo);
+                    + ($proveedorId !== null ? ['proveedor_id' => $proveedorId] : []) + $cuenta);
                 RegistroActividad::registrar('caja', 'compra_con_retiro', 'info',
                     "Compra con el retiro #{$r->id}: {$cantidad} × {$nombre} por ".Dinero::formatear($importe).($orden ? " (orden {$orden->numero})" : ''),
                     ['usuario' => $u, 'sujeto' => $r]);
             }
+            if (Dinero::esPositivo($vuelto)) {
+                $nombre = $r->responsable?->name ?? 'personal';
+                $caja = Caja::registrar(['tipo' => 'rendicion_fondos', 'importe' => $vuelto, 'medio' => Jornadas::EFECTIVO, 'referencia' => $r,
+                    'concepto' => Str::limit("Vuelto del retiro #{$r->id} ({$nombre})", 197)], $u);
+                RetiroRendicion::create(['retiro_id' => $r->id, 'tipo' => 'devolucion', 'importe' => $vuelto, 'caja_movimiento_id' => $caja->id,
+                    'user_id' => $u->id, 'created_at' => now()]);
+            }
+            // Compras y vuelto cubren todo lo retirado: el retiro queda rendido, sin paso del socio.
+            if (Dinero::comparar(self::rendidoParcial($r), $importeRetiro) === 0) {
+                $r->forceFill(['rendido_at' => now(), 'rendido_por' => $u->id])->save();
+            }
         });
+    }
+
+    /**
+     * Compra con el retiro a un proveedor: en su cuenta, compra y pago por el mismo importe (el pago sin medio ni
+     * movimiento de caja: el dinero ya salió con el retiro), imputado a esa compra. No registra costos ni stock.
+     *
+     * @return array{proveedor_compra_id: int, proveedor_pago_id: int}
+     */
+    private static function enCuentaProveedor(RetiroCaja $r, int $proveedorId, string $importe, string $detalle, User $u): array
+    {
+        $fecha = CuentaCorriente::fecha(null);
+        $compra = ProveedorMovimiento::create(['proveedor_id' => $proveedorId, 'tipo' => 'compra', 'fecha' => $fecha,
+            'descripcion' => Str::limit("Compra con el retiro de caja #{$r->id}: {$detalle}", 250, ''), 'importe' => $importe,
+            'efecto' => ProveedorMovimiento::TIPOS['compra']['efecto'], 'user_id' => $u->id, 'created_at' => now()]);
+        $pago = ProveedorMovimiento::create(['proveedor_id' => $proveedorId, 'tipo' => 'pago', 'fecha' => $fecha,
+            'descripcion' => "Pagado con el retiro de caja #{$r->id}", 'importe' => $importe, 'medio' => null,
+            'efecto' => ProveedorMovimiento::TIPOS['pago']['efecto'], 'user_id' => $u->id, 'created_at' => now()]);
+        Compras::imputar($pago, [['compra_id' => $compra->id, 'importe' => $importe]], $u);
+
+        return ['proveedor_compra_id' => $compra->id, 'proveedor_pago_id' => $pago->id];
     }
 
     /**
@@ -269,8 +312,8 @@ final class Retiros
             if (RetiroRendicion::query()->where('revierte_id', $c->id)->exists()) {
                 throw ValidationException::withMessages(['motivo' => 'Esta compra ya fue revertida.']);
             }
-            if ($r->estado() !== 'pendiente') {
-                throw ValidationException::withMessages(['motivo' => 'El retiro ya se rindió: la compra no se revierte.']);
+            if ($r->estado() === 'anulado') {
+                throw ValidationException::withMessages(['motivo' => 'El retiro está anulado.']);
             }
             if ($c->orden_repuesto_id !== null) {
                 $repuesto = OrdenRepuesto::query()->with('orden')->find($c->orden_repuesto_id);
@@ -282,9 +325,17 @@ final class Retiros
                 }
             }
             $articulo = ArticuloInventario::query()->findOrFail($c->articulo_inventario_id);
+            // En la cuenta del proveedor: primero el pago con el retiro, después la compra.
+            foreach ([$c->proveedor_pago_id, $c->proveedor_compra_id] as $idMovimiento) {
+                if ($idMovimiento !== null) {
+                    Tesoreria::revertirProveedor(ProveedorMovimiento::query()->findOrFail($idMovimiento), "Reversión de la compra con el retiro #{$r->id}: {$motivo}", $u, true);
+                }
+            }
             RetiroRendicion::create(['retiro_id' => $r->id, 'tipo' => self::MERCADERIA, 'importe' => Dinero::negar(Dinero::normalizar($c->getRawOriginal('importe'))),
                 'articulo_inventario_id' => $articulo->id, 'cantidad' => $c->cantidad, 'revierte_id' => $c->id, 'user_id' => $u->id, 'created_at' => now()]
-                + ($c->proveedor_id !== null ? ['proveedor_id' => $c->proveedor_id] : []));
+                + ($c->proveedor_id !== null ? ['proveedor_id' => $c->proveedor_id] : [])
+                + ($c->proveedor_compra_id !== null ? ['proveedor_compra_id' => $c->proveedor_compra_id, 'proveedor_pago_id' => $c->proveedor_pago_id] : []));
+            self::reabrir($r);
             Stock::mover($articulo, -(int) $c->cantidad, 'reversion_compra', $r, $u, "Reversión de la compra con el retiro #{$r->id}: {$motivo}", 'motivo');
             RegistroActividad::registrar('caja', 'compra_con_retiro_revertida', 'atencion',
                 "Compra revertida del retiro #{$r->id}: {$c->cantidad} × ".Stock::nombre($articulo).": {$motivo}", ['usuario' => $u, 'sujeto' => $r]);
@@ -299,6 +350,96 @@ final class Retiros
         }
 
         return Dinero::normalizar((string) (RetiroRendicion::query()->where('retiro_id', $r->id)->where('tipo', self::MERCADERIA)->sum('importe') ?: '0'));
+    }
+
+    /** Lo ya rendido de un retiro pendiente: compras netas y vuelto neto (y, si se rindió, también lo del socio). */
+    public static function rendidoParcial(RetiroCaja $r): string
+    {
+        if (! RetirosMercaderia::migrada()) {
+            return '0.00';
+        }
+
+        return Dinero::normalizar((string) (RetiroRendicion::query()->where('retiro_id', $r->id)->sum('importe') ?: '0'));
+    }
+
+    /**
+     * Resumen de lo rendido de un retiro, para Caja del día y el libro de caja (usa las rendiciones cargadas con su
+     * artículo): compras (con proveedor), vuelto devuelto y lo que falta rendir.
+     *
+     * @return array{comprado: string, devuelto: string, falta: string, compras: list<array<string, mixed>>, devoluciones: list<array<string, mixed>>}
+     */
+    public static function resumen(RetiroCaja $r): array
+    {
+        $filas = $r->rendiciones;
+        $revertidas = $filas->pluck('revierte_id')->filter()->all();
+        $suma = fn ($col) => $col->reduce(fn (string $t, RetiroRendicion $x) => Dinero::sumar($t, Dinero::normalizar($x->getRawOriginal('importe'))), '0.00');
+        $compras = $filas->where('tipo', self::MERCADERIA);
+        $devoluciones = $filas->where('tipo', 'devolucion');
+        $idsProveedor = $compras->pluck('proveedor_id')->filter()->unique()->all();
+        $proveedores = $idsProveedor === [] ? [] : Proveedor::query()->whereIn('id', $idsProveedor)->pluck('nombre', 'id')->all();
+
+        return [
+            'comprado' => $suma($compras),
+            'devuelto' => $suma($devoluciones),
+            'falta' => Dinero::restar(Dinero::normalizar($r->getRawOriginal('importe')), $suma($filas)),
+            'compras' => $compras->whereNull('revierte_id')->map(fn (RetiroRendicion $c) => [
+                'id' => $c->id, 'articulo' => $c->articulo ? Stock::nombre($c->articulo) : '—', 'cantidad' => (int) $c->cantidad,
+                'importe' => Dinero::normalizar($c->getRawOriginal('importe')), 'en_orden' => $c->orden_repuesto_id !== null,
+                'proveedor' => $c->proveedor_id !== null ? ($proveedores[$c->proveedor_id] ?? null) : null,
+                'en_cuenta_proveedor' => ($c->getAttributes()['proveedor_compra_id'] ?? null) !== null,
+                'revertida' => in_array($c->id, $revertidas, true),
+            ])->values()->all(),
+            'devoluciones' => $devoluciones->whereNull('revierte_id')->map(fn (RetiroRendicion $d) => [
+                'id' => $d->id, 'importe' => Dinero::normalizar($d->getRawOriginal('importe')), 'revertida' => in_array($d->id, $revertidas, true),
+            ])->values()->all(),
+        ];
+    }
+
+    /** Vuelto neto devuelto a la caja (devoluciones menos sus reversiones). */
+    public static function devuelto(RetiroCaja $r): string
+    {
+        return Dinero::normalizar((string) (RetiroRendicion::query()->where('retiro_id', $r->id)->where('tipo', 'devolucion')->sum('importe') ?: '0'));
+    }
+
+    /**
+     * Socio: revierte un vuelto (devolución a la caja) cargado por error. Sale otra vez de la caja con la reversión de
+     * su movimiento y queda otra fila (importe negativo) que lo revierte. Si el retiro estaba rendido, vuelve a pendiente.
+     */
+    public static function revertirDevolucion(RetiroRendicion $devolucion, string $motivo, User $u): void
+    {
+        self::exigirCompras();
+        $motivo = trim($motivo);
+        if (mb_strlen($motivo) < 5) {
+            throw ValidationException::withMessages(['motivo' => 'Explicá por qué se revierte el vuelto.']);
+        }
+        DB::transaction(function () use ($devolucion, $motivo, $u) {
+            $r = RetiroCaja::query()->lockForUpdate()->findOrFail($devolucion->retiro_id);
+            $d = RetiroRendicion::query()->lockForUpdate()->findOrFail($devolucion->id);
+            if ($d->tipo !== 'devolucion' || $d->revierte_id !== null || $d->caja_movimiento_id === null) {
+                throw ValidationException::withMessages(['motivo' => 'Solo se revierte un vuelto devuelto a la caja.']);
+            }
+            if (RetiroRendicion::query()->where('revierte_id', $d->id)->exists()) {
+                throw ValidationException::withMessages(['motivo' => 'Este vuelto ya fue revertido.']);
+            }
+            if ($r->estado() === 'anulado') {
+                throw ValidationException::withMessages(['motivo' => 'El retiro está anulado.']);
+            }
+            $mov = CajaMovimiento::query()->findOrFail($d->caja_movimiento_id);
+            $reversion = Caja::revertir($mov, "Reversión del vuelto del retiro #{$r->id}: {$motivo}", $u);
+            RetiroRendicion::create(['retiro_id' => $r->id, 'tipo' => 'devolucion', 'importe' => Dinero::negar(Dinero::normalizar($d->getRawOriginal('importe'))),
+                'caja_movimiento_id' => $reversion->id, 'revierte_id' => $d->id, 'user_id' => $u->id, 'created_at' => now()]);
+            self::reabrir($r);
+            RegistroActividad::registrar('caja', 'vuelto_retiro_revertido', 'atencion',
+                "Vuelto revertido del retiro #{$r->id}: ".Dinero::formatear(Dinero::normalizar($d->getRawOriginal('importe'))).": {$motivo}", ['usuario' => $u, 'sujeto' => $r]);
+        });
+    }
+
+    /** Un retiro rendido al que se le revierte algo vuelve a quedar pendiente (por lo que falta). */
+    private static function reabrir(RetiroCaja $r): void
+    {
+        if ($r->estado() === 'rendido') {
+            $r->forceFill(['rendido_at' => null, 'rendido_por' => null])->save();
+        }
     }
 
     /** Quien se llevó el dinero del retiro o un socio; el retiro tiene que estar pendiente. */

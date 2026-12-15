@@ -121,8 +121,10 @@ final class ContabilizadorCaja
             return;
         }
         // Mercadería comprada con el retiro: entra al inventario contra «Fondos a rendir». Su reversión (importe negativo), al revés.
+        // Si quedó en la cuenta del proveedor, la asientan su compra y su pago (ContabilizadorProveedores): acá no se repite.
         $compras = DB::table('retiro_rendiciones as x')->join('retiros_caja as r', 'r.id', '=', 'x.retiro_id')
-            ->where('x.tipo', RetiroRendicion::MERCADERIA)->orderBy('x.id')->get(['x.id', 'x.importe', 'x.created_at', 'x.retiro_id', 'x.revierte_id', 'r.motivo']);
+            ->where('x.tipo', RetiroRendicion::MERCADERIA)
+            ->when(RetirosMercaderia::conCuentaProveedor(), fn ($q) => $q->whereNull('x.proveedor_compra_id'))->orderBy('x.id')->get(['x.id', 'x.importe', 'x.created_at', 'x.retiro_id', 'x.revierte_id', 'r.motivo']);
         foreach ($compras as $f) {
             $imp = Dinero::normalizar((string) $f->importe);
             $positivo = Dinero::esPositivo($imp);
