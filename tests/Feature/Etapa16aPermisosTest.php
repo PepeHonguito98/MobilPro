@@ -168,6 +168,8 @@ test('cada ruta del panel exige una capacidad, salvo una lista corta y revisada'
         // Reseteo de datos: el controlador exige el rol admin_programador sin vista previa
         // (no es una capacidad, para que no se pueda dar como permiso individual). Ver ReseteoDatosTest.
         'panel.reseteo.index', 'panel.reseteo.ejecutar',
+        // Local cerrado: por el mismo motivo, el controlador exige rol socio o Programador. Ver LocalCerradoTest.
+        'panel.ajustes.local',
         // MODO AVATAR: por el mismo motivo, el controlador exige el rol Programador y el interruptor encendido
         // en cada acción. Ver ModoAvatarTest, que recorre todas con los demás roles.
         'panel.preferencias.avatar', 'panel.avatar.index', 'panel.avatar.show', 'panel.avatar.editar', 'panel.avatar.estado', 'panel.avatar.importe',

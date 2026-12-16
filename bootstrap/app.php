@@ -3,6 +3,7 @@
 use App\Http\Middleware\AplicarModoSimulacion;
 use App\Http\Middleware\CuentaActiva;
 use App\Http\Middleware\HandleInertiaRequests;
+use App\Http\Middleware\LocalAbierto;
 use App\Http\Middleware\SincronizarContabilidad;
 use App\Support\Actividad\RegistroActividad;
 use App\Support\Demo\EscrituraBloqueada;
@@ -26,6 +27,8 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->web(append: [
             // Etapa 16A: antes que todo lo demás, una cuenta desactivada sale.
             CuentaActiva::class,
+            // Con el local cerrado solo siguen socios y programadores.
+            LocalAbierto::class,
             HandleInertiaRequests::class,
             AddLinkHeadersForPreloadedAssets::class,
             AplicarModoSimulacion::class,

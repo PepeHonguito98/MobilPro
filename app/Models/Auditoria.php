@@ -33,6 +33,8 @@ class Auditoria extends Model
         'datos.reseteo' => 'Reseteó datos (clientes, órdenes o ventas)',
         'usuario.registro' => 'Se registró desde el formulario público',
         'entorno.cambio' => 'Cambió el entorno de trabajo',
+        'local.cerrado' => 'Cerró el local (solo socios y programadores)',
+        'local.abierto' => 'Abrió el local',
         'avatar.modo' => 'Encendió o apagó el MODO AVATAR',
         'config.vistas' => 'Cambió las vistas por rol',
         'config.notificaciones' => 'Cambió las notificaciones por rol',

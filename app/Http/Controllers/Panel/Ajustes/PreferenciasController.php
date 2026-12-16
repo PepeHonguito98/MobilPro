@@ -4,10 +4,12 @@ namespace App\Http\Controllers\Panel\Ajustes;
 
 use App\Http\Controllers\Controller;
 use App\Models\Auditoria;
+use App\Support\Ajustes\LocalCerrado;
 use App\Support\Demo\ComparacionDemo;
 use App\Support\Demo\Entorno;
 use App\Support\Demo\ModoDemo;
 use App\Support\Demo\PreparadorDemo;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Attributes\Controllers\Middleware;
 use Inertia\Inertia;
@@ -34,6 +36,16 @@ class PreferenciasController extends Controller
                 'migraciones_pendientes' => $disponible && Entorno::puedeCambiar($request->user()) ? count(ComparacionDemo::migracionesPendientes()) : 0,
             ],
         ]);
+    }
+
+    /** Cierra o abre el local: cerrado, solo socios y programadores usan el sistema. */
+    public function local(Request $request): RedirectResponse
+    {
+        abort_unless(LocalCerrado::puedePasar($request->user()), 403, 'Solo un socio o el Programador cierra o abre el local.');
+        $cerrar = (bool) $request->validate(['cerrado' => ['required', 'boolean']])['cerrado'];
+        $cambio = LocalCerrado::cambiar($cerrar, $request->user());
+
+        return back()->with('success', ($cambio ? '' : 'Ya estaba así. ').($cerrar ? 'Local cerrado: solo entran socios y programadores.' : 'Local abierto: todos pueden volver a entrar.'));
     }
 
     /** Cambia de entorno: renueva la sesión y recarga la aplicación entera en el entorno nuevo. */

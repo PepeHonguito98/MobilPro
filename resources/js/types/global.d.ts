@@ -20,6 +20,8 @@ declare module '@inertiajs/core' {
             simulacion: EstadoSimulacion;
             // Entorno de trabajo elegido (solo el Programador puede cambiarlo).
             entorno: { clave: 'produccion' | 'demo'; puede_cambiar: boolean };
+            // Local cerrado: solo para socios y programadores (null para el resto).
+            local: { cerrado: boolean; por: string | null; desde: string | null } | null;
             // MODO AVATAR (exclusivo del Programador); activo = encendido y con la base actualizada.
             avatar: { puede: boolean; encendido: boolean; activo: boolean };
             // Simulador de personas, retirado (config/simulacion.php).

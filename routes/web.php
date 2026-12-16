@@ -79,6 +79,7 @@ use App\Http\Controllers\Panel\VistaPreviaRolController;
 use App\Http\Controllers\PanelController;
 use App\Http\Controllers\UpdatePasswordController;
 use App\Http\Controllers\UpdateProfileController;
+use App\Support\Ajustes\LocalCerrado;
 use Illuminate\Foundation\Auth\EmailVerificationRequest;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
@@ -135,6 +136,9 @@ Route::post('/auth/reset-password', [ResetPasswordController::class, 'store'])->
 Route::post('/auth/logout', [LogoutController::class, 'store'])->name('logout.store');
 // Sesión vencida (419 por token CSRF vencido): pantalla propia, sin depender de la sesión; no redirige (sin bucles).
 Route::get('/auth/sesion-vencida', fn () => view('auth.sesion-vencida'))->name('sesion.vencida');
+// Local cerrado (middleware LocalAbierto): quien ya puede entrar vuelve al panel.
+Route::get('/auth/local-cerrado', fn () => LocalCerrado::activo() && ! LocalCerrado::puedePasar(auth()->user()) && auth()->check()
+    ? view('auth.local-cerrado') : redirect()->route('panel'))->name('local.cerrado');
 
 // Panel administrativo MobilPro (Inertia + AdminLayout)
 Route::get('/panel', [PanelController::class, 'index'])->name('panel');
@@ -376,6 +380,8 @@ Route::put('/panel/ajustes/alicuotas/{alicuota}', [AlicuotaController::class, 'u
 Route::post('/panel/ajustes/medios-pago', [AjustesController::class, 'medioStore'])->can('ajustes.negocio')->name('panel.ajustes.medios.store');
 Route::put('/panel/ajustes/medios-pago/{medio}', [AjustesController::class, 'medioUpdate'])->whereNumber('medio')->can('ajustes.negocio')->name('panel.ajustes.medios.update');
 Route::get('/panel/ajustes/preferencias', [PreferenciasController::class, 'index'])->name('panel.ajustes.preferencias');
+// Local cerrado: solo socios y programadores (lo controla el controlador).
+Route::put('/panel/ajustes/local', [PreferenciasController::class, 'local'])->name('panel.ajustes.local');
 // Etapa 20: modo simple / avanzado (preferencia de presentación de cada usuario; no da permisos).
 Route::put('/panel/preferencias/modo', ModoVistaController::class)->name('panel.preferencias.modo');
 Route::put('/panel/preferencias/sonido', SonidoController::class)->name('panel.preferencias.sonido');

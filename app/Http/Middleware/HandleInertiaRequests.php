@@ -3,6 +3,7 @@
 namespace App\Http\Middleware;
 
 use App\Support\Ajustes\Apariencia;
+use App\Support\Ajustes\LocalCerrado;
 use App\Support\Avatar\ModoAvatar;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Demo\Entorno;
@@ -66,6 +67,8 @@ class HandleInertiaRequests extends Middleware
             ],
             // Entorno de trabajo elegido (PRODUCCIÓN o DEMO) y si la persona puede cambiarlo (Programador).
             'entorno' => fn () => ['clave' => Entorno::de($user), 'puede_cambiar' => Entorno::puedeCambiar($user)],
+            // Local cerrado: estado para socios y programadores (null para el resto).
+            'local' => fn () => LocalCerrado::paraFrontend($user),
             // MODO AVATAR: facultad del Programador (encendido = su preferencia; activo = además la base está actualizada).
             'avatar' => fn () => ['puede' => ModoAvatar::puede($user), 'encendido' => ModoAvatar::encendido($user), 'activo' => ModoAvatar::activo($user)],
             // Simulador de personas, retirado de la interfaz (config/simulacion.php).

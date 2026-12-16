@@ -25,6 +25,7 @@ import { Head, usePage } from '@inertiajs/react';
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import Requisitos from '@/components/Requisitos';
+import { AvisoLocalCerrado } from '@/components/ajustes/LocalCerrado';
 import { BordeAvatar } from '@/components/avatar/Avatar';
 import { AvisoDemo } from '@/components/entorno/Entorno';
 import PanelSimulacion from '@/components/simulacion/PanelSimulacion';
@@ -84,6 +85,7 @@ export default function AdminLayout({ title, children }: Props) {
                 {/* Aviso y barra superior quedan juntos fijos arriba al hacer scroll. */}
                 <div className="sticky top-0 z-30">
                     <AvisoDemo />
+                    <AvisoLocalCerrado />
                     <Header title={title} mobileOpen={mobileOpen} onToggleSidebar={toggleSidebar} />
                 </div>
 

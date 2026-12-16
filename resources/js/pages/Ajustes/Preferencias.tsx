@@ -4,6 +4,7 @@
  */
 import { usePage } from '@inertiajs/react';
 import { AvisoExito } from '@/components/clientes/ui';
+import { InterruptorLocal } from '@/components/ajustes/LocalCerrado';
 import { InterruptorAvatar } from '@/components/avatar/Avatar';
 import { SelectorEntorno } from '@/components/entorno/Entorno';
 import PreferenciasSonido from '@/components/notificaciones/PreferenciasSonido';
@@ -17,13 +18,19 @@ type Props = {
 };
 
 export default function Preferencias({ modo_simulacion }: Props) {
-    const { entorno, avatar, vista_rol } = usePage().props;
+    const { entorno, avatar, vista_rol, local } = usePage().props;
     const modo = useModo();
 
     return (
         <AdminLayout title="Preferencias">
             <AvisoExito />
             <div className="mx-auto max-w-3xl space-y-4">
+                {local && (
+                    <Seccion titulo="Local" resumen={local.cerrado ? 'Cerrado' : 'Abierto'}>
+                        <InterruptorLocal />
+                    </Seccion>
+                )}
+
                 {/* Etapa 20: modo simple / avanzado. */}
                 <Seccion titulo="Modo de la interfaz" resumen={modo === 'simple' ? 'Simple' : 'Avanzado'}>
                     <div className="space-y-3 text-sm text-gray-700">
