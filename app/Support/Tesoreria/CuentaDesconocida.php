@@ -166,7 +166,7 @@ final class CuentaDesconocida
                 foreach ([[$entra ? -1 : 1, null], [$entra ? 1 : -1, $cuenta->id]] as [$sentido, $cuentaId]) {
                     Caja::registrar(['tipo' => 'transferencia', 'sentido' => $sentido, 'importe' => $importe, 'medio' => $m,
                         'concepto' => $texto, 'observaciones' => 'Saldo de movimientos sin cuenta indicada.',
-                        'operacion' => $op, 'cuenta_financiera_id' => $cuentaId, 'sin_cuenta' => $cuentaId === null], $u);
+                        'operacion' => $op, 'cuenta_financiera_id' => $cuentaId, 'sin_cuenta' => $cuentaId === null, 'interno' => true], $u);
                 }
             }
 

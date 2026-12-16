@@ -9,6 +9,7 @@ use App\Support\Finanzas\Caja;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -164,6 +165,34 @@ final class CuentaCorriente
         $movimientos = ClienteMovimiento::query()
             ->where('origen_type', $origen->getMorphClass())->where('origen_id', $origen->getKey())
             ->with('revertido:id,tipo,signo')->get();
+
+        return self::sumarMovimientos($movimientos);
+    }
+
+    /**
+     * totalesDeOrigen() de varias operaciones del mismo tipo en una sola consulta (listados).
+     *
+     * @param  Collection<int, covariant Model>  $origenes
+     * @return array<int, array{cargado: string, pagado: string, pendiente: string, a_favor: string}> id => totales
+     */
+    public static function totalesDeOrigenes(Collection $origenes): array
+    {
+        if ($origenes->isEmpty()) {
+            return [];
+        }
+        $movimientos = ClienteMovimiento::query()
+            ->where('origen_type', $origenes->first()->getMorphClass())->whereIn('origen_id', $origenes->map->getKey()->all())
+            ->with('revertido:id,tipo,signo')->get()->groupBy('origen_id');
+
+        return $origenes->mapWithKeys(fn (Model $o) => [$o->getKey() => self::sumarMovimientos($movimientos->get($o->getKey()) ?? collect())])->all();
+    }
+
+    /**
+     * @param  Collection<int, ClienteMovimiento>  $movimientos
+     * @return array{cargado: string, pagado: string, pendiente: string, a_favor: string}
+     */
+    private static function sumarMovimientos(Collection $movimientos): array
+    {
         $cargado = '0.00';
         $pagado = '0.00';
         foreach ($movimientos as $m) {

@@ -284,6 +284,12 @@ class OrdenReparacion extends Model
         return $this->hasOne(OrdenEntrega::class, 'orden_id');
     }
 
+    /** Tramos del reloj automático (Support\Ordenes\RelojOrden), en orden. */
+    public function tramosReloj(): HasMany
+    {
+        return $this->hasMany(OrdenTiempo::class, 'orden_id')->where('origen', 'automatico')->orderBy('inicio');
+    }
+
     /** Cargos y pagos de esta orden en la cuenta corriente del cliente. */
     public function movimientos(): MorphMany
     {
@@ -376,14 +382,14 @@ class OrdenReparacion extends Model
     {
         return $this->fecha_estimada !== null
             && ! in_array($this->estado, ['entregado', 'sin_reparacion', 'cancelado', 'listo_para_retirar', 'abandonada'], true)
-            && $this->fecha_estimada->lt(now()->startOfDay());
+            && $this->fecha_estimada->format('Y-m-d') < now(CuentaCorriente::ZONA)->format('Y-m-d');
     }
 
     public function scopeAtrasadas(Builder $q): Builder
     {
         return $q->whereNotNull('fecha_estimada')
             ->whereNotIn('estado', ['entregado', 'sin_reparacion', 'cancelado', 'listo_para_retirar', 'abandonada'])
-            ->where('fecha_estimada', '<', now()->format('Y-m-d'));
+            ->where('fecha_estimada', '<', now(CuentaCorriente::ZONA)->format('Y-m-d'));
     }
 
     /** Búsqueda por número, cliente (nombre, teléfono, documento), modelo del equipo, IMEI o serie. */

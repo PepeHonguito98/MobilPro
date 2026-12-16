@@ -26,7 +26,7 @@ test('antigüedad: los pagos cubren primero lo más antiguo y el resto se repart
     ($this->compra)('500', $this->hoy->copy()->addDays(3)->format('Y-m-d'));
     ($this->compra)('300', $this->hoy->copy()->addDays(20)->format('Y-m-d'));
     ($this->compra)('200', null);
-    Tesoreria::movimientoProveedor($this->proveedor, ['tipo' => 'pago', 'importe' => '400', 'medio' => 'efectivo'], $this->admin);
+    Tesoreria::movimientoProveedor($this->proveedor, ['tipo' => 'pago', 'importe' => '400', 'medio' => 'transferencia'], $this->admin);
 
     $r = CuentasPorPagar::resumen();
     expect($r['tramos'])->toMatchArray(['vencido' => '600.00', 'semana' => '500.00', 'mes' => '300.00', 'despues' => '0.00', 'sin' => '200.00'])

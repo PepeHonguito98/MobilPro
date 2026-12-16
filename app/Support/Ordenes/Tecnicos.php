@@ -104,6 +104,7 @@ final class Tecnicos
     public static function asignables(): Collection
     {
         $usuarios = User::query()->where('activo', true)->where('id', '<=', PreparadorDemo::ID_ACTORES)->orderBy('name')->get(['id', 'name', 'activo'])
+            ->tap(fn (Collection $c) => Permisos::precargar($c))
             ->filter(fn (User $u) => self::puedeTomar($u));
         if (ModoDemo::activo()) {
             $actores = collect(PreparadorDemo::ACTORES)->filter(fn ($a) => $a[1] === 'tecnico')->keys()->all();
@@ -122,7 +123,8 @@ final class Tecnicos
         // Etapa 22: a quien asigna solo se le ofrecen personas de su nivel o inferior (salvo autorización especial).
         $para ??= auth()->user();
 
-        return self::asignables()->filter(fn (User $u) => ! $para instanceof User || Jerarquia::puedeAsignarA($para, $u))
+        return self::asignables()->tap(fn (Collection $c) => Jerarquia::precargar($c))
+            ->filter(fn (User $u) => ! $para instanceof User || Jerarquia::puedeAsignarA($para, $u))
             ->map(fn (User $u) => ['valor' => (string) $u->id, 'texto' => $u->name])->values()->all();
     }
 

@@ -13,6 +13,7 @@ use App\Models\OrdenReparacion;
 use App\Models\User;
 use App\Support\Catalogo\Normalizador;
 use App\Support\Clientes\CuentaCorriente;
+use App\Support\Finanzas\Tesoreria;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 
@@ -263,6 +264,7 @@ test('los importes son exactos (sin errores de punto flotante) y aceptan coma de
 
 test('devoluciones y ajustes quedan como movimientos identificables', function () {
     $cliente = clienteDePrueba();
+    Tesoreria::ingreso(['importe' => '4000', 'medio' => 'efectivo', 'concepto' => 'Fondo de caja'], $this->user);
     movimiento($this, $cliente, 'credito', '10000');
     movimiento($this, $cliente, 'devolucion', '4000')->assertSessionHasNoErrors();
     movimiento($this, $cliente, 'ajuste', '500', ['sentido' => 'en_contra', 'observaciones' => 'Diferencia de redondeo acordada'])->assertSessionHasNoErrors();

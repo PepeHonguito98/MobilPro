@@ -137,6 +137,8 @@ final class Cotizaciones
     public static function decidir(OrdenCotizacion $cotizacion, array $datos, User $usuario): void
     {
         DB::transaction(function () use ($cotizacion, $datos, $usuario) {
+            // Mismo orden de bloqueo que guardarBorrador y marcar: la orden y después la cotización.
+            $estadoOrden = OrdenReparacion::query()->whereKey($cotizacion->orden_id)->lockForUpdate()->value('estado');
             $cotizacion = OrdenCotizacion::query()->with('orden.cliente')->lockForUpdate()->findOrFail($cotizacion->id);
             if (! in_array($cotizacion->estado, ['borrador', 'enviada', 'pendiente'], true)) {
                 throw ValidationException::withMessages(['decision' => 'Esta cotización ya tiene respuesta.']);
@@ -146,6 +148,9 @@ final class Cotizaciones
             }
             $orden = $cotizacion->orden;
             $aprobada = $datos['decision'] === 'aprobada';
+            if ($aprobada && in_array($estadoOrden, ['entregado', 'cancelado', 'abandonada'], true)) {
+                throw ValidationException::withMessages(['decision' => 'La orden está cerrada: aprobar la cotización le cargaría una deuda nueva al cliente.']);
+            }
             $total = Dinero::normalizar($cotizacion->getRawOriginal('total'));
             $importe = $aprobada ? ($datos['importe_autorizado'] ?? $total) : null;
             if ($aprobada && (! Dinero::esPositivo($importe) || Dinero::comparar($importe, $total) > 0)) {

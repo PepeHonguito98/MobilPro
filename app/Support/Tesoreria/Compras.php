@@ -39,7 +39,7 @@ final class Compras
             return;
         }
         $disponible = Dinero::normalizar((string) $aplicado->getRawOriginal('importe'));
-        $pendientes = self::pendientes($aplicado->proveedor_id, true)->keyBy('id');
+        $pendientes = self::pendientes($aplicado->proveedor_id, true, true)->keyBy('id');
         $plan = [];
         if ($elegidas === null) {
             foreach ($pendientes as $c) {
@@ -61,6 +61,8 @@ final class Compras
                 if (Dinero::comparar($importe, $c['pendiente']) > 0) {
                     throw ValidationException::withMessages(["imputaciones.{$i}.importe" => 'A la compra del '.$c['fecha'].' le faltan '.Dinero::formatear($c['pendiente']).'.']);
                 }
+                // Lo que ya se aplicó en este mismo pago descuenta (la compra puede venir repetida).
+                $pendientes[$c['id']] = ['pendiente' => Dinero::restar($c['pendiente'], $importe)] + $c;
                 $plan[] = [$c['id'], $importe];
                 $disponible = Dinero::restar($disponible, $importe);
             }

@@ -4,6 +4,7 @@ namespace App\Support\Finanzas;
 
 use App\Models\User;
 use App\Support\Clientes\Dinero;
+use App\Support\Demo\BarreraReal;
 use App\Support\Demo\Entorno;
 use App\Support\Esquema\Etapa1Tesoreria;
 use App\Support\Tesoreria\Cuentas;
@@ -33,7 +34,8 @@ final class SeleccionCuentas
         $preferencias = $usuario->preferencias ?? [];
         $preferencias['cuentas_ocultas'][Entorno::actual()] = array_values(array_unique(array_map('intval', $ocultas)));
         // forceFill: "preferencias" no es asignable en masa desde formularios de perfil.
-        $usuario->forceFill(['preferencias' => $preferencias])->save();
+        // salvo: es una preferencia personal, que vive en la base real también al trabajar en DEMO.
+        BarreraReal::salvo(fn () => $usuario->forceFill(['preferencias' => $preferencias])->save());
     }
 
     /** Ids que se pueden ocultar (las cuentas existentes y «Sin cuenta asignada»). @return list<int> */

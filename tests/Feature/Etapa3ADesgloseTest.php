@@ -28,7 +28,7 @@ beforeEach(function () {
     $this->admin = e17Usuario('admin_programador');
     Contabilidad::olvidarCuentas();
     $this->gasto = fn (string $importe) => Tesoreria::gasto(
-        ['categoria_id' => GastoCategoria::firstOrFail()->id, 'descripcion' => 'Compra con IVA', 'importe' => $importe, 'medio' => 'efectivo',
+        ['categoria_id' => GastoCategoria::firstOrFail()->id, 'descripcion' => 'Compra con IVA', 'importe' => $importe, 'medio' => 'transferencia',
             'fecha' => now(CuentaCorriente::ZONA)->format('Y-m-d\TH:i')], null, $this->admin);
 });
 
@@ -91,7 +91,7 @@ test('las alícuotas no se borran: se desactivan', function () {
 
 test('gasto: sin alícuota no cambia nada; con alícuota incluida se parte el importe y con neto el total suma el impuesto', function () {
     $general = Alicuota::create(['nombre' => 'General', 'tasa' => '21']);
-    $base = ['categoria_id' => GastoCategoria::firstOrFail()->id, 'descripcion' => 'Gasto de prueba', 'medio' => 'efectivo'];
+    $base = ['categoria_id' => GastoCategoria::firstOrFail()->id, 'descripcion' => 'Gasto de prueba', 'medio' => 'transferencia'];
 
     $this->actingAs($this->admin)->post(route('panel.finanzas.gastos.store'), $base + ['importe' => '1000'])->assertSessionHasNoErrors();
     expect(ComprobanteDesglose::count())->toBe(0);

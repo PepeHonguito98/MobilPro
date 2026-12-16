@@ -76,7 +76,8 @@ class JornadaController extends Controller
                 'ahora' => now(CuentaCorriente::ZONA)->format('Y-m-d\TH:i'), 'demo' => ModoDemo::activo(),
             ]);
         }
-        $hoy = $migrada ? Jornadas::de(Jornadas::hoy()) : null;
+        // La de hoy o la que se está cerrando pasada la medianoche.
+        $hoy = Jornadas::vigente();
         $supervisa = $u->can('caja.supervisar');
         $saldos = $migrada ? collect(MedioPago::claves())->mapWithKeys(fn ($m) => [$m => Jornadas::saldo($m)]) : collect();
 
@@ -115,7 +116,6 @@ class JornadaController extends Controller
             'cuentas' => ['array'], 'cuentas.*' => ['nullable', 'string', 'max:20'],
             'contado' => ['required_without:cuentas', 'nullable', 'string', 'max:20'],
             'observaciones' => ['nullable', 'string', 'max:500'],
-            'ajustar' => ['boolean'],
         ], ['contado.required_without' => 'Escribí el efectivo contado.']);
         Jornadas::abrir($d, $request->user());
 
@@ -273,12 +273,14 @@ class JornadaController extends Controller
     {
         $yo = $u->id;
         $supervisa = $u->can('caja.supervisar');
-        $deHoy = $j->fecha->format('Y-m-d') === Jornadas::hoy();
+        // Un cierre en curso se cancela aunque ya haya pasado la medianoche.
+        $deHoy = $j->estado === 'cerrando' || $j->fecha->format('Y-m-d') === Jornadas::hoy();
         $autor = fn (?int $id) => $supervisa || ($deHoy && $id !== null && (int) $id === $yo);
         $j->load(['abiertaPor:id,name', 'iniciadaPor:id,name', 'desbloqueadaPor:id,name', 'cerradaPor:id,name']);
 
         return [
-            'id' => $j->id, 'estado' => $j->estado, 'estado_texto' => JornadaCaja::ESTADOS[$j->estado] ?? $j->estado,
+            'id' => $j->id, 'fecha' => $j->fecha->format('d/m/Y'), 'de_hoy' => $j->fecha->format('Y-m-d') === Jornadas::hoy(),
+            'estado' => $j->estado, 'estado_texto' => JornadaCaja::ESTADOS[$j->estado] ?? $j->estado,
             'apertura' => $j->apertura_at === null ? null : ['hora' => self::hora($j->apertura_at), 'por' => $j->abiertaPor?->name,
                 'esperado' => self::importe($j->getRawOriginal('apertura_esperado')), 'contado' => self::importe($j->getRawOriginal('apertura_contado')),
                 'diferencia' => self::importe($j->getRawOriginal('apertura_diferencia')), 'observaciones' => $j->apertura_observaciones] + self::detalle($j, 'apertura'),

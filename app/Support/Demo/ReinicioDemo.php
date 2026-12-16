@@ -29,18 +29,12 @@ use RuntimeException;
  */
 final class ReinicioDemo
 {
+    // La configuración del negocio (cuentas, divisas, fallas, alícuotas…) no se conserva: preparar() la copia de la real.
     // Bloque 1 (R2): las corridas y sus puntos de control son historia: el reinicio no los borra.
-    private const CONSERVAR = ['migrations', 'users', 'sessions', 'cache', 'cache_locks', 'jobs', 'job_batches', 'failed_jobs', 'password_reset_tokens',
+    public const CONSERVAR = ['migrations', 'users', 'sessions', 'cache', 'cache_locks', 'jobs', 'job_batches', 'failed_jobs', 'password_reset_tokens',
         'simulacion_corridas', 'simulacion_puntos_control',
         // Bloque 3: configuración de la simulación (perfiles de clientes, escenarios) e historia de intervenciones.
-        'simulacion_perfiles_cliente', 'simulacion_escenarios', 'simulacion_intervenciones',
-        // Etapa 22: tipos de equipo y su catálogo de fallas son configuración (se siembran al
-        // migrar y no se vuelven a crear): se conservan. Las fallas de cada orden sí se borran.
-        'tipos_equipo', 'fallas',
-        // Etapa 3A: las alícuotas son configuración (sin valores precargados): se conservan. Los desgloses de cada comprobante sí se borran.
-        'alicuotas',
-        // Divisas y su historial de valores: configuración (se conservan).
-        'divisas', 'divisa_cotizaciones'];
+        'simulacion_perfiles_cliente', 'simulacion_escenarios', 'simulacion_intervenciones'];
 
     /** Nombres legibles de las tablas que se informan antes de reiniciar. */
     public const NOMBRES = [

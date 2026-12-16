@@ -201,22 +201,24 @@ test('inicio: lo anterior no se asienta, no es pendiente, no figura en los libro
     $categoria = GastoCategoria::firstOrFail();
     $gasto = fn (string $descripcion, string $importe, CarbonInterface $fecha) => Tesoreria::gasto(
         ['categoria_id' => $categoria->id, 'descripcion' => $descripcion, 'importe' => $importe, 'medio' => 'efectivo', 'fecha' => $fecha->format('Y-m-d\TH:i')], null, $this->admin);
+    // Fondo para poder pagar en efectivo: también es anterior al inicio y tiene su asiento.
+    Tesoreria::ingreso(['importe' => '5000', 'medio' => 'efectivo', 'concepto' => 'Fondo de caja', 'fecha' => $hoy->copy()->subDays(11)->format('Y-m-d\TH:i')], $this->admin);
     $gasto('Viejo con asiento', '500', $hoy->copy()->subDays(10));
     Contabilidad::sincronizar($this->admin);
-    expect(Asiento::count())->toBe(1)->and(Contabilidad::fechaInicio())->toBeNull();
+    expect(Asiento::count())->toBe(2)->and(Contabilidad::fechaInicio())->toBeNull();
 
     $inicio = $hoy->copy()->subDays(5)->format('Y-m-d');
     $gasto('Viejo sin asiento', '700', $hoy->copy()->subDays(8));
     $gasto('Nuevo', '300', $hoy);
     $impacto = Contabilidad::impactoDeInicio($inicio);
-    expect($impacto)->toMatchArray(['asientos' => 1, 'caja' => 2, 'ventas' => 0, 'entregas' => 0, 'cuenta_corriente' => 0]);
+    expect($impacto)->toMatchArray(['asientos' => 2, 'caja' => 3, 'ventas' => 0, 'entregas' => 0, 'cuenta_corriente' => 0]);
 
     $i = Contabilidad::fijarInicio($inicio, $this->admin, 'Prueba de inicio');
     expect($i->fecha->format('Y-m-d'))->toBe($inicio)->and(Contabilidad::fechaInicio())->toBe($inicio)
         ->and(Contabilidad::pendientesDeSincronizar())->toBe(1); // solo «Nuevo»
     expect(Contabilidad::sincronizar($this->admin))->toBe(['creados' => 1, 'en_periodo_cerrado' => 0])
         ->and(Contabilidad::pendientesDeSincronizar())->toBe(0)
-        ->and(Asiento::count())->toBe(2)
+        ->and(Asiento::count())->toBe(3)
         ->and(Asiento::where('descripcion', 'like', '%Viejo sin asiento%')->exists())->toBeFalse();
 
     // Los libros arrancan en el inicio: el asiento anterior existe, pero no figura.
@@ -234,7 +236,7 @@ test('inicio: lo anterior no se asienta, no es pendiente, no figura en los libro
     expect(fn () => Contabilidad::registrar([[$caja, '10', '0'], [$capital, '0', '10']], $hoy->copy()->subDays(6)->format('Y-m-d'), 'Anterior al inicio', 'manual', $this->admin))
         ->toThrow(ValidationException::class);
     expect(fn () => Contabilidad::revertir(Asiento::where('numero', 1)->firstOrFail(), 'No corresponde', $this->admin))->toThrow(ValidationException::class)
-        ->and(Contabilidad::registrar([[$caja, '10', '0'], [$capital, '0', '10']], $inicio, 'En el día del inicio', 'manual', $this->admin)->numero)->toBe(3);
+        ->and(Contabilidad::registrar([[$caja, '10', '0'], [$capital, '0', '10']], $inicio, 'En el día del inicio', 'manual', $this->admin)->numero)->toBe(4);
 
     // Anular un gasto cuyo asiento es anterior al inicio no rompe la sincronización ni asienta nada.
     $this->actingAs($this->admin)->post(route('panel.finanzas.gastos.anular', Gasto::where('descripcion', 'Viejo con asiento')->firstOrFail()), ['motivo' => 'Cargado por error'])

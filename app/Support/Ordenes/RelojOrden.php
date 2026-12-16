@@ -116,7 +116,8 @@ final class RelojOrden
             return $vacio;
         }
         $ahora = self::ahora();
-        $tramos = OrdenTiempo::query()->where('orden_id', $orden->id)->where('origen', 'automatico')->with('usuario:id,name')->orderBy('inicio')->get();
+        // El tablero los trae juntos para todas las órdenes; si no, se leen siempre de la base.
+        $tramos = $orden->relationLoaded('tramosReloj') ? $orden->tramosReloj : $orden->tramosReloj()->with('usuario:id,name')->get();
         $dur = fn (OrdenTiempo $t) => $t->fin !== null ? (int) ($t->segundos ?? $t->inicio->diffInSeconds($t->fin, true)) : max(0, (int) $t->inicio->diffInSeconds($ahora, true));
         $abierto = $tramos->firstWhere('fin', null);
         // Transcurrido: desde la toma hasta ahora, o hasta que la orden salió del taller.

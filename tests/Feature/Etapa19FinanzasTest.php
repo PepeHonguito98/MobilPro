@@ -273,11 +273,11 @@ test('asientos: partida doble, numerados, inmutables, reversión única y perío
 test('operaciones en un período cerrado no se asientan al sincronizar', function () {
     $mesPasado = now(CuentaCorriente::ZONA)->subMonthNoOverflow()->startOfMonth()->addDays(3);
     $cat = GastoCategoria::firstOrFail();
-    Tesoreria::gasto(['categoria_id' => $cat->id, 'descripcion' => 'Luz', 'importe' => '500', 'medio' => 'efectivo', 'fecha' => $mesPasado->format('Y-m-d\TH:i')], null, $this->admin);
+    Tesoreria::gasto(['categoria_id' => $cat->id, 'descripcion' => 'Luz', 'importe' => '500', 'medio' => 'transferencia', 'fecha' => $mesPasado->format('Y-m-d\TH:i')], null, $this->admin);
     Contabilidad::cerrarPeriodo($mesPasado->format('Y-m'), $this->admin); // sincroniza antes de cerrar
     expect(Asiento::count())->toBe(1);
     // Un gasto cargado después con fecha del mes cerrado queda pendiente (no se asienta).
-    Tesoreria::gasto(['categoria_id' => $cat->id, 'descripcion' => 'Agua', 'importe' => '300', 'medio' => 'efectivo', 'fecha' => $mesPasado->format('Y-m-d\TH:i')], null, $this->admin);
+    Tesoreria::gasto(['categoria_id' => $cat->id, 'descripcion' => 'Agua', 'importe' => '300', 'medio' => 'transferencia', 'fecha' => $mesPasado->format('Y-m-d\TH:i')], null, $this->admin);
     expect(Contabilidad::sincronizar($this->admin))->toBe(['creados' => 0, 'en_periodo_cerrado' => 1])
         ->and(Contabilidad::pendientesDeSincronizar())->toBe(1);
 });
@@ -285,6 +285,7 @@ test('operaciones en un período cerrado no se asientan al sincronizar', functio
 test('proveedores: deuda y vencido calculados; el pago sale de la caja; la reversión lo devuelve; la compra registra costos', function () {
     $p = Proveedor::create(['nombre' => 'Repuestos Sur', 'activo' => true]);
     $art = e19Articulo('A13', 10000);
+    Tesoreria::ingreso(['importe' => '9000', 'medio' => 'efectivo', 'concepto' => 'Fondo de caja'], $this->admin);
     $ayer = now(CuentaCorriente::ZONA)->subDay()->format('Y-m-d');
     $this->actingAs($this->admin)->post(route('panel.finanzas.proveedores.store', $p), [
         'tipo' => 'compra', 'importe' => '10000', 'vencimiento' => $ayer, 'comprobante_tipo' => 'factura', 'comprobante_numero' => 'B-12',
@@ -295,7 +296,7 @@ test('proveedores: deuda y vencido calculados; el pago sale de la caja; la rever
         ->assertSessionHasNoErrors();
 
     expect(Tesoreria::saldoProveedor($p->id))->toBe(['deuda' => '6000.00', 'vencido' => '6000.00', 'compras' => '10000.00', 'pagos' => '4000.00'])
-        ->and(e19Saldos()['efectivo'])->toBe('-4000.00')
+        ->and(e19Saldos()['efectivo'])->toBe('5000.00')
         ->and(CajaMovimiento::where('tipo', 'pago_proveedor')->count())->toBe(1)
         ->and(Costos::actual('articulo', $art->id))->toBe('5000.00')
         ->and(CostoHistorial::where('origen', 'compra')->count())->toBe(1)
@@ -305,7 +306,7 @@ test('proveedores: deuda y vencido calculados; el pago sale de la caja; la rever
     $pago = ProveedorMovimiento::where('tipo', 'pago')->sole();
     expect(e17Estado($this->socio, 'post', route('panel.finanzas.proveedores.revertir', $pago), ['motivo' => 'No corresponde']))->toBe(403);
     $this->actingAs($this->admin)->post(route('panel.finanzas.proveedores.revertir', $pago), ['motivo' => 'Pago duplicado'])->assertSessionHasNoErrors();
-    expect(Tesoreria::saldoProveedor($p->id)['deuda'])->toBe('10000.00')->and(e19Saldos()['efectivo'])->toBe('0.00');
+    expect(Tesoreria::saldoProveedor($p->id)['deuda'])->toBe('10000.00')->and(e19Saldos()['efectivo'])->toBe('9000.00');
     $this->actingAs($this->admin)->post(route('panel.finanzas.proveedores.revertir', $pago), ['motivo' => 'Otra vez más'])->assertSessionHasErrors('motivo');
     expect(fn () => $pago->delete())->toThrow(LogicException::class);
 

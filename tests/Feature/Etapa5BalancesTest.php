@@ -38,6 +38,8 @@ test('el cierre de ejercicio salda resultados, no altera el balance ni el result
     expect(Contabilidad::resultado($this->hoy, $this->hoy)['resultado_neto'])->toBe($antes);
     expect(fn () => Balances::cerrarEjercicio($this->hoy, $this->admin))->toThrow(ValidationException::class);
     expect(Asiento::where('tipo', 'cierre')->count())->toBe(1);
+    // El cierre no tiene una operación de origen: el control contable no lo informa como error.
+    $this->artisan('contabilidad:verificar')->assertSuccessful();
 });
 
 test('flujo proyectado con vencimientos y permisos de pantalla', function () {

@@ -44,7 +44,7 @@ test('un valor nuevo pasa a ser el actual y el anterior queda en el historial', 
     divComo($this->admin)->post(route('panel.divisas.store'), ['codigo' => 'USDT', 'nombre' => 'Tether', 'valor' => '1100']);
     $usdt = Divisa::query()->sole();
 
-    divComo($this->admin)->post(route('panel.divisas.cotizar', $usdt), ['valor' => '1250.75', 'vigente_desde' => now()->toDateString(), 'nota' => 'Blue'])
+    divComo($this->admin)->post(route('panel.divisas.cotizar', $usdt), ['valor' => '1250.75', 'vigente_desde' => now('America/Argentina/Buenos_Aires')->toDateString(), 'nota' => 'Blue'])
         ->assertSessionHasNoErrors();
     divComo($this->admin)->post(route('panel.divisas.cotizar', $usdt), ['valor' => '-5'])->assertSessionHasErrors('valor');
     divComo($this->admin)->post(route('panel.divisas.cotizar', $usdt), ['valor' => 'abc'])->assertSessionHasErrors('valor');

@@ -197,6 +197,27 @@ final class Permisos
         return in_array($id, array_map('intval', (array) config('permisos.superadministradores', [])), true);
     }
 
+    /**
+     * Calcula de una vez el rol y los permisos de varios usuarios (listas de personas), con la misma regla que
+     * para uno solo. Los que existen solo en la demo se siguen calculando de a uno.
+     *
+     * @param  iterable<User>  $usuarios
+     */
+    public static function precargar(iterable $usuarios): void
+    {
+        self::$calculados ??= new \WeakMap;
+        $faltan = collect($usuarios)->filter(fn (User $u) => $u->exists && $u->id <= PreparadorDemo::ID_ACTORES && ! isset(self::$calculados[$u]));
+        if ($faltan->isEmpty()) {
+            return;
+        }
+        $ids = $faltan->pluck('id')->unique()->values()->all();
+        $roles = UsuarioRol::query()->whereIn('user_id', $ids)->pluck('rol', 'user_id');
+        $permisos = UsuarioPermiso::query()->whereIn('user_id', $ids)->get(['user_id', 'permiso'])->groupBy('user_id');
+        foreach ($faltan as $u) {
+            self::$calculados[$u] = self::calcular($u, $roles[$u->id] ?? null, false, fn () => $permisos->get($u->id)?->pluck('permiso')->all() ?? []);
+        }
+    }
+
     /** Se vuelve a calcular en el próximo uso (después de cambiar rol o permisos). */
     public static function olvidar(User $usuario): void
     {
@@ -225,6 +246,21 @@ final class Permisos
         } else {
             $guardado = $usuario->exists ? UsuarioRol::query()->where('user_id', $usuario->id)->value('rol') : null;
         }
+        $individuales = fn () => ! $usuario->exists ? []
+            : ($demo ? ($tabla('usuario_permisos')?->where('user_id', $usuario->id)->pluck('permiso')->all() ?? [])
+                : UsuarioPermiso::query()->where('user_id', $usuario->id)->pluck('permiso')->all());
+
+        return self::$calculados[$usuario] = self::calcular($usuario, $guardado, $demo, $individuales);
+    }
+
+    /**
+     * La regla: del rol guardado y los permisos individuales, a las capacidades.
+     *
+     * @param  callable(): list<string>  $individuales  se consulta solo si la cuenta está activa y tiene rol
+     * @return array{rol: ?string, capacidades: list<string>, superadmin: bool}
+     */
+    private static function calcular(User $usuario, ?string $guardado, bool $demo, callable $individuales): array
+    {
         $rol = $guardado !== null && isset(self::ROLES[$guardado]) ? $guardado : null;
         if ($rol === null && $guardado === null && ! $demo && config('permisos.rol_implicito') !== null) {
             $rol = config('permisos.rol_implicito');
@@ -235,15 +271,12 @@ final class Permisos
         if ($activo && $rol !== null) {
             $delRol = self::ROLES[$rol][2];
             $capacidades = $delRol === '*' ? array_keys(self::CAPACIDADES) : $delRol;
-            $individuales = ! $usuario->exists ? []
-                : ($demo ? ($tabla('usuario_permisos')?->where('user_id', $usuario->id)->pluck('permiso')->all() ?? [])
-                    : UsuarioPermiso::query()->where('user_id', $usuario->id)->pluck('permiso')->all());
-            foreach ($individuales as $p) {
+            foreach ($individuales() as $p) {
                 $capacidades = array_merge($capacidades, self::INDIVIDUALES[$p] ?? []);
             }
         }
 
-        return self::$calculados[$usuario] = [
+        return [
             'rol' => $rol,
             'capacidades' => array_values(array_unique($capacidades)),
             'superadmin' => $activo && $guardado === 'admin_programador' && self::esProtegido($usuario),

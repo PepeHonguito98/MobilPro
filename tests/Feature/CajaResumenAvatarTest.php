@@ -102,7 +102,7 @@ test('el resumen separa ingresos reales, costos con su detalle y cobros de órde
     DB::table('ordenes_reparacion')->where('id', $eliminada->id)->update(['avatar_eliminada_at' => now(), 'avatar_eliminada_por' => $this->admin->id]);
 
     craGasto($this->insumos, '8500');
-    $anulado = craGasto($this->alquiler, '90000');
+    $anulado = craGasto($this->alquiler, '45000');
     Tesoreria::anularGasto($anulado, 'Cargado por error', $this->admin);
     $proveedor = Proveedor::create(['nombre' => 'Repuestos SA']);
     Tesoreria::movimientoProveedor($proveedor, ['tipo' => 'pago', 'importe' => '3000', 'medio' => 'efectivo'], $this->admin);
@@ -118,8 +118,8 @@ test('el resumen separa ingresos reales, costos con su detalle y cobros de órde
         ->toBe([$this->insumos->nombre => '-8500.00', 'Pagos a proveedores' => '-3000.00'])
         // Las entradas y salidas incluyen el gasto anulado y su reversión; el resultado es el mismo.
         ->and($r['_total']['resultado'])->toBe('44500.00')
-        ->and($r['_total']['entradas'])->toBe('146000.00')
-        ->and($r['_total']['salidas'])->toBe('101500.00');
+        ->and($r['_total']['entradas'])->toBe('101000.00')
+        ->and($r['_total']['salidas'])->toBe('56500.00');
 });
 
 test('la vista normal lista solo lo vigente y, a pedido, también lo anulado; no envía acciones de MODO AVATAR', function () {

@@ -78,7 +78,7 @@ final class ReseteoDatos
         'orden_autorizaciones', 'orden_cotizacion_detalles',
         'orden_pruebas', 'orden_estados_historial',
         'orden_cambios', 'orden_pacto_historial', 'orden_solicitudes',
-        'orden_accesorios', 'orden_adjuntos', 'orden_asignaciones', 'orden_campo_autoria', 'orden_checklist',
+        'orden_accesorios', 'orden_adjuntos', 'orden_asignaciones', 'orden_campo_autoria', 'orden_checklist', 'orden_checklist_tecnico',
         'orden_credencial_accesos', 'orden_credenciales', 'orden_diagnosticos', 'orden_entregas',
         'orden_equipo_cambios', 'orden_fallas', 'orden_notas', 'orden_pagos', 'orden_repuestos',
         'orden_tiempos', 'orden_tipo_trabajo', 'orden_reservas',

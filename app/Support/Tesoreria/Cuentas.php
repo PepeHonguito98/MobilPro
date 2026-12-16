@@ -252,6 +252,23 @@ final class Cuentas
     }
 
     /**
+     * saldo() de hoy de todas las cuentas con movimientos, en una sola consulta.
+     *
+     * @return array<int, string>
+     */
+    private static function saldos(): array
+    {
+        $divisas = DivisasDinero::migrada();
+        $enDivisa = $divisas
+            ? CuentaFinanciera::query()->whereNotNull('moneda')->where('moneda', '!=', Divisas::PRINCIPAL)->pluck('id')->flip() : collect();
+
+        return DB::table('caja_movimientos')->whereNotNull('cuenta_financiera_id')->groupBy('cuenta_financiera_id')
+            ->selectRaw('cuenta_financiera_id, SUM(importe * sentido) AS pesos'.($divisas ? ', SUM(importe_moneda * sentido) AS unidades' : ''))->get()
+            ->mapWithKeys(fn ($f) => [(int) $f->cuenta_financiera_id => Dinero::normalizar((string) (($enDivisa->has($f->cuenta_financiera_id) ? $f->unidades : $f->pesos) ?? '0'))])
+            ->all();
+    }
+
+    /**
      * Saldo del libro de caja por cuenta CONTABLE hasta una fecha: lo asignado a una cuenta
      * financiera va a la suya; lo demás, a la cuenta de su medio (igual que en los asientos).
      *
@@ -286,14 +303,16 @@ final class Cuentas
         }
 
         $conMovimientos = DB::table('caja_movimientos')->whereNotNull('cuenta_financiera_id')->distinct()->pluck('cuenta_financiera_id')->flip();
+        $delSistema = CuentaDesconocida::ids();
+        $saldos = self::saldos();
 
-        return CuentaFinanciera::query()->with('entidad:id,nombre')->when($soloActivas, fn ($q) => $q->where('activa', true))
+        return CuentaFinanciera::query()->with(['entidad:id,nombre', 'cuentaContable'])->when($soloActivas, fn ($q) => $q->where('activa', true))
             ->orderByDesc('activa')->orderBy('orden')->orderBy('nombre')->get()
             ->map(fn (CuentaFinanciera $c, int $i) => [
                 'id' => $c->id, 'nombre' => $c->nombre, 'color' => self::colorDe($c->getAttributes()['color'] ?? null, $i),
-                'color_elegido' => $c->getAttributes()['color'] ?? null, 'tipo' => $c->tipo, 'tipo_texto' => self::TIPOS[$c->tipo]['texto'] ?? 'Cuenta del sistema', 'sistema' => CuentaDesconocida::es($c), 'medio' => $c->medio,
+                'color_elegido' => $c->getAttributes()['color'] ?? null, 'tipo' => $c->tipo, 'tipo_texto' => self::TIPOS[$c->tipo]['texto'] ?? 'Cuenta del sistema', 'sistema' => in_array($c->id, $delSistema, true), 'medio' => $c->medio,
                 'medio_texto' => MedioPago::nombre($c->medio), 'entidad_id' => $c->entidad_id, 'entidad' => $c->entidad?->nombre, 'identificador' => $c->identificador,
-                'orden' => $c->orden, 'activa' => $c->activa, 'saldo' => self::saldo($c->id), 'cuenta_contable' => $c->cuentaContable?->codigo,
+                'orden' => $c->orden, 'activa' => $c->activa, 'saldo' => $saldos[$c->id] ?? '0.00', 'cuenta_contable' => $c->cuentaContable?->codigo,
                 'alias' => $c->getAttributes()['alias'] ?? null, 'cbu' => $c->getAttributes()['cbu'] ?? null, 'titular' => $c->getAttributes()['titular'] ?? null,
                 'moneda' => self::enDivisa($c) ? $c->moneda : Divisas::PRINCIPAL,
                 'saldo_pesos_libro' => self::enDivisa($c) ? Caja::saldoDivisa($c->id)[1] : null,
@@ -329,11 +348,12 @@ final class Cuentas
             return [];
         }
         $porDefecto = DB::table('medio_cuenta')->pluck('cuenta_financiera_id', 'medio')->map(fn ($id) => (int) $id);
+        $delSistema = CuentaDesconocida::ids();
 
         // Divisas, etapa A: los cobros de ventas y órdenes todavía van en pesos (las cuentas en divisa no se ofrecen).
         return CuentaFinanciera::query()->where('activa', true)->orderBy('orden')->orderBy('nombre')->get()
             ->reject(fn (CuentaFinanciera $c) => self::enDivisa($c))
-            ->map(fn (CuentaFinanciera $c) => ['id' => $c->id, 'nombre' => $c->nombre, 'medio' => $c->medio, 'por_defecto' => ($porDefecto[$c->medio] ?? null) === $c->id, 'sistema' => CuentaDesconocida::es($c),
+            ->map(fn (CuentaFinanciera $c) => ['id' => $c->id, 'nombre' => $c->nombre, 'medio' => $c->medio, 'por_defecto' => ($porDefecto[$c->medio] ?? null) === $c->id, 'sistema' => in_array($c->id, $delSistema, true),
                 'alias' => $c->getAttributes()['alias'] ?? null, 'cbu' => $c->getAttributes()['cbu'] ?? null, 'titular' => $c->getAttributes()['titular'] ?? null])
             ->values()->all();
     }

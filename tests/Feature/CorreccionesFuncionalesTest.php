@@ -263,7 +263,7 @@ test('11. la modalidad de precio es obligatoria en el servidor y «Precio fijo»
     auth()->forgetGuards();
     $this->actingAs($this->tecnico)->post(route('panel.ordenes.store'), $datos)->assertSessionDoesntHaveErrors('precio_modalidad');
 
-    $tsx = file_get_contents(resource_path('js/pages/Ordenes/Create.tsx'));
+    $tsx = e17FuenteRecepcion();
     // P01: el predeterminado pasó a «A cotizar» (una modalidad explícita, sin importe); elegir sigue siendo obligatorio.
     expect($tsx)->toContain("precio_modalidad: inicial.precio_modalidad || 'cotizar'")->not->toContain("'Sin precio'");
 });

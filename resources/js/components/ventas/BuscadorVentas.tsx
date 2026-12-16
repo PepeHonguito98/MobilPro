@@ -4,44 +4,21 @@
  */
 import { Link } from '@inertiajs/react';
 import { Search } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { route } from 'ziggy-js';
 import { inputClase } from '@/components/clientes/ui';
+import { useBusqueda } from '@/lib/busqueda';
 import { moneda } from '@/types/clientes';
 import { CLASE_VENTA } from '@/types/operaciones';
 import type { VentaFila } from '@/types/operaciones';
 
 export default function BuscadorVentas() {
     const [texto, setTexto] = useState('');
-    const [resultados, setResultados] = useState<(VentaFila & { eliminada?: boolean })[]>([]);
-    const [buscando, setBuscando] = useState(false);
-    const [buscado, setBuscado] = useState(false);
 
-    useEffect(() => {
-        const termino = texto.trim();
-        if (termino.length < 2) {
-            setResultados([]);
-            setBuscado(false);
-            return;
-        }
-        const control = new AbortController();
-        const t = setTimeout(async () => {
-            setBuscando(true);
-            try {
-                const r = await fetch(route('panel.buscar.ventas', { q: termino }), { headers: { Accept: 'application/json' }, signal: control.signal });
-                setResultados(r.ok ? await r.json() : []);
-                setBuscado(true);
-            } catch {
-                // cancelada por una tecla nueva
-            } finally {
-                setBuscando(false);
-            }
-        }, 300);
-        return () => {
-            clearTimeout(t);
-            control.abort();
-        };
-    }, [texto]);
+    const termino = texto.trim();
+    const { resultados, buscando, buscado } = useBusqueda<VentaFila & { eliminada?: boolean }>(
+        termino.length < 2 ? null : route('panel.buscar.ventas', { q: termino }),
+    );
 
     return (
         <section aria-labelledby="buscar-ventas" className="mb-4 rounded-2xl border border-gray-200 bg-white p-4">

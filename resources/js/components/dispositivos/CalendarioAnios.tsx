@@ -11,7 +11,7 @@
  * Solo dibuja y avisa la elección con onElegir(): el filtrado lo hace Laravel
  * (DispositivoController::index, que también manda los datos del calendario).
  */
-import { useEffect, useRef, useState } from 'react';
+import { useDesplegable } from '@/lib/desplegable';
 
 export type Calendario = {
     anios: { anio: number; total: number }[]; // en orden, con los años vacíos incluidos
@@ -44,27 +44,7 @@ function claseCelda(elegida: boolean, habilitada: boolean): string {
 }
 
 export default function CalendarioAnios({ calendario, valor, onElegir, unknownOculto = false }: Props) {
-    const [abierto, setAbierto] = useState(false);
-    const contenedor = useRef<HTMLDivElement>(null);
-
-    // Cerrar al hacer clic afuera o con Escape.
-    useEffect(() => {
-        if (!abierto) {
-            return;
-        }
-        const clicAfuera = (e: MouseEvent) => {
-            if (!contenedor.current?.contains(e.target as Node)) {
-                setAbierto(false);
-            }
-        };
-        const escape = (e: KeyboardEvent) => e.key === 'Escape' && setAbierto(false);
-        document.addEventListener('mousedown', clicAfuera);
-        document.addEventListener('keydown', escape);
-        return () => {
-            document.removeEventListener('mousedown', clicAfuera);
-            document.removeEventListener('keydown', escape);
-        };
-    }, [abierto]);
+    const { abierto, setAbierto, ref: contenedor } = useDesplegable();
 
     const elegir = (v: ValorDesde) => {
         setAbierto(false);

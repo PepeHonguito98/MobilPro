@@ -501,6 +501,7 @@ function ModalDevolucion({ venta, medios, onClose }: { venta: VentaDetalle; medi
                     <input value={data.motivo} onChange={(e) => setData('motivo', e.target.value)} className={inputClase} />
                 </Campo>
                 {err.items && <p className="text-sm text-red-600">{err.items}</p>}
+                {err.importe && <p className="text-sm text-red-600">{err.importe}</p>}
                 {!venta.cliente && (
                     <Campo label="Se reintegra por" error={err.medio}>
                         <select value={data.medio} onChange={(e) => setData('medio', e.target.value)} className={inputClase}>

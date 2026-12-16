@@ -40,6 +40,19 @@ class TableroController extends Controller
         $prioridad = array_key_exists((string) $request->query('prioridad'), OrdenReparacion::PRIORIDADES) ? (string) $request->query('prioridad') : '';
         $filtro = in_array($request->query('filtro'), SectoresTaller::FILTROS, true) ? (string) $request->query('filtro') : 'todas';
 
+        $comunes = [
+            'es_tecnico' => $esTecnico,
+            'puede_tomar' => VistaPreviaRol::muestra($usuario, 'ordenes.tomar') && Tecnicos::puedeTomar($usuario),
+            'disponibles' => TableroTaller::disponibles(OrdenReparacion::query())->count(),
+            'de_otros' => TableroTaller::deOtros(TableroTaller::consulta(), $usuario)->reorder()->count(),
+            'a_cargo' => TableroTaller::aCargo(TableroTaller::consulta(), $usuario)->reorder()->count(),
+            'intervencion' => TableroTaller::requierenIntervencion(TableroTaller::consulta(), $usuario)->reorder()->count(),
+            'supervisa' => TableroTaller::muestraSupervision($usuario),
+            'tecnicos' => Tecnicos::opciones(),
+            'prioridades' => OrdenReparacion::PRIORIDADES,
+            'demo' => ModoDemo::activo(),
+        ];
+
         if ($vista === 'taller') {
             $armado = SectoresTaller::armar($usuario, $filtro, $tecnico > 0 ? $tecnico : null);
 
@@ -52,18 +65,8 @@ class TableroController extends Controller
                 'tarjetas' => [],
                 'recortado' => $armado['recortado'],
                 'mias' => null,
-                'es_tecnico' => $esTecnico,
-                'puede_tomar' => VistaPreviaRol::muestra($usuario, 'ordenes.tomar') && Tecnicos::puedeTomar($usuario),
-                'disponibles' => TableroTaller::disponibles(OrdenReparacion::query())->count(),
-                'de_otros' => TableroTaller::deOtros(TableroTaller::consulta(), $usuario)->reorder()->count(),
-                'a_cargo' => TableroTaller::aCargo(TableroTaller::consulta(), $usuario)->reorder()->count(),
-                'intervencion' => TableroTaller::requierenIntervencion(TableroTaller::consulta(), $usuario)->reorder()->count(),
-                'supervisa' => TableroTaller::muestraSupervision($usuario),
-                'tecnicos' => Tecnicos::opciones(),
-                'prioridades' => OrdenReparacion::PRIORIDADES,
-                'demo' => ModoDemo::activo(),
                 'puede_pactar' => VistaPreviaRol::muestra($usuario, 'ordenes.pactar'),
-            ]);
+            ] + $comunes);
         }
 
         $base = TableroTaller::consulta()
@@ -106,17 +109,7 @@ class TableroController extends Controller
             'tarjetas' => array_slice($tarjetas, 0, TableroTaller::LIMITE),
             'recortado' => $recortado,
             'mias' => $mias,
-            'es_tecnico' => $esTecnico,
-            'puede_tomar' => VistaPreviaRol::muestra($usuario, 'ordenes.tomar') && Tecnicos::puedeTomar($usuario),
-            'disponibles' => TableroTaller::disponibles(OrdenReparacion::query())->count(),
-            'de_otros' => TableroTaller::deOtros(TableroTaller::consulta(), $usuario)->reorder()->count(),
-            'a_cargo' => TableroTaller::aCargo(TableroTaller::consulta(), $usuario)->reorder()->count(),
-            'intervencion' => TableroTaller::requierenIntervencion(TableroTaller::consulta(), $usuario)->reorder()->count(),
-            'supervisa' => TableroTaller::muestraSupervision($usuario),
-            'tecnicos' => Tecnicos::opciones(),
-            'prioridades' => OrdenReparacion::PRIORIDADES,
-            'demo' => ModoDemo::activo(),
-        ]);
+        ] + $comunes);
     }
 
     public function tomar(Request $request, OrdenReparacion $orden): RedirectResponse

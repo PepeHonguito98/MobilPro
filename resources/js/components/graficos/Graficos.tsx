@@ -68,10 +68,58 @@ export function Cifra({
 
 export type Punto = { clave: string; etiqueta: string; valor: number; detalle?: string };
 
+/** Renglón con el detalle de la barra señalada. */
+function DetallePunto({ punto: sel, formato }: { punto: Punto | null; formato: (n: number) => string }) {
+    return (
+        <div className="mb-1 h-5 text-xs text-gray-600" aria-live="polite">
+            {sel ? (
+                <span>
+                    <strong className="text-gray-800">{sel.etiqueta}</strong> · {formato(sel.valor)}
+                    {sel.detalle && ` · ${sel.detalle}`}
+                </span>
+            ) : (
+                <span className="text-gray-400">Pasá el mouse o tocá una barra para ver el detalle.</span>
+            )}
+        </div>
+    );
+}
+
+/** Debajo de las barras: las fechas (hasta unas 8) y la tabla con los mismos datos. */
+function PiePuntos({ puntos, formato, marcarNegativos = false }: { puntos: Punto[]; formato: (n: number) => string; marcarNegativos?: boolean }) {
+    const [verTabla, setVerTabla] = useState(false);
+    const cada = Math.max(1, Math.ceil(puntos.length / 8));
+    return (
+        <>
+            <div className="ml-[4.5rem] flex gap-0.5 pt-1 text-[10px] text-gray-400" aria-hidden>
+                {puntos.map((p, i) => (
+                    <span key={p.clave} className="min-w-0 flex-1 text-center whitespace-nowrap">
+                        {i % cada === 0 && <span className={(i / cada) % 2 === 1 ? 'max-sm:hidden' : ''}>{p.etiqueta}</span>}
+                    </span>
+                ))}
+            </div>
+            <button type="button" onClick={() => setVerTabla(!verTabla)} className="mt-3 text-xs font-medium text-brand-600 hover:underline">
+                {verTabla ? 'Ocultar tabla' : 'Ver como tabla'}
+            </button>
+            {verTabla && (
+                <table className="mt-2 w-full text-sm">
+                    <tbody className="divide-y divide-gray-100">
+                        {puntos.map((p) => (
+                            <tr key={p.clave}>
+                                <td className="py-1">{p.etiqueta}</td>
+                                <td className={`py-1 text-right tabular-nums ${marcarNegativos && p.valor < 0 ? 'text-red-700' : ''}`}>{formato(p.valor)}</td>
+                                {p.detalle !== undefined && <td className="py-1 text-right text-gray-500">{p.detalle}</td>}
+                            </tr>
+                        ))}
+                    </tbody>
+                </table>
+            )}
+        </>
+    );
+}
+
 /** Columnas de una sola serie con detalle al pasar el mouse y vista de tabla. */
 export function BarrasSerie({ puntos, formato, vacio, nombre }: { puntos: Punto[]; formato: (n: number) => string; vacio: string; nombre: string }) {
     const [activo, setActivo] = useState<number | null>(null);
-    const [verTabla, setVerTabla] = useState(false);
     const maximo = Math.max(...puntos.map((p) => p.valor), 0);
     const minimo = Math.min(...puntos.map((p) => p.valor), 0);
     if (puntos.length === 0 || (maximo === 0 && minimo === 0)) {
@@ -79,20 +127,10 @@ export function BarrasSerie({ puntos, formato, vacio, nombre }: { puntos: Punto[
     }
     const tope = escalaRedonda(Math.max(maximo, 1));
     const sel = activo !== null ? puntos[activo] : null;
-    const cada = Math.max(1, Math.ceil(puntos.length / 8));
 
     return (
         <div>
-            <div className="mb-1 h-5 text-xs text-gray-600" aria-live="polite">
-                {sel ? (
-                    <span>
-                        <strong className="text-gray-800">{sel.etiqueta}</strong> · {formato(sel.valor)}
-                        {sel.detalle && ` · ${sel.detalle}`}
-                    </span>
-                ) : (
-                    <span className="text-gray-400">Pasá el mouse o tocá una barra para ver el detalle.</span>
-                )}
-            </div>
+            <DetallePunto punto={sel} formato={formato} />
             <div className="flex gap-2">
                 <div className="flex h-40 w-16 shrink-0 flex-col justify-between text-right text-[10px] text-gray-400 tabular-nums" aria-hidden>
                     <span>{formato(tope)}</span>
@@ -125,29 +163,7 @@ export function BarrasSerie({ puntos, formato, vacio, nombre }: { puntos: Punto[
                     </div>
                 </div>
             </div>
-            <div className="ml-[4.5rem] flex gap-0.5 pt-1 text-[10px] text-gray-400" aria-hidden>
-                {puntos.map((p, i) => (
-                    <span key={p.clave} className="min-w-0 flex-1 text-center whitespace-nowrap">
-                        {i % cada === 0 && <span className={(i / cada) % 2 === 1 ? 'max-sm:hidden' : ''}>{p.etiqueta}</span>}
-                    </span>
-                ))}
-            </div>
-            <button type="button" onClick={() => setVerTabla(!verTabla)} className="mt-3 text-xs font-medium text-brand-600 hover:underline">
-                {verTabla ? 'Ocultar tabla' : 'Ver como tabla'}
-            </button>
-            {verTabla && (
-                <table className="mt-2 w-full text-sm">
-                    <tbody className="divide-y divide-gray-100">
-                        {puntos.map((p) => (
-                            <tr key={p.clave}>
-                                <td className="py-1">{p.etiqueta}</td>
-                                <td className="py-1 text-right tabular-nums">{formato(p.valor)}</td>
-                                {p.detalle !== undefined && <td className="py-1 text-right text-gray-500">{p.detalle}</td>}
-                            </tr>
-                        ))}
-                    </tbody>
-                </table>
-            )}
+            <PiePuntos puntos={puntos} formato={formato} />
         </div>
     );
 }
@@ -296,7 +312,6 @@ export function BarrasConSigno({
     nombre: string;
 }) {
     const [activo, setActivo] = useState<number | null>(null);
-    const [verTabla, setVerTabla] = useState(false);
     const maximo = Math.max(...puntos.map((p) => p.valor), 0);
     const minimo = Math.min(...puntos.map((p) => p.valor), 0);
     if (puntos.length === 0 || (maximo === 0 && minimo === 0)) {
@@ -307,20 +322,10 @@ export function BarrasConSigno({
     const rango = arriba + abajo;
     const cero = (arriba / rango) * 100;
     const sel = activo !== null ? puntos[activo] : null;
-    const cada = Math.max(1, Math.ceil(puntos.length / 8));
 
     return (
         <div>
-            <div className="mb-1 h-5 text-xs text-gray-600" aria-live="polite">
-                {sel ? (
-                    <span>
-                        <strong className="text-gray-800">{sel.etiqueta}</strong> · {formato(sel.valor)}
-                        {sel.detalle && ` · ${sel.detalle}`}
-                    </span>
-                ) : (
-                    <span className="text-gray-400">Pasá el mouse o tocá una barra para ver el detalle.</span>
-                )}
-            </div>
+            <DetallePunto punto={sel} formato={formato} />
             <div className="flex gap-2">
                 <div className="relative h-44 w-16 shrink-0 text-right text-[10px] text-gray-400 tabular-nums" aria-hidden>
                     {arriba > 0 && <span className="absolute top-0 right-0">{formato(arriba)}</span>}
@@ -365,29 +370,7 @@ export function BarrasConSigno({
                     </div>
                 </div>
             </div>
-            <div className="ml-[4.5rem] flex gap-0.5 pt-1 text-[10px] text-gray-400" aria-hidden>
-                {puntos.map((p, i) => (
-                    <span key={p.clave} className="min-w-0 flex-1 text-center whitespace-nowrap">
-                        {i % cada === 0 && <span className={(i / cada) % 2 === 1 ? 'max-sm:hidden' : ''}>{p.etiqueta}</span>}
-                    </span>
-                ))}
-            </div>
-            <button type="button" onClick={() => setVerTabla(!verTabla)} className="mt-3 text-xs font-medium text-brand-600 hover:underline">
-                {verTabla ? 'Ocultar tabla' : 'Ver como tabla'}
-            </button>
-            {verTabla && (
-                <table className="mt-2 w-full text-sm">
-                    <tbody className="divide-y divide-gray-100">
-                        {puntos.map((p) => (
-                            <tr key={p.clave}>
-                                <td className="py-1">{p.etiqueta}</td>
-                                <td className={`py-1 text-right tabular-nums ${p.valor < 0 ? 'text-red-700' : ''}`}>{formato(p.valor)}</td>
-                                {p.detalle !== undefined && <td className="py-1 text-right text-gray-500">{p.detalle}</td>}
-                            </tr>
-                        ))}
-                    </tbody>
-                </table>
-            )}
+            <PiePuntos puntos={puntos} formato={formato} marcarNegativos />
         </div>
     );
 }

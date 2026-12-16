@@ -8,6 +8,7 @@
 
 use App\Models\CajaMovimiento;
 use App\Models\CuentaFinanciera;
+use App\Models\Divisa;
 use App\Models\Gasto;
 use App\Models\GastoCategoria;
 use App\Models\User;
@@ -183,4 +184,17 @@ test('las cuentas en divisa no se ofrecen para cobrar ventas ni órdenes', funct
     expect(collect(Cuentas::paraCobro())->pluck('id'))->not->toContain($this->binance->id)
         ->toContain($this->banco->id)
         ->and(CuentaFinanciera::query()->findOrFail($this->binance->id)->moneda)->toBe('USDT');
+});
+
+test('una divisa con cuentas no se elimina ni cambia de código: sus saldos quedarían sin valor', function () {
+    ddiComprar('175000', '100');
+    $this->socio->forceFill(['preferencias' => ['avatar' => true]])->save();
+    $divisa = Divisa::query()->where('codigo', 'USDT')->sole();
+
+    ddiComo($this->socio)->delete(route('panel.avatar.divisas.eliminar', $divisa), ['motivo' => 'Cargada por error', 'confirmacion' => 'USDT'])
+        ->assertSessionHasErrors('motivo');
+    expect(Divisas::valores())->toBe(['USDT' => '1750.00']);
+
+    DB::table('divisa_cotizaciones')->delete();
+    expect(fn () => Divisas::actualizar($divisa->fresh(), ['codigo' => 'USD', 'nombre' => 'Dólar'], $this->socio))->toThrow(ValidationException::class);
 });

@@ -31,7 +31,7 @@
  */
 import { Link, router, useForm, usePage } from '@inertiajs/react';
 import { ClipboardCheck, Pencil } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { route } from 'ziggy-js';
 import { botonPrimario, botonSecundario, Campo, inputClase, inputFiltro, Modal } from '@/components/clientes/ui';
 import CeldaEditable from '@/components/inventario/CeldaEditable';
@@ -45,11 +45,13 @@ import type { EstadoPlanillas } from '@/components/inventario/PlanillaClientes';
 import NombreArticulo from '@/components/inventario/NombreArticulo';
 import { IconoCategoria, PestanasInventario } from '@/components/inventario/Unificado';
 import type { Clasificacion } from '@/components/inventario/Unificado';
+import AvisoGuardado from '@/components/ui/AvisoGuardado';
 import FiltrosPanel from '@/components/ui/Filtros';
 import Paginacion from '@/components/ui/Paginacion';
 import VistaRegistros, { SelectorVista, useModoVista } from '@/components/ui/VistaRegistros';
 import type { Registro } from '@/components/ui/VistaRegistros';
 import AdminLayout from '@/layouts/AdminLayout';
+import { useAlEscribir } from '@/lib/busqueda';
 import { usePuede } from '@/lib/permisos';
 import { moneda } from '@/types/clientes';
 import type { ArticuloListado, ValoresArticulo } from '@/types/inventario';
@@ -301,7 +303,6 @@ export default function Index({ articulos, marcas, filtros, columnas, categorias
     const [eliminarRecuento, setEliminarRecuento] = useState<RecuentoAbierto | null>(null);
     const exito = props.flash.success;
     // Mensaje que el usuario cerró con la ✕ (para no volver a mostrarlo).
-    const [cerrado, setCerrado] = useState<string | null>(null);
 
     // Pide a Laravel la lista con los filtros nuevos (vuelve a la página 1).
     const aplicar = (cambios: Partial<Filtros> & { page?: number }) => {
@@ -321,16 +322,7 @@ export default function Index({ articulos, marcas, filtros, columnas, categorias
     };
 
     // Buscador: espera 400 ms después de la última tecla antes de consultar.
-    const primeraVez = useRef(true);
-    useEffect(() => {
-        if (primeraVez.current) {
-            primeraVez.current = false;
-            return;
-        }
-        const t = setTimeout(() => aplicar({ buscar }), 400);
-        return () => clearTimeout(t);
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [buscar]);
+    useAlEscribir(buscar, () => aplicar({ buscar }));
 
     const ordenarPor = (orden: Filtros['orden']) =>
         aplicar({
@@ -395,20 +387,7 @@ export default function Index({ articulos, marcas, filtros, columnas, categorias
     return (
         <AdminLayout title="Inventario">
             {/* Cartel de éxito después de crear o editar un artículo. */}
-            {exito && exito !== cerrado && (
-                <div
-                    role="status"
-                    className="mb-4 flex items-start justify-between gap-3 rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-800"
-                >
-                    <p>
-                        <span className="mr-1.5 font-semibold">✓ Cambios guardados.</span>
-                        {exito}
-                    </p>
-                    <button type="button" onClick={() => setCerrado(exito)} className="text-green-700 hover:text-green-900" aria-label="Cerrar aviso">
-                        ✕
-                    </button>
-                </div>
-            )}
+            <AvisoGuardado mensaje={exito} />
 
             {clasificaciones.length > 0 && <PestanasInventario actual={clasificacion} clasificaciones={clasificaciones} />}
 

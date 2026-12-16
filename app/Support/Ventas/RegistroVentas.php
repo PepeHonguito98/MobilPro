@@ -308,6 +308,11 @@ final class RegistroVentas
             foreach ($venta->pagos as $pago) {
                 Caja::revertirDe($pago, 'cobro_venta', "Anulación de la venta {$venta->numero}: {$motivo}", $usuario);
             }
+            // Lo que ya se había reintegrado por una devolución también se revierte: si no, saldría dos veces de la caja.
+            // Con cliente ya lo revirtió su cuenta corriente.
+            foreach ($venta->devoluciones as $devolucion) {
+                Caja::revertirDe($devolucion, 'reintegro_venta', "Anulación de la venta {$venta->numero}: {$motivo}", $usuario);
+            }
             $venta->update([
                 'estado' => 'anulada',
                 'anulada_at' => now(),

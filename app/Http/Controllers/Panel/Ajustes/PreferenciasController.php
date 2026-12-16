@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Panel\Ajustes;
 
 use App\Http\Controllers\Controller;
 use App\Models\Auditoria;
+use App\Support\Demo\ComparacionDemo;
 use App\Support\Demo\Entorno;
 use App\Support\Demo\ModoDemo;
 use App\Support\Demo\PreparadorDemo;
@@ -23,10 +24,14 @@ class PreferenciasController extends Controller
 {
     public function index(Request $request): Response
     {
+        $disponible = ModoDemo::disponible();
+
         return Inertia::render('Ajustes/Preferencias', [
             'modo_simulacion' => [
                 'activa' => $request->user()->enSimulacion(),
-                'disponible' => ModoDemo::disponible(),
+                'disponible' => $disponible,
+                // Solo para el Programador: con migraciones sin aplicar, la demo no tiene las funciones nuevas de la real.
+                'migraciones_pendientes' => $disponible && Entorno::puedeCambiar($request->user()) ? count(ComparacionDemo::migracionesPendientes()) : 0,
             ],
         ]);
     }

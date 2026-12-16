@@ -7,6 +7,7 @@ use App\Models\OrdenReparacion;
 use App\Models\User;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
+use App\Support\Esquema\Correcciones;
 use App\Support\Permisos\DatosEconomicos;
 use App\Support\Permisos\VistaPreviaRol;
 use Illuminate\Database\Eloquent\Builder;
@@ -65,7 +66,8 @@ final class TableroTaller
 
         return OrdenReparacion::query()
             ->select('ordenes_reparacion.*')->selectSub($ultima, 'cotizacion_estado')
-            ->with(['dispositivo.marca:id,nombre', 'tecnico:id,name', 'responsable:id,name', 'tiposTrabajo:id,nombre,tipos_trabajo.detalle'])
+            ->with(['dispositivo.marca:id,nombre', 'tecnico:id,name', 'responsable:id,name', 'tiposTrabajo:id,nombre,tipos_trabajo.detalle',
+                ...(Correcciones::migrada() ? ['tramosReloj'] : [])])
             ->whereIn('estado', self::estados())
             // Etapa 18: primero la posición manual, después la prioridad y la fecha pactada.
             ->orderByRaw('CASE WHEN posicion IS NULL THEN 1 ELSE 0 END')->orderBy('posicion')

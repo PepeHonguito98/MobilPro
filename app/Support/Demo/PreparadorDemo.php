@@ -6,6 +6,7 @@ use App\Support\Simulacion\Personal\UsuariosVirtuales;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use RuntimeException;
 
@@ -14,9 +15,10 @@ use RuntimeException;
  *
  * 1. La crea si no existe (PostgreSQL) y le aplica las migraciones.
  * 2. Copia de la base real SOLO datos de referencia: catálogo de dispositivos, marcas,
- *    inventario de módulos (con su stock: la demo consume esta copia), compatibilidades,
- *    equipos comerciales, proveedores y tipos de trabajo. Nunca clientes, órdenes,
- *    ventas ni movimientos reales.
+ *    inventario (con su stock y sus fotos: la demo consume esta copia), compatibilidades,
+ *    equipos comerciales, proveedores, tipos de trabajo y configuración de Finanzas (cuentas
+ *    sin sus datos bancarios, divisas, socios). Nunca clientes, órdenes, ventas, personal ni
+ *    movimientos reales.
  * 3. Copia los usuarios (id, nombre y correo) para que las referencias user_id
  *    funcionen, con una contraseña aleatoria imposible de usar: el login siempre se
  *    valida contra la base real.
@@ -27,7 +29,6 @@ use RuntimeException;
  */
 final class PreparadorDemo
 {
-    /** Tablas de referencia, en orden de dependencias. */
     /**
      * Recargos de los medios de pago de la demo, guardados antes de vaciarla (ReinicioDemo)
      * para que el reinicio conserve la configuración propia de la demo.
@@ -36,6 +37,7 @@ final class PreparadorDemo
      */
     public static array $recargosDemo = [];
 
+    /** Tablas de referencia, en orden de dependencias. */
     public const TABLAS_REFERENCIA = [
         'catalogo_importaciones',
         'marcas',
@@ -43,7 +45,9 @@ final class PreparadorDemo
         'dispositivo_codigos',
         'compatibilidad_lotes',
         'proveedores',
+        'proveedor_gastos',
         'articulos_inventario',
+        'articulo_fotos',
         'articulo_dispositivo',
         'articulo_proveedor',
         'equipos_venta',
@@ -53,7 +57,21 @@ final class PreparadorDemo
         'medios_pago',
         'cuentas_contables',
         'gasto_categorias',
+        // Las cuentas financieras van siempre con las contables: sin ellas, el primer cobro crearía
+        // otra vez las cuentas del sistema (CuentaDesconocida), cuya clave contable es única.
+        'entidades_financieras',
+        'cuentas_financieras',
+        'medio_cuenta',
+        'divisas',
+        'divisa_cotizaciones',
+        'alicuotas',
+        'socios',
+        'tipos_equipo',
+        'fallas',
     ];
+
+    /** Datos bancarios verdaderos: quedan solo en la base real. */
+    private const DATOS_BANCARIOS = ['identificador' => null, 'alias' => null, 'cbu' => null, 'titular' => null];
 
     public const ID_ACTORES = 1_000_000;
 
@@ -206,15 +224,21 @@ final class PreparadorDemo
         // Aislamiento: la demo no toma los recargos de la base real; conserva los suyos
         // (si los tenía antes de reiniciar) o arranca sin recargo.
         $recargoDemo = $tabla === 'medios_pago' && DB::connection(ModoDemo::CONEXION)->getSchemaBuilder()->hasColumn('medios_pago', 'recargo_porcentaje');
-        $copiar = function ($filas) use ($destino, &$total, $recargoDemo) {
-            $lote = $filas->map(function ($f) use ($recargoDemo) {
+        $copiar = function ($filas) use ($destino, &$total, $recargoDemo, $tabla) {
+            $lote = $filas->map(function ($f) use ($recargoDemo, $tabla) {
                 $f = (array) $f;
+                if ($tabla === 'cuentas_financieras') {
+                    $f = array_merge($f, array_intersect_key(self::DATOS_BANCARIOS, $f));
+                }
+                if ($tabla === 'articulo_fotos') {
+                    $f['ruta'] = self::copiarFoto($f['ruta']);
+                }
                 if ($recargoDemo) {
                     $f['recargo_porcentaje'] = self::$recargosDemo[$f['clave']] ?? '0.00';
                 }
 
                 return $f;
-            })->all();
+            })->reject(fn (array $f) => $tabla === 'articulo_fotos' && $f['ruta'] === null)->values()->all();
             if ($lote !== []) {
                 $destino->insert($lote);
                 $total += count($lote);
@@ -227,6 +251,14 @@ final class PreparadorDemo
         }
 
         return $total;
+    }
+
+    /** La demo usa su propia copia del archivo: quitar una foto en la demo no borra la real. Null si el archivo no está. */
+    private static function copiarFoto(string $ruta): ?string
+    {
+        $disco = Storage::disk('local');
+
+        return $disco->exists($ruta) && $disco->copy($ruta, "demo/{$ruta}") ? "demo/{$ruta}" : null;
     }
 
     /** Después de insertar con ids explícitos, las secuencias de PostgreSQL siguen desde el mayor id. */

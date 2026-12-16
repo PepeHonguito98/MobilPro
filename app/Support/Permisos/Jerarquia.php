@@ -62,6 +62,23 @@ final class Jerarquia
         return self::$calculados[$usuario] = self::calcular($usuario);
     }
 
+    /**
+     * Calcula de una vez el nivel de varios usuarios (listas de personas), con la misma regla que para uno solo.
+     *
+     * @param  iterable<User>  $usuarios
+     */
+    public static function precargar(iterable $usuarios): void
+    {
+        Permisos::precargar($usuarios);
+        self::$calculados ??= new \WeakMap;
+        $ajustes = null;
+        foreach ($usuarios as $u) {
+            if (! isset(self::$calculados[$u])) {
+                self::$calculados[$u] = self::calcular($u, $ajustes ??= self::ajustes());
+            }
+        }
+    }
+
     public static function olvidar(?User $usuario = null): void
     {
         if ($usuario === null) {
@@ -153,7 +170,8 @@ final class Jerarquia
         return ['nivel' => self::nivel($usuario), 'rol' => Permisos::rol($usuario), 'ajustado' => self::ajusteDe($usuario) !== null];
     }
 
-    private static function calcular(User $usuario): int
+    /** @param array<string, int>|null $ajustes niveles individuales ya leídos (null = se leen) */
+    private static function calcular(User $usuario, ?array $ajustes = null): int
     {
         if ($usuario->id >= UsuariosVirtuales::ID_BASE) {
             // S6: empleado virtual: el nivel de su rol de MobilPro (guardado en la demo).
@@ -170,6 +188,6 @@ final class Jerarquia
             return 0;
         }
 
-        return self::ajusteDe($usuario) ?? self::nivelDeRol($rol);
+        return ($ajustes ?? self::ajustes())[(string) $usuario->id] ?? self::nivelDeRol($rol);
     }
 }

@@ -41,7 +41,7 @@ const OPCIONES = [
     { clave: 'demo', titulo: 'DEMO', texto: 'Datos ficticios para probar sin riesgo.', icono: FlaskConical, elegida: 'border-fuchsia-700 bg-fuchsia-50 text-fuchsia-900' },
 ];
 
-export function SelectorEntorno({ disponible }: { disponible: boolean }) {
+export function SelectorEntorno({ disponible, migracionesPendientes }: { disponible: boolean; migracionesPendientes: number }) {
     const { entorno } = usePage().props;
     const { put, processing, errors, transform } = useForm({ activa: false });
 
@@ -82,6 +82,12 @@ export function SelectorEntorno({ disponible }: { disponible: boolean }) {
             {!disponible && (
                 <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-amber-800">
                     La base DEMO no está disponible. Se prepara con <code>php artisan demo:preparar</code> y <code>php artisan demo:cargar</code>.
+                </p>
+            )}
+            {migracionesPendientes > 0 && (
+                <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-amber-800">
+                    La base DEMO está desactualizada (faltan {migracionesPendientes} migraciones): algunas funciones de PRODUCCIÓN no aparecen. El
+                    detalle se ve con <code>php artisan demo:verificar</code>.
                 </p>
             )}
             <p className="text-xs text-gray-500">

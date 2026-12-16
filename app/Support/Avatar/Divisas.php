@@ -7,12 +7,14 @@ use App\Models\Divisa;
 use App\Models\DivisaCotizacion;
 use App\Support\Clientes\Dinero;
 use App\Support\Demo\Entorno;
+use App\Support\Finanzas\Divisas as DivisasFinanzas;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 /**
  * MODO AVATAR sobre las divisas: eliminar una divisa (con todo su historial de valores) o un valor del historial.
- * Ningún otro registro las usa todavía. Cada acción queda en el historial de intervenciones con su motivo.
+ * Una divisa que usan cuentas, movimientos de caja o proveedores no se elimina: sus saldos quedarían sin valor. Cada acción queda en el historial de intervenciones con su motivo.
  */
 final class Divisas
 {
@@ -23,6 +25,9 @@ final class Divisas
     {
         return DB::transaction(function () use ($divisa, $i) {
             $d = Divisa::query()->lockForUpdate()->findOrFail($divisa->id);
+            if ($uso = DivisasFinanzas::enUso($d->codigo)) {
+                throw ValidationException::withMessages(['motivo' => "{$d->codigo} no se puede eliminar: {$uso} y quedarían sin valor en pesos (desactivala)."]);
+            }
             $valores = DB::table('divisa_cotizaciones')->where('divisa_id', $d->id)->count();
             DB::table('divisa_cotizaciones')->where('divisa_id', $d->id)->delete();
             DB::table('divisas')->where('id', $d->id)->delete();

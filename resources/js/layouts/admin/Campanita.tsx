@@ -7,8 +7,9 @@
  */
 import { Link, usePage } from '@inertiajs/react';
 import { Bell } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { route } from 'ziggy-js';
+import { useDesplegable } from '@/lib/desplegable';
 import { marcarLeida, marcarTodasLeidas } from '@/lib/notificaciones';
 import { usePuede } from '@/lib/permisos';
 import { escucharNotificaciones, iniciarPresencia, publicarNotificaciones } from '@/lib/presencia';
@@ -17,10 +18,9 @@ import type { Notificacion } from '@/types/notificaciones';
 
 export default function Campanita() {
     const [sinLeer, setSinLeer] = useState(0);
-    const [abierta, setAbierta] = useState(false);
+    const { abierto: abierta, setAbierto: setAbierta, ref } = useDesplegable();
     const [lista, setLista] = useState<Notificacion[] | null>(null);
     const [error, setError] = useState(false);
-    const ref = useRef<HTMLDivElement>(null);
     const verOrdenes = usePuede()('ordenes.ver');
 
     const { sonido } = usePage().props;
@@ -57,23 +57,6 @@ export default function Campanita() {
         void cargar();
         return () => pedido.abort();
     }, [abierta, sinLeer]);
-
-    // Se cierra con Escape o al hacer clic afuera (como el menú de usuario).
-    useEffect(() => {
-        if (!abierta) return;
-        const clic = (e: MouseEvent) => {
-            if (!ref.current?.contains(e.target as Node)) setAbierta(false);
-        };
-        const tecla = (e: KeyboardEvent) => {
-            if (e.key === 'Escape') setAbierta(false);
-        };
-        document.addEventListener('mousedown', clic);
-        document.addEventListener('keydown', tecla);
-        return () => {
-            document.removeEventListener('mousedown', clic);
-            document.removeEventListener('keydown', tecla);
-        };
-    }, [abierta]);
 
     if (!verOrdenes) {
         return null;

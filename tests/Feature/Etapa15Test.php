@@ -8,7 +8,6 @@
  * el sistema, clientes minoristas/mayoristas y horarios del negocio.
  */
 
-use App\Http\Controllers\Panel\Ordenes\OrdenController;
 use App\Models\Cliente;
 use App\Models\Dispositivo;
 use App\Models\DispositivoCodigo;
@@ -23,6 +22,7 @@ use App\Support\Ajustes\Negocio;
 use App\Support\Catalogo\IdentidadEquipo;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Numerador;
+use App\Support\Ordenes\FichaOrden;
 use App\Support\Ordenes\ReservaNumero;
 use Inertia\Testing\AssertableInertia as Assert;
 
@@ -374,7 +374,7 @@ test('cada equipo tiene su propia orden y número, y lo que se envía al cliente
                 ->where('recibida.elementos', ['Porta SIM'])
                 ->missing('recibida.credencial')->missing('recibida.desbloqueo')->missing('recibida.diagnostico');
         });
-    $json = json_encode(OrdenController::paraCliente($ordenes[0]->load('cliente.contactos', 'tiposTrabajo')));
+    $json = json_encode(FichaOrden::paraCliente($ordenes[0]->load('cliente.contactos', 'tiposTrabajo')));
     expect($json)->not->toContain('4826')->not->toContain('pin');
 
     // Con código de país, el número queda listo para abrir el chat; la ficha también lo ofrece.

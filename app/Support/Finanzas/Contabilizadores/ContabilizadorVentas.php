@@ -39,7 +39,7 @@ final class ContabilizadorVentas
 
         // Devoluciones de ventas (valor devuelto y costo que vuelve a mercaderías).
         foreach (DB::table('venta_devoluciones as d')->join('ventas as v', 'v.id', '=', 'd.venta_id')->orderBy('d.id')
-            ->get(['d.id', 'd.importe', 'd.created_at', 'v.numero', 'v.estado']) as $d) {
+            ->get(['d.id', 'd.importe', 'd.created_at', 'v.numero', 'v.estado', 'v.anulada_at']) as $d) {
             $imp = Dinero::normalizar((string) $d->importe);
             $c->crear("venta_devolucion:{$d->id}", $c->deUtc($d->created_at), "Devolución de la venta {$d->numero}", [[Contabilidad::cuenta('ventas'), $imp, '0'], [Contabilidad::cuenta('clientes'), '0', $imp]]);
             // Etapa 22: solo vuelve a mercaderías el costo de lo que entró al stock (antes se revertía
@@ -47,6 +47,13 @@ final class ContabilizadorVentas
             $costo = $c->hecho("cmv_devolucion:{$d->id}") ? '0' : ContextoSincronizacion::costoLineas(DB::table('venta_devolucion_detalles as dd')->join('venta_detalles as vd', 'vd.id', '=', 'dd.venta_detalle_id')
                 ->where('dd.devolucion_id', $d->id)->when($etapa22, fn ($q) => $q->where('dd.destino', 'stock'))->get(['dd.cantidad', 'vd.costo_unitario']));
             $c->crear("cmv_devolucion:{$d->id}", $c->deUtc($d->created_at), "Costo devuelto de la venta {$d->numero}", [[Contabilidad::cuenta('mercaderias'), $costo, '0'], [Contabilidad::cuenta('cmv'), '0', $costo]]);
+            // Venta anulada: se revirtió entera (y su costo), así que lo devuelto antes también se revierte para no restarlo dos veces.
+            if ($d->estado === 'anulada') {
+                $fechaAn = $c->deUtc($d->anulada_at ?? $d->created_at);
+                foreach (['venta_devolucion', 'cmv_devolucion'] as $clave) {
+                    $c->revertir("{$clave}:{$d->id}", "{$clave}_anulada:{$d->id}", "Venta {$d->numero} anulada", $fechaAn);
+                }
+            }
         }
         if ($etapa22) {
             // Ítems separados que después se aceptaron para stock: su costo vuelve a mercaderías al resolverlos.
@@ -54,12 +61,18 @@ final class ContabilizadorVentas
             foreach (DB::table('venta_devolucion_detalles as dd')->join('venta_detalles as vd', 'vd.id', '=', 'dd.venta_detalle_id')
                 ->join('venta_devoluciones as d', 'd.id', '=', 'dd.devolucion_id')->join('ventas as v', 'v.id', '=', 'd.venta_id')
                 ->where('dd.destino', '!=', 'stock')->whereNotNull('dd.resuelto_at')->orderBy('dd.id')
-                ->get(['dd.id', 'dd.cantidad', 'dd.estado', 'dd.resuelto_at', 'dd.costo_revertido_historico', 'vd.costo_unitario', 'v.numero']) as $x) {
+                ->get(['dd.id', 'dd.cantidad', 'dd.estado', 'dd.resuelto_at', 'dd.costo_revertido_historico', 'vd.costo_unitario', 'v.numero', 'v.estado as venta_estado', 'v.anulada_at']) as $x) {
                 $costoX = ContextoSincronizacion::costoLineas(collect([(object) ['cantidad' => $x->cantidad, 'costo_unitario' => $x->costo_unitario]]));
                 if ($x->estado === 'aceptado' && ! $x->costo_revertido_historico) {
                     $c->crear("cmv_devolucion_detalle:{$x->id}", $c->deUtc($x->resuelto_at), "Costo devuelto (revisado) de la venta {$x->numero}", [[Contabilidad::cuenta('mercaderias'), $costoX, '0'], [Contabilidad::cuenta('cmv'), '0', $costoX]]);
                 } elseif ($x->estado === 'descartado' && $x->costo_revertido_historico) {
                     $c->crear("correccion_cmv_devolucion_detalle:{$x->id}", $c->deUtc($x->resuelto_at), "Corrección: producto descartado de la devolución de la venta {$x->numero}", [[Contabilidad::cuenta('cmv'), $costoX, '0'], [Contabilidad::cuenta('mercaderias'), '0', $costoX]]);
+                }
+                if ($x->venta_estado === 'anulada') {
+                    $fechaAn = max($c->deUtc($x->anulada_at ?? $x->resuelto_at), $c->deUtc($x->resuelto_at));
+                    foreach (['cmv_devolucion_detalle', 'correccion_cmv_devolucion_detalle'] as $clave) {
+                        $c->revertir("{$clave}:{$x->id}", "{$clave}_anulada:{$x->id}", "Venta {$x->numero} anulada", $fechaAn);
+                    }
                 }
             }
         }

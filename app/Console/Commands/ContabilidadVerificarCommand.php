@@ -32,8 +32,10 @@ class ContabilidadVerificarCommand extends Command
     private const ORIGENES = [
         'venta' => ['ventas', 'id'], 'cmv_venta' => ['ventas', 'id'], 'venta_anulada' => ['ventas', 'id'], 'cmv_anulada' => ['ventas', 'id'],
         'venta_devolucion' => ['venta_devoluciones', 'id'], 'cmv_devolucion' => ['venta_devoluciones', 'id'], 'cmv_devolucion_detalle' => ['venta_devolucion_detalles', 'id'], 'correccion_cmv_devolucion_detalle' => ['venta_devolucion_detalles', 'id'],
+        'venta_devolucion_anulada' => ['venta_devoluciones', 'id'], 'cmv_devolucion_anulada' => ['venta_devoluciones', 'id'],
+        'cmv_devolucion_detalle_anulada' => ['venta_devolucion_detalles', 'id'], 'correccion_cmv_devolucion_detalle_anulada' => ['venta_devolucion_detalles', 'id'],
         'entrega' => ['orden_entregas', 'id'], 'cmv_orden' => ['orden_entregas', 'id'],
-        'proveedor' => ['proveedor_movimientos', 'id'], 'caja' => ['caja_movimientos', 'id'],
+        'proveedor' => ['proveedor_movimientos', 'id'], 'caja' => ['caja_movimientos', 'id'], 'caja_dif' => ['caja_movimientos', 'id'],
         'transferencia' => ['caja_movimientos', 'operacion'], 'transferencia_rev' => ['caja_movimientos', 'operacion'],
         'acreditacion' => ['caja_movimientos', 'operacion'], 'acreditacion_rev' => ['caja_movimientos', 'operacion'],
         'cc_manual' => ['cliente_movimientos', 'id'],
@@ -83,6 +85,9 @@ class ContabilidadVerificarCommand extends Command
         $huerfanos = [];
         foreach (DB::table('asientos')->whereNotNull('origen_clave')->get(['id', 'numero', 'origen_clave']) as $a) {
             [$pref, $id] = array_pad(explode(':', $a->origen_clave, 2), 2, null);
+            if ($pref === 'cierre_ejercicio') {
+                continue; // lleva la fecha del cierre, no una operación
+            }
             if (! isset(self::ORIGENES[$pref])) {
                 $huerfanos[] = "N.º {$a->numero} ({$a->origen_clave}: origen desconocido)";
 

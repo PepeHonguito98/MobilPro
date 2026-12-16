@@ -50,6 +50,8 @@ test('libro: gastos por categoría, venta repartida por líneas, reparaciones, r
     Tesoreria::gasto(['categoria_id' => $this->alquiler->id, 'descripcion' => 'Alquiler', 'importe' => '15000', 'medio' => 'efectivo', 'fecha' => '2026-12-05 10:00'], null, $this->admin);
     $luz = Tesoreria::gasto(['categoria_id' => $this->servicios->id, 'descripcion' => 'Luz', 'importe' => '3000', 'medio' => 'efectivo', 'fecha' => '2026-12-06 10:00'], null, $this->admin);
     Tesoreria::anularGasto($luz, 'Cargado por error', $this->admin);
+    // Fondo anterior a los dos períodos: no entra en el informe.
+    ilMov('ingreso', '50000', '2026-10-10 10:00');
     // Período anterior (14 al 30 de noviembre): alquiler 30.000.
     Tesoreria::gasto(['categoria_id' => $this->alquiler->id, 'descripcion' => 'Alquiler', 'importe' => '30000', 'medio' => 'efectivo', 'fecha' => '2026-11-20 10:00'], null, $this->admin);
 

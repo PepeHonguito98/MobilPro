@@ -90,9 +90,10 @@ test('la reversión de un movimiento viejo sin cuenta sigue sin cuenta; la de un
 
 test('con cuenta por defecto del medio, el movimiento va a esa cuenta y no se crea la del sistema', function () {
     Cuentas::asignarMedio('efectivo', $this->caja->id, $this->admin);
+    Caja::registrar(['tipo' => 'ingreso', 'importe' => '1000', 'medio' => 'efectivo', 'concepto' => 'Fondo de caja'], $this->admin);
     Caja::registrar(['tipo' => 'gasto', 'importe' => '250', 'medio' => 'efectivo', 'concepto' => 'Gasto'], $this->admin);
 
-    expect(Cuentas::saldo($this->caja->id))->toBe('-250.00')
+    expect(Cuentas::saldo($this->caja->id))->toBe('750.00')
         ->and(CuentaDesconocida::id('efectivo'))->toBeNull();
 });
 

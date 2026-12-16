@@ -46,6 +46,7 @@ class SincronizarContabilidad
         // cuentas corrientes, contabilidad y el simulador, que opera con los mismos servicios).
         if ($request->isMethodSafe() || ! $request->is(
             'panel/ventas*', 'panel/ordenes*', 'panel/finanzas*', 'panel/contabilidad*', 'panel/proveedores*', 'panel/clientes*', 'panel/simulacion*', 'panel/avatar*',
+            'panel/caja-del-dia*', 'panel/transferencias*', 'panel/orden-costos*',
         )) {
             return false;
         }

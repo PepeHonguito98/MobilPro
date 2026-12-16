@@ -45,14 +45,15 @@ final class FotosDemo
     }
 
     /**
-     * Foto para un producto de la demo, o null fuera del modo simulación.
+     * Foto para un producto de la demo, o null fuera del modo simulación o con el simulador de personas retirado.
      *
      * @param  'equipo'|'modulo'  $tipo
      * @return array{url: string, credito: string}|null
      */
     public static function para(string $tipo, ?string $marca, int $id): ?array
     {
-        if (! ModoDemo::activo()) {
+        // Con el simulador retirado la demo muestra lo mismo que la real: solo las fotos cargadas en cada artículo.
+        if (! ModoDemo::activo() || ! config('simulacion.personas')) {
             return null;
         }
         $fotos = array_values(array_filter(self::disponibles(), fn ($f) => $f['tipo'] === $tipo));

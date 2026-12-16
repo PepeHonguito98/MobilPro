@@ -184,10 +184,7 @@ final class TallerOrden
         // P01d: motivo opcional (queda quién y cuándo en el repuesto).
         $motivo = trim((string) $motivo) !== '' ? trim((string) $motivo) : null;
         DB::transaction(function () use ($repuesto, $motivo, $usuario) {
-            $repuesto = OrdenRepuesto::query()->with('orden')->lockForUpdate()->findOrFail($repuesto->id);
-            if (! in_array($repuesto->estado, ['usado', 'prueba'], true)) {
-                throw ValidationException::withMessages(['motivo' => 'Este repuesto ya fue devuelto o dado de baja.']);
-            }
+            $repuesto = self::bloquear($repuesto, ['usado', 'prueba'], 'motivo', 'Este repuesto ya fue devuelto o dado de baja.');
             $repuesto->update(['estado' => 'devuelto', 'devuelto_por' => $usuario->id, 'devuelto_at' => now(), 'motivo_devolucion' => $motivo]);
             if ($repuesto->articulo_inventario_id) {
                 Stock::mover(ArticuloInventario::findOrFail($repuesto->articulo_inventario_id), $repuesto->cantidad, 'devolucion_reparacion', $repuesto, $usuario,
@@ -299,29 +296,42 @@ final class TallerOrden
 
                 return;
             }
-            $totales = CuentaCorriente::totalesDeOrigen($orden);
-            $orden->entrega()->create([
+            $orden->entrega()->create(self::datosEntrega($orden, $datos, $usuario) + [
                 'fecha' => now(),
-                'entregado_por' => $usuario->id,
-                'retirado_por' => $datos['retirado_por'],
-                'retirado_documento' => $datos['retirado_documento'] ?? null,
-                // P01 v2: opcional en la pantalla; la columna exige texto, así que se usa el resultado de la orden.
-                'estado_final' => filled($datos['estado_final'] ?? null) ? $datos['estado_final'] : match ($orden->estado) {
-                    'listo_para_retirar' => 'Reparado.',
-                    'sin_reparacion' => 'Se devuelve sin reparar.',
-                    default => 'Orden cancelada: se devuelve el equipo.',
-                },
-                'trabajos_realizados' => $datos['trabajos_realizados'] ?? $orden->reparacion_trabajo,
-                'importe_final' => $totales['cargado'],
-                'importe_pagado' => $totales['pagado'],
-                'saldo_pendiente' => $totales['pendiente'],
                 'garantia_dias' => $datos['garantia_dias'] ?? null,
                 'garantia_alcance' => $datos['garantia_alcance'] ?? null,
-                'observaciones' => $datos['observaciones'] ?? null,
-                'conformidad' => (bool) ($datos['conformidad'] ?? false),
             ]);
             FlujoOrden::marcarEntregada($orden, $usuario, 'Retiró: '.$datos['retirado_por']);
         });
+    }
+
+    /**
+     * Datos comunes de una entrega y del cierre de un reingreso: quién retira, resultado, trabajos e importes a hoy.
+     *
+     * @param  array<string, mixed>  $datos
+     * @return array<string, mixed>
+     */
+    public static function datosEntrega(OrdenReparacion $orden, array $datos, User $usuario): array
+    {
+        $totales = CuentaCorriente::totalesDeOrigen($orden);
+
+        return [
+            'entregado_por' => $usuario->id,
+            'retirado_por' => $datos['retirado_por'],
+            'retirado_documento' => $datos['retirado_documento'] ?? null,
+            // P01 v2: opcional en la pantalla; la columna exige texto, así que se usa el resultado de la orden.
+            'estado_final' => filled($datos['estado_final'] ?? null) ? $datos['estado_final'] : match ($orden->estado) {
+                'listo_para_retirar' => 'Reparado.',
+                'sin_reparacion' => 'Se devuelve sin reparar.',
+                default => 'Orden cancelada: se devuelve el equipo.',
+            },
+            'trabajos_realizados' => $datos['trabajos_realizados'] ?? $orden->reparacion_trabajo,
+            'importe_final' => $totales['cargado'],
+            'importe_pagado' => $totales['pagado'],
+            'saldo_pendiente' => $totales['pendiente'],
+            'observaciones' => $datos['observaciones'] ?? null,
+            'conformidad' => (bool) ($datos['conformidad'] ?? false),
+        ];
     }
 
     private static function abierta(OrdenReparacion $orden, string $campo): void

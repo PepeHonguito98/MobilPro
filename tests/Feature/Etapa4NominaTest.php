@@ -14,7 +14,7 @@ beforeEach(function () {
     $this->categoria = GastoCategoria::where('nombre', 'Sueldos y cargas')->firstOrFail();
     $this->persona = CostoLaboralGestion::crearPersona('Persona Uno', 'Técnico', null, $this->admin);
     $this->costo = fn (string $periodo, string $importe, string $concepto = 'Sueldo') => CostoLaboralGestion::registrar(
-        ['personal_id' => $this->persona->id, 'periodo' => $periodo, 'concepto' => $concepto, 'importe' => $importe, 'categoria_id' => $this->categoria->id, 'medio' => 'efectivo'], $this->admin);
+        ['personal_id' => $this->persona->id, 'periodo' => $periodo, 'concepto' => $concepto, 'importe' => $importe, 'categoria_id' => $this->categoria->id, 'medio' => 'transferencia'], $this->admin);
 });
 
 test('cada costo se paga como un gasto y el resumen suma por persona y período sin anulados', function () {

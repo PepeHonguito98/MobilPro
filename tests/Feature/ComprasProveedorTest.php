@@ -18,6 +18,7 @@ use App\Support\Finanzas\Invariantes;
 use App\Support\Finanzas\Tesoreria;
 use App\Support\Inventario\Stock;
 use App\Support\Tesoreria\Compras;
+use Illuminate\Validation\ValidationException;
 
 beforeEach(function () {
     $this->sinRolImplicito();
@@ -166,4 +167,16 @@ test('el socio ve compras, pagos, vínculos y deuda por proveedor, pero no regis
             ->where('movimientos.data.0.vinculos.0.id', $c->id));
     cprComo($this->socio)->post(route('panel.finanzas.proveedores.store', $this->prov), ['tipo' => 'pago', 'importe' => '100', 'medio' => 'efectivo'])->assertForbidden();
     cprComo(e17Usuario('vendedor'))->get(route('panel.finanzas.proveedores'))->assertForbidden();
+});
+
+test('un pago que repite la misma compra no le aplica más de lo que falta', function () {
+    $this->sinRolImplicito();
+    $u = e17Usuario('admin_programador');
+    $p = Proveedor::create(['nombre' => 'Repetido', 'activo' => true]);
+    $compra = Tesoreria::movimientoProveedor($p, ['tipo' => 'compra', 'importe' => '100'], $u);
+    $linea = ['compra_id' => $compra->id, 'importe' => '80'];
+
+    expect(fn () => Tesoreria::movimientoProveedor($p, ['tipo' => 'pago', 'importe' => '160', 'medio' => 'efectivo', 'imputaciones' => [$linea, $linea]], $u))
+        ->toThrow(ValidationException::class);
+    expect(Compras::pagadoPorCompra([$compra->id]))->toBe([]);
 });

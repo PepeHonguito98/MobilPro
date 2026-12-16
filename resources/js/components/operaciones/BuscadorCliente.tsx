@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from 'react';
 import { route } from 'ziggy-js';
 import { Campo, Modal, botonPrimario, botonSecundario, inputClase } from '@/components/clientes/ui';
 import { enviarJson, mensajeError } from '@/components/inventario/catalogo';
+import { useBusqueda } from '@/lib/busqueda';
 import { claseSaldo, textoSaldo } from '@/types/clientes';
 import type { ClienteElegido } from '@/types/operaciones';
 
@@ -19,39 +20,10 @@ type Props = {
 
 export default function BuscadorCliente({ valor, onChange, error, opcional = false }: Props) {
     const [texto, setTexto] = useState('');
-    const [resultados, setResultados] = useState<ClienteElegido[]>([]);
-    const [buscando, setBuscando] = useState(false);
-    const [buscado, setBuscado] = useState(false);
     const [alta, setAlta] = useState(false);
 
-    useEffect(() => {
-        const termino = texto.trim();
-        if (termino.length < 2) {
-            setResultados([]);
-            setBuscado(false);
-            return;
-        }
-        const control = new AbortController();
-        const t = setTimeout(async () => {
-            setBuscando(true);
-            try {
-                const r = await fetch(route('panel.buscar.clientes', { q: termino }), {
-                    headers: { Accept: 'application/json' },
-                    signal: control.signal,
-                });
-                setResultados(r.ok ? await r.json() : []);
-                setBuscado(true);
-            } catch {
-                // cancelada por una tecla nueva
-            } finally {
-                setBuscando(false);
-            }
-        }, 300);
-        return () => {
-            clearTimeout(t);
-            control.abort();
-        };
-    }, [texto]);
+    const termino = texto.trim();
+    const { resultados, buscando, buscado } = useBusqueda<ClienteElegido>(termino.length < 2 ? null : route('panel.buscar.clientes', { q: termino }));
 
     if (valor) {
         const principal = valor.contactos.find((c) => c.principal) ?? valor.contactos[0];

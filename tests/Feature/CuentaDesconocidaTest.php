@@ -71,6 +71,7 @@ test('sin cuenta elegida ni por defecto, la venta y el pago de una orden por tra
 
 test('sin la cuenta creada, el primer movimiento sin cuenta la crea; con efectivo, «Efectivo desconocido»', function () {
     cdVender([]);
+    Caja::registrar(['tipo' => 'ingreso', 'importe' => '1000', 'medio' => 'efectivo', 'concepto' => 'Fondo de caja'], $this->admin);
     Caja::registrar(['tipo' => 'gasto', 'importe' => '400', 'medio' => 'efectivo', 'concepto' => 'Gasto en efectivo'], $this->admin);
 
     $transferencia = CuentaDesconocida::id('transferencia');
@@ -78,7 +79,7 @@ test('sin la cuenta creada, el primer movimiento sin cuenta la crea; con efectiv
     expect(CajaMovimiento::query()->where('tipo', 'cobro_venta')->value('cuenta_financiera_id'))->toBe($transferencia)
         ->and($efectivo->nombre)->toBe('Efectivo desconocido')
         ->and($efectivo->medio)->toBe('efectivo')
-        ->and(Cuentas::saldo($efectivo->id))->toBe('-400.00')
+        ->and(Cuentas::saldo($efectivo->id))->toBe('600.00')
         ->and(CajaMovimiento::query()->whereNull('cuenta_financiera_id')->count())->toBe(0);
 });
 

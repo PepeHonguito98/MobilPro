@@ -8,7 +8,7 @@
  */
 import { Link, router } from '@inertiajs/react';
 import { ChevronRight, Plus, User } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { route } from 'ziggy-js';
 import AccionesContacto from '@/components/clientes/AccionesContacto';
 import { AvisoExito, botonPrimario } from '@/components/clientes/ui';
@@ -17,6 +17,7 @@ import Paginacion from '@/components/ui/Paginacion';
 import VistaRegistros, { SelectorVista, useModoVista } from '@/components/ui/VistaRegistros';
 import type { Registro } from '@/components/ui/VistaRegistros';
 import AdminLayout from '@/layouts/AdminLayout';
+import { useAlEscribir } from '@/lib/busqueda';
 import { usePuede } from '@/lib/permisos';
 import { ESTADOS_CUENTA, claseSaldo, textoSaldo } from '@/types/clientes';
 import type { ClienteListado, EstadoCuenta } from '@/types/clientes';
@@ -75,16 +76,7 @@ export default function Index({ clientes, filtros, estados, totales }: Props) {
     const [modo, setModo] = useModoVista('clientes', 'detalles');
 
     // Buscador: espera 400 ms después de la última tecla.
-    const primeraVez = useRef(true);
-    useEffect(() => {
-        if (primeraVez.current) {
-            primeraVez.current = false;
-            return;
-        }
-        const t = setTimeout(() => aplicar({ buscar }), 400);
-        return () => clearTimeout(t);
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [buscar]);
+    useAlEscribir(buscar, () => aplicar({ buscar }));
 
     const vacio =
         clientes.total === 0 && filtros.buscar === '' && filtrosActivos === 0

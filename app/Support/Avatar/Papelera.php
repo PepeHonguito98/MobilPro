@@ -95,7 +95,7 @@ final class Papelera
         } else {
             array_push($claves, "venta:{$base->id}", "cmv_venta:{$base->id}", "venta_anulada:{$base->id}", "cmv_anulada:{$base->id}");
             foreach ($idsHijos as $id) {
-                array_push($claves, "venta_devolucion:{$id}", "cmv_devolucion:{$id}");
+                array_push($claves, "venta_devolucion:{$id}", "cmv_devolucion:{$id}", "venta_devolucion_anulada:{$id}", "cmv_devolucion_anulada:{$id}");
             }
         }
         $asientos = DB::table('asientos')->whereIn('origen_clave', $claves)

@@ -4,9 +4,10 @@
  */
 import { router } from '@inertiajs/react';
 import { ExternalLink, RefreshCw, Sheet } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { route } from 'ziggy-js';
 import { botonSecundario } from '@/components/clientes/ui';
+import { useDesplegable } from '@/lib/desplegable';
 
 export type EstadoPlanillas = {
     encendida: boolean;
@@ -18,27 +19,8 @@ export type EstadoPlanillas = {
 const SEGUNDOS_ESTADO = 5;
 
 export default function PlanillaClientes({ planilla }: { planilla: EstadoPlanillas }) {
-    const [abierto, setAbierto] = useState(false);
+    const { abierto, setAbierto, ref: contenedor } = useDesplegable();
     const [ocupado, setOcupado] = useState<'enviar' | 'automatica' | null>(null);
-    const contenedor = useRef<HTMLDivElement>(null);
-
-    useEffect(() => {
-        if (!abierto) {
-            return;
-        }
-        const clicAfuera = (e: MouseEvent) => {
-            if (!contenedor.current?.contains(e.target as Node)) {
-                setAbierto(false);
-            }
-        };
-        const escape = (e: KeyboardEvent) => e.key === 'Escape' && setAbierto(false);
-        document.addEventListener('mousedown', clicAfuera);
-        document.addEventListener('keydown', escape);
-        return () => {
-            document.removeEventListener('mousedown', clicAfuera);
-            document.removeEventListener('keydown', escape);
-        };
-    }, [abierto]);
 
     // Con el panel abierto, el último envío se ve al día.
     useEffect(() => {

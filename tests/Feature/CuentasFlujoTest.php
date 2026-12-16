@@ -32,7 +32,11 @@ test('flujo del mes: ingresos, egresos, neto y variación; las transferencias no
     $gasto = cfMov($this->admin, 'gasto', '300', '2026-12-05 10:00');
     cfMov($this->admin, 'gasto', '200', '2026-12-06 10:00');
     cfMov($this->admin, 'transferencia', '400', '2026-12-07 10:00', -1);
-    cfMov($this->admin, 'cobro_venta', '9999', '2026-12-20 10:00'); // después de hoy: fuera del tramo
+    // Después de hoy: fuera del tramo. Se registra ese día porque una fecha futura no se acepta.
+    $hoy = now();
+    $this->travelTo('2026-12-20 18:00:00');
+    cfMov($this->admin, 'cobro_venta', '9999', '2026-12-20 10:00');
+    $this->travelTo($hoy);
     Caja::revertir($gasto->fresh(), 'Cargado dos veces', $this->admin);
     // Noviembre: del 1 al 14 neto 400; después del 14 no cuenta para «este mes».
     cfMov($this->admin, 'cobro_venta', '600', '2026-11-03 10:00');

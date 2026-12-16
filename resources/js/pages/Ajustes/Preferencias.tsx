@@ -13,7 +13,7 @@ import AdminLayout from '@/layouts/AdminLayout';
 import { DETALLE_AVANZADO, InterruptorModo, RESUMEN_MODO, useModo } from '@/lib/modo';
 
 type Props = {
-    modo_simulacion: { activa: boolean; disponible: boolean };
+    modo_simulacion: { activa: boolean; disponible: boolean; migraciones_pendientes: number };
 };
 
 export default function Preferencias({ modo_simulacion }: Props) {
@@ -56,7 +56,7 @@ export default function Preferencias({ modo_simulacion }: Props) {
 
                 {entorno?.puede_cambiar && (
                     <Seccion titulo="Entorno de trabajo" resumen={entorno.clave === 'demo' ? 'DEMO' : 'PRODUCCIÓN'}>
-                        <SelectorEntorno disponible={modo_simulacion.disponible} />
+                        <SelectorEntorno disponible={modo_simulacion.disponible} migracionesPendientes={modo_simulacion.migraciones_pendientes} />
                     </Seccion>
                 )}
 

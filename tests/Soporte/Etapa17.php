@@ -61,6 +61,13 @@ function e17Base(): array
     return [$cliente, $dispositivo];
 }
 
+/** Código de la pantalla de recepción (página y sus partes), para las pruebas que lo revisan. */
+function e17FuenteRecepcion(): string
+{
+    return collect([resource_path('js/pages/Ordenes/Create.tsx'), ...glob(resource_path('js/components/ordenes/recepcion/*.ts*'))])
+        ->map(fn (string $ruta) => file_get_contents($ruta))->implode("\n");
+}
+
 /** Orden recibida por $quien (por defecto un admin) con los datos mínimos. */
 function e17Orden(?User $quien = null, array $cambios = []): OrdenReparacion
 {

@@ -23,6 +23,7 @@ use App\Support\Simulacion\Personal\UsuariosVirtuales;
 use App\Support\Simulacion\Tiempo\CalendarioLaboral;
 use App\Support\Simulacion\Tiempo\ProgramadorEventos;
 use App\Support\Simulacion\Tiempo\RelojNegocio;
+use App\Support\Tesoreria\Jornadas;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
@@ -105,6 +106,13 @@ final class EconomiaSimulada
         ], null, $usuario));
     }
 
+    /** Medio de un egreso: efectivo si el escenario lo obliga y alcanza (la caja no deja sacar más de lo que hay). */
+    private static function medioEgreso(bool $soloEfectivo, string $importe, CarbonImmutable $t): string
+    {
+        return $soloEfectivo && Dinero::comparar(RelojNegocio::congelar($t, fn () => Jornadas::saldo(Jornadas::EFECTIVO)), Dinero::normalizar($importe)) >= 0
+            ? 'efectivo' : 'transferencia';
+    }
+
     /**
      * Repone un artículo: llega ahora o se pide al proveedor (con demora). Devuelve el texto
      * del resultado.
@@ -179,8 +187,8 @@ final class EconomiaSimulada
         }
         $t = CarbonImmutable::instance($p->fecha)->utc();
         $f = Escenarios::factores($t, $p->corrida_id);
-        $medio = $f['solo_efectivo'] ? 'efectivo' : 'transferencia';
         $importe = Dinero::normalizar((string) $compra->getRawOriginal('importe'));
+        $medio = self::medioEgreso((bool) $f['solo_efectivo'], $importe, $t);
         Tesoreria::movimientoProveedor($proveedor, ['tipo' => 'pago', 'importe' => $importe, 'medio' => $medio,
             'fecha' => $t->setTimezone(Escenarios::zona())->format('Y-m-d H:i:s'), 'comprobante_tipo' => 'recibo',
             'descripcion' => 'Pago de la compra '.($compra->comprobante_numero ?? '#'.$compra->id)], $actor);
@@ -251,7 +259,7 @@ final class EconomiaSimulada
                     if ($ok > 0) {
                         // El gasto real (Finanzas → Gastos y Caja) sale de la misma transacción: o están los dos o ninguno.
                         $gasto = self::gastoReal($origen === 'fijo' ? 'Alquiler' : 'Otros gastos', $concepto.' — '.$dia->format('d/m/Y'), $importe,
-                            $f['solo_efectivo'] ? 'efectivo' : 'transferencia', $apertura);
+                            self::medioEgreso((bool) $f['solo_efectivo'], $importe, $apertura), $apertura);
                         if ($gasto !== null) {
                             SimulacionMovimiento::query()->where('clave', ($origen === 'fijo' ? 'gasto_fijo:' : 'gasto:').$corrida->id.':'.$dia->format('Y-m-d'))
                                 ->update(['datos' => json_encode(['gasto_id' => $gasto->id])]);

@@ -2,9 +2,10 @@
  * Buscador de productos (módulos y equipos) para el punto de venta y los repuestos de
  * una orden. Muestra precio y stock actuales; los sin stock no se pueden elegir.
  */
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { route } from 'ziggy-js';
 import { inputClase } from '@/components/clientes/ui';
+import { useBusqueda } from '@/lib/busqueda';
 import { moneda } from '@/types/clientes';
 import type { ProductoOpcion } from '@/types/operaciones';
 
@@ -26,42 +27,11 @@ export default function BuscadorProducto({
     permitirSinStock = false,
 }: Props) {
     const [texto, setTexto] = useState('');
-    const [resultados, setResultados] = useState<ProductoOpcion[]>([]);
-    const [buscando, setBuscando] = useState(false);
-    const [buscado, setBuscado] = useState(false);
 
-    useEffect(() => {
-        const termino = texto.trim();
-        if (termino.length < 2) {
-            setResultados([]);
-            setBuscado(false);
-            return;
-        }
-        const control = new AbortController();
-        const t = setTimeout(async () => {
-            setBuscando(true);
-            try {
-                const params: Record<string, string> = { q: termino };
-                if (tipo) {
-                    params.tipo = tipo;
-                }
-                if (categoria) {
-                    params.categoria = categoria;
-                }
-                const r = await fetch(route('panel.buscar.productos', params), { headers: { Accept: 'application/json' }, signal: control.signal });
-                setResultados(r.ok ? await r.json() : []);
-                setBuscado(true);
-            } catch {
-                // cancelada
-            } finally {
-                setBuscando(false);
-            }
-        }, 300);
-        return () => {
-            clearTimeout(t);
-            control.abort();
-        };
-    }, [texto, tipo, categoria]);
+    const termino = texto.trim();
+    const { resultados, buscando, buscado } = useBusqueda<ProductoOpcion>(
+        termino.length < 2 ? null : route('panel.buscar.productos', { q: termino, ...(tipo ? { tipo } : {}), ...(categoria ? { categoria } : {}) }),
+    );
 
     return (
         <div>

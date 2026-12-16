@@ -17,7 +17,7 @@
  */
 import { Link, router, usePage } from '@inertiajs/react';
 import { Pencil, Smartphone } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { route } from 'ziggy-js';
 import { botonPrimario, botonSecundario, inputFiltro } from '@/components/clientes/ui';
@@ -28,11 +28,13 @@ import CeldaEditable from '@/components/inventario/CeldaEditable';
 import Ganancia from '@/components/inventario/Ganancia';
 import { PestanasInventario } from '@/components/inventario/Unificado';
 import type { Clasificacion } from '@/components/inventario/Unificado';
+import AvisoGuardado from '@/components/ui/AvisoGuardado';
 import FiltrosPanel from '@/components/ui/Filtros';
 import Paginacion from '@/components/ui/Paginacion';
 import VistaRegistros, { SelectorVista, useModoVista } from '@/components/ui/VistaRegistros';
 import type { Registro } from '@/components/ui/VistaRegistros';
 import AdminLayout from '@/layouts/AdminLayout';
+import { useAlEscribir } from '@/lib/busqueda';
 import { usePuede } from '@/lib/permisos';
 import { moneda } from '@/types/clientes';
 import { ESTADOS_STOCK_EQUIPO, capacidad, precioEquipo } from '@/types/equipos';
@@ -104,7 +106,6 @@ export default function Index({ equipos, filtros, marcas, clasificaciones = [], 
     // Costo y ganancia: siempre visibles con «inventario.costos» (no se pueden ocultar).
     const verCostos = puede('inventario.costos');
     const exito = props.flash.success;
-    const [cerrado, setCerrado] = useState<string | null>(null);
     const [buscar, setBuscar] = useState(filtros.buscar);
     const [detalle, setDetalle] = useState<EquipoListado | null>(null);
 
@@ -153,16 +154,7 @@ export default function Index({ equipos, filtros, marcas, clasificaciones = [], 
     };
 
     // Buscador: espera 400 ms después de la última tecla.
-    const primeraVez = useRef(true);
-    useEffect(() => {
-        if (primeraVez.current) {
-            primeraVez.current = false;
-            return;
-        }
-        const t = setTimeout(() => aplicar({ buscar }), 400);
-        return () => clearTimeout(t);
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [buscar]);
+    useAlEscribir(buscar, () => aplicar({ buscar }));
 
     const vacio =
         equipos.total === 0 && filtros.buscar === '' && filtrosActivos === 0 && !marcaActiva
@@ -272,20 +264,7 @@ export default function Index({ equipos, filtros, marcas, clasificaciones = [], 
 
     return (
         <AdminLayout title="Equipos para la venta">
-            {exito && exito !== cerrado && (
-                <div
-                    role="status"
-                    className="mb-4 flex items-start justify-between gap-3 rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-800"
-                >
-                    <p>
-                        <span className="mr-1.5 font-semibold">✓ Cambios guardados.</span>
-                        {exito}
-                    </p>
-                    <button type="button" onClick={() => setCerrado(exito)} className="text-green-700 hover:text-green-900" aria-label="Cerrar aviso">
-                        ✕
-                    </button>
-                </div>
-            )}
+            <AvisoGuardado mensaje={exito} />
 
             {clasificaciones.length > 0 && <PestanasInventario actual="equipos" clasificaciones={clasificaciones} />}
 

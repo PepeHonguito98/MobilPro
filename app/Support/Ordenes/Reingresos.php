@@ -125,24 +125,7 @@ final class Reingresos
     /** Cierre del reingreso abierto al volver a entregar el equipo (dentro de la transacción de la entrega). */
     public static function cerrar(OrdenReingreso $reingreso, OrdenReparacion $orden, array $datos, User $usuario): void
     {
-        $totales = CuentaCorriente::totalesDeOrigen($orden);
-        $reingreso->update([
-            'entregado_at' => now(),
-            'entregado_por' => $usuario->id,
-            'retirado_por' => $datos['retirado_por'],
-            'retirado_documento' => $datos['retirado_documento'] ?? null,
-            'estado_final' => filled($datos['estado_final'] ?? null) ? $datos['estado_final'] : match ($orden->estado) {
-                'listo_para_retirar' => 'Reparado.',
-                'sin_reparacion' => 'Se devuelve sin reparar.',
-                default => 'Orden cancelada: se devuelve el equipo.',
-            },
-            'trabajos_realizados' => $datos['trabajos_realizados'] ?? $orden->reparacion_trabajo,
-            'importe_final' => $totales['cargado'],
-            'importe_pagado' => $totales['pagado'],
-            'saldo_pendiente' => $totales['pendiente'],
-            'observaciones' => $datos['observaciones'] ?? null,
-            'conformidad' => (bool) ($datos['conformidad'] ?? false),
-        ]);
+        $reingreso->update(TallerOrden::datosEntrega($orden, $datos, $usuario) + ['entregado_at' => now()]);
     }
 
     /** Lista para la ficha de la orden (más reciente primero). */

@@ -29,7 +29,7 @@
  * Búsqueda siempre visible; los filtros, el calendario y el orden van en el panel "Filtros".
  */
 import { Link, router, usePage } from '@inertiajs/react';
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { route } from 'ziggy-js';
 import { inputFiltro } from '@/components/clientes/ui';
 import CalendarioAnios from '@/components/dispositivos/CalendarioAnios';
@@ -38,6 +38,7 @@ import MenuDispositivos from '@/components/dispositivos/MenuDispositivos';
 import type { ColumnaDisponible, VistaDispositivos } from '@/components/dispositivos/MenuDispositivos';
 import FiltrosPanel from '@/components/ui/Filtros';
 import AdminLayout from '@/layouts/AdminLayout';
+import { useAlEscribir } from '@/lib/busqueda';
 import { usePuede } from '@/lib/permisos';
 import { moneda } from '@/types/clientes';
 import type { Paginado } from '@/types/inventario';
@@ -175,16 +176,7 @@ export default function Index({ dispositivos, marcas, calendario, filtros, conte
 
     // Buscador: espera 400 ms después de la última tecla antes de consultar
     // (y no consulta al abrir la página, porque los datos ya vinieron con ella).
-    const primeraVez = useRef(true);
-    useEffect(() => {
-        if (primeraVez.current) {
-            primeraVez.current = false;
-            return;
-        }
-        const t = setTimeout(() => aplicar({ buscar }), 400);
-        return () => clearTimeout(t);
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [buscar]);
+    useAlEscribir(buscar, () => aplicar({ buscar }));
 
     const { current_page, last_page } = dispositivos;
 

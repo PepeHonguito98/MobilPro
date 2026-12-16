@@ -6,8 +6,11 @@ use App\Models\Divisa;
 use App\Models\DivisaCotizacion;
 use App\Models\User;
 use App\Support\Actividad\RegistroActividad;
+use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
 use App\Support\Esquema\Divisas as EsquemaDivisas;
+use App\Support\Esquema\DivisasDinero;
+use App\Support\Esquema\ProveedoresMoneda;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -61,7 +64,7 @@ final class Divisas
         return DB::transaction(function () use ($d, $valor, $u) {
             $divisa = Divisa::create($d + ['activa' => true]);
             if ($valor !== null) {
-                self::guardarValor($divisa, $valor, now()->toDateString(), null, $u);
+                self::guardarValor($divisa, $valor, now(CuentaCorriente::ZONA)->toDateString(), null, $u);
             }
             self::registrar('divisa_creada', "Divisa {$divisa->codigo} «{$divisa->nombre}» creada".($valor !== null ? " (\$ {$valor})" : ''), $u);
 
@@ -76,6 +79,9 @@ final class Divisas
         $d = self::validar($datos, $divisa);
         if ($d['codigo'] !== $divisa->codigo && $divisa->cotizaciones()->exists()) {
             throw ValidationException::withMessages(['codigo' => 'El código no se cambia cuando la divisa ya tiene valores cargados.']);
+        }
+        if ($d['codigo'] !== $divisa->codigo && ($uso = self::enUso($divisa->codigo))) {
+            throw ValidationException::withMessages(['codigo' => "El código no se cambia: {$uso}."]);
         }
         $activa = filter_var($datos['activa'] ?? $divisa->activa, FILTER_VALIDATE_BOOLEAN);
         $divisa->update($d + ['activa' => $activa]);
@@ -119,6 +125,17 @@ final class Divisas
     public static function activa(string $codigo): bool
     {
         return EsquemaDivisas::migrada() && Divisa::query()->where('codigo', $codigo)->where('activa', true)->exists();
+    }
+
+    /** Qué registros usan la divisa (cuentas, movimientos de caja o proveedores), o null: sin ella quedarían sin valor en pesos. */
+    public static function enUso(string $codigo): ?string
+    {
+        return match (true) {
+            DivisasDinero::migrada() && DB::table('cuentas_financieras')->where('moneda', $codigo)->exists() => "hay cuentas en {$codigo}",
+            DivisasDinero::migrada() && DB::table('caja_movimientos')->where('moneda', $codigo)->exists() => "hay movimientos de caja en {$codigo}",
+            ProveedoresMoneda::migrada() && DB::table('proveedores')->where('moneda', $codigo)->exists() => "hay proveedores con precios en {$codigo}",
+            default => null,
+        };
     }
 
     /** Valor actual en pesos de una divisa (o null si no tiene ninguno). */
@@ -189,9 +206,9 @@ final class Divisas
     {
         $texto = trim((string) $fecha);
         if ($texto === '') {
-            return now()->toDateString();
+            return now(CuentaCorriente::ZONA)->toDateString();
         }
-        validator(['vigente_desde' => $texto], ['vigente_desde' => ['date_format:Y-m-d', 'before_or_equal:today']], [
+        validator(['vigente_desde' => $texto], ['vigente_desde' => ['date_format:Y-m-d', 'before_or_equal:'.now(CuentaCorriente::ZONA)->toDateString()]], [
             'vigente_desde.date_format' => 'La fecha no es válida.',
             'vigente_desde.before_or_equal' => 'La fecha no puede ser posterior a hoy.',
         ])->validate();

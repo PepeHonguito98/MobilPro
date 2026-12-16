@@ -4,11 +4,12 @@
  */
 import { Link, router } from '@inertiajs/react';
 import { Plus } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { route } from 'ziggy-js';
 import { AvisoExito, botonPrimario, inputClase } from '@/components/clientes/ui';
 import Filtros, { contarFiltros } from '@/components/ui/Filtros';
 import AdminLayout from '@/layouts/AdminLayout';
+import { useAlEscribir } from '@/lib/busqueda';
 import { usePuede } from '@/lib/permisos';
 import { moneda } from '@/types/clientes';
 import type { Paginado } from '@/types/inventario';
@@ -38,16 +39,7 @@ export default function Index({ ventas, filtros, estados, vendedores, indicadore
         router.get(route('panel.ventas.index'), limpios, { preserveState: true, preserveScroll: true, replace: true });
     };
 
-    const primeraVez = useRef(true);
-    useEffect(() => {
-        if (primeraVez.current) {
-            primeraVez.current = false;
-            return;
-        }
-        const t = setTimeout(() => aplicar({ buscar }), 400);
-        return () => clearTimeout(t);
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [buscar]);
+    useAlEscribir(buscar, () => aplicar({ buscar }));
 
     return (
         <AdminLayout title="Ventas">

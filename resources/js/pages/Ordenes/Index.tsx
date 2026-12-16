@@ -13,7 +13,7 @@
 import { Link, router } from '@inertiajs/react';
 import { AlertTriangle, CalendarClock, Hourglass, Inbox, PackageCheck, Plus, User, Wrench, X } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { route } from 'ziggy-js';
 import { AvisoExito, botonPrimario, inputClase } from '@/components/clientes/ui';
 import BuscadorOrdenes from '@/components/ordenes/BuscadorOrdenes';
@@ -22,6 +22,7 @@ import Paginacion from '@/components/ui/Paginacion';
 import VistaRegistros, { SelectorVista, useModoVista } from '@/components/ui/VistaRegistros';
 import type { Registro } from '@/components/ui/VistaRegistros';
 import AdminLayout from '@/layouts/AdminLayout';
+import { useAlEscribir } from '@/lib/busqueda';
 import { usePuede } from '@/lib/permisos';
 import { moneda } from '@/types/clientes';
 import type { Paginado } from '@/types/inventario';
@@ -98,16 +99,7 @@ export default function Index({
     // Modo de vista; «Mosaicos» son las tarjetas de siempre.
     const [modo, setModo] = useModoVista('ordenes', 'mosaicos');
 
-    const primeraVez = useRef(true);
-    useEffect(() => {
-        if (primeraVez.current) {
-            primeraVez.current = false;
-            return;
-        }
-        const t = setTimeout(() => aplicar({ buscar }), 300);
-        return () => clearTimeout(t);
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [buscar]);
+    useAlEscribir(buscar, () => aplicar({ buscar }), 300);
 
     const registros: Registro[] = ordenes.data.map((o) => ({
         id: o.id,

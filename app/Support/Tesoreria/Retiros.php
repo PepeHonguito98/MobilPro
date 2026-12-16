@@ -22,6 +22,7 @@ use App\Support\Finanzas\Caja;
 use App\Support\Finanzas\Tesoreria;
 use App\Support\Inventario\Stock;
 use App\Support\Ordenes\TallerOrden;
+use App\Support\Permisos\Permisos;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -62,7 +63,8 @@ final class Retiros
     private static function candidatos(): Collection
     {
         return User::query()->where('activo', true)->whereIn('id', UsuarioRol::query()->pluck('user_id')->all())->orderBy('name')
-            ->get(['id', 'name', 'activo'])->filter(fn (User $p) => $p->can('inventario.ver'));
+            ->get(['id', 'name', 'activo'])->tap(fn (Collection $c) => Permisos::precargar($c))
+            ->filter(fn (User $p) => $p->can('inventario.ver'));
     }
 
     /** @param  array{importe: string, motivo: string, fecha?: ?string, responsable_id?: int|string|null}  $d */
@@ -318,7 +320,7 @@ final class Retiros
             if ($c->orden_repuesto_id !== null) {
                 $repuesto = OrdenRepuesto::query()->with('orden')->find($c->orden_repuesto_id);
                 if ($repuesto !== null && in_array($repuesto->estado, ['usado', 'prueba'], true)) {
-                    if ($repuesto->orden?->estado === 'entregada') {
+                    if ($repuesto->orden?->estado === 'entregado') {
                         throw ValidationException::withMessages(['motivo' => "La orden {$repuesto->orden->numero} ya se entregó: el repuesto no vuelve."]);
                     }
                     TallerOrden::devolverRepuesto($repuesto, "Reversión de la compra con el retiro #{$r->id}: {$motivo}", $u);

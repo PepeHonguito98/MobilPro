@@ -7,6 +7,7 @@ use App\Models\ClienteMovimiento;
 use App\Models\CuentaFinanciera;
 use App\Models\MedioPago;
 use App\Models\User;
+use App\Support\Avatar\ModoAvatar;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
 use App\Support\Esquema\DivisasDinero;
@@ -25,6 +26,7 @@ use Illuminate\Validation\ValidationException;
  * Regla: solo se registra lo que efectivamente entra o sale de la caja. Un cargo en cuenta
  * corriente, un saldo a favor o un trabajo terminado NO son dinero cobrado. Cada fila
  * guarda su medio de pago; una corrección es una reversión enlazada (la original no cambia).
+ * No sale más efectivo del que hay según el sistema (exigirEfectivo) ni se registra dinero con fecha futura.
  */
 final class Caja
 {
@@ -64,8 +66,8 @@ final class Caja
     /**
      * @param  array{tipo: string, importe: string, medio: ?string, concepto: string, observaciones?: ?string, sentido?: int,
      *     origen?: ?Model, referencia?: ?Model, cliente_movimiento_id?: ?int, operacion?: ?string, fecha?: mixed, autorizado_por?: ?int,
-     *     cuenta_financiera_id?: ?int, llegada?: ?string, importe_moneda?: mixed, cotizacion?: mixed}  $d  llegada: con transferencia,
-     *     «llego» o «despues» (Transferencias). En una cuenta en divisa: importe_moneda (cantidad en la divisa) y cotizacion
+     *     cuenta_financiera_id?: ?int, llegada?: ?string, importe_moneda?: mixed, cotizacion?: mixed, interno?: bool}  $d  llegada: con
+     *     transferencia, «llego» o «despues» (Transferencias). interno: pase entre cuentas de efectivo (el total no cambia). En una cuenta en divisa: importe_moneda (cantidad en la divisa) y cotizacion
      *     (pesos por unidad; si falta, sale de importe ÷ cantidad). `importe` pasa a ser el equivalente en pesos.
      */
     public static function registrar(array $d, User $usuario): CajaMovimiento
@@ -95,10 +97,17 @@ final class Caja
         }
 
         $fecha = CuentaCorriente::fecha($d['fecha'] ?? null);
+        // Con fecha futura quedaría fuera de lo esperado al cerrar, aunque el dinero ya se haya movido.
+        if ($fecha->gt(now(CuentaCorriente::ZONA)->addMinutes(5))) {
+            throw ValidationException::withMessages(['fecha' => 'La fecha no puede ser futura.']);
+        }
 
         return DB::transaction(function () use ($d, $usuario, $tipo, $sentido, $importe, $cuenta, $fecha, $divisa) {
             // Caja, etapa B: no se registra dinero en un día cerrado ni durante el cierre que inició otra persona.
             Jornadas::exigirOperable($fecha, $usuario);
+            if ($sentido < 0 && $d['medio'] === Jornadas::EFECTIVO && $divisa === null && $tipo !== 'ajuste' && ! ($d['interno'] ?? false)) {
+                self::exigirEfectivo($importe, $usuario);
+            }
             $datosDivisa = $divisa === null ? [] : self::conLibro($divisa, (int) $cuenta, $sentido, $importe);
 
             $m = CajaMovimiento::create([
@@ -122,6 +131,24 @@ final class Caja
 
             return $m;
         });
+    }
+
+    /**
+     * No sale más efectivo en pesos del que hay según el sistema: si falta, hay una entrada sin registrar. Se mira el
+     * total y no cada cuenta, porque una devolución no elige de cuál sale. No frena los ajustes ni las reversiones
+     * (corrigen errores) ni al MODO AVATAR. El medio se bloquea: dos salidas a la vez no usan el mismo efectivo.
+     */
+    private static function exigirEfectivo(string $importe, User $usuario): void
+    {
+        if (ModoAvatar::activo($usuario)) {
+            return;
+        }
+        MedioPago::query()->where('clave', Jornadas::EFECTIVO)->lockForUpdate()->first(['id']);
+        $hay = Jornadas::saldo(Jornadas::EFECTIVO);
+        if (Dinero::comparar($importe, $hay) > 0) {
+            throw ValidationException::withMessages(['importe' => 'En la caja hay '.Dinero::formatear($hay).' en efectivo según el sistema: no alcanza para sacar '
+                .Dinero::formatear($importe).'. Si el dinero está, falta registrar una entrada (un cobro, un ingreso o la apertura de caja).']);
+        }
     }
 
     /** Revierte un movimiento (una sola vez): otra fila con el sentido opuesto. */

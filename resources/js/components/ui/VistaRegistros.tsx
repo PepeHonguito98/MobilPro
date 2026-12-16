@@ -11,7 +11,8 @@
 import { Link } from '@inertiajs/react';
 import { Grid2x2, Grid3x3, LayoutGrid, LayoutList, List, Rows3, Square, Table2 } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useDesplegable } from '@/lib/desplegable';
 
 export type ModoVista = 'iconos-xl' | 'iconos-g' | 'iconos-m' | 'iconos-p' | 'lista' | 'detalles' | 'mosaicos' | 'contenido';
 
@@ -78,19 +79,7 @@ export function useModoVista(listado: string, predeterminado: ModoVista, claveAn
 
 /** Botón «Ver» con los ocho modos. */
 export function SelectorVista({ modo, onCambiar }: { modo: ModoVista; onCambiar: (m: ModoVista) => void }) {
-    const [abierto, setAbierto] = useState(false);
-    const caja = useRef<HTMLDivElement>(null);
-    useEffect(() => {
-        if (!abierto) return;
-        const afuera = (e: MouseEvent) => !caja.current?.contains(e.target as Node) && setAbierto(false);
-        const escape = (e: KeyboardEvent) => e.key === 'Escape' && setAbierto(false);
-        document.addEventListener('mousedown', afuera);
-        document.addEventListener('keydown', escape);
-        return () => {
-            document.removeEventListener('mousedown', afuera);
-            document.removeEventListener('keydown', escape);
-        };
-    }, [abierto]);
+    const { abierto, setAbierto, ref: caja } = useDesplegable();
     const actual = MODOS_VISTA.find((m) => m.valor === modo) ?? MODOS_VISTA[4];
 
     return (

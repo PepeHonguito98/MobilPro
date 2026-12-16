@@ -137,7 +137,7 @@ test('cambiar la categoría del cliente no cambia número ni categoría de sus �
 
 test('el formulario de alta toma la clasificación de la ficha del cliente y no la deja editar', function () {
     // Correcciones funcionales: se muestra la de la ficha (solo lectura) y sin cliente no hay categoría.
-    $tsx = file_get_contents(resource_path('js/pages/Ordenes/Create.tsx'));
+    $tsx = e17FuenteRecepcion();
     expect($tsx)->toContain("categoria_cliente: (inicial.cliente?.categoria ?? '') as '' | 'minorista' | 'mayorista'")
         ->toContain('categoria_cliente: c?.categoria ?? \'\'')
         ->toContain('data-campo="categoria_cliente"')

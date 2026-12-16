@@ -6,9 +6,9 @@
  *   última tecla), por modelo comercial o código técnico; opcionalmente solo de una marca.
  * - enviarJson: POST con el token CSRF de Laravel (alta rápida de marcas y modelos).
  */
-import { useEffect, useState } from 'react';
 import { route } from 'ziggy-js';
 import { inputClase as inputBase } from '@/components/clientes/ui';
+import { useBusqueda } from '@/lib/busqueda';
 import { enviarJson as enviar } from '@/lib/http';
 import type { DispositivoOpcion } from '@/types/inventario';
 
@@ -18,52 +18,13 @@ export const inputClase = `${inputBase} disabled:bg-gray-50 disabled:text-gray-4
 export function useBusquedaDispositivos(texto: string, marcaId?: number | null, extra?: { tipo?: string; detalle?: boolean }) {
     const tipo = extra?.tipo ?? '';
     const detalle = extra?.detalle ?? false;
-    const [resultados, setResultados] = useState<DispositivoOpcion[]>([]);
-    const [buscando, setBuscando] = useState(false);
-    const [buscado, setBuscado] = useState(false);
+    const termino = texto.trim();
 
-    useEffect(() => {
-        const termino = texto.trim();
-        if (termino === '') {
-            setResultados([]);
-            setBuscado(false);
-            return;
-        }
-
-        const control = new AbortController();
-        const t = setTimeout(async () => {
-            setBuscando(true);
-            try {
-                const parametros: Record<string, string | number> = { q: termino };
-                if (marcaId) {
-                    parametros.marca_id = marcaId;
-                }
-                if (tipo) {
-                    parametros.tipo = tipo;
-                }
-                if (detalle) {
-                    parametros.detalle = 1;
-                }
-                const respuesta = await fetch(route('panel.dispositivos.buscar', parametros), {
-                    headers: { Accept: 'application/json' },
-                    signal: control.signal,
-                });
-                setResultados(respuesta.ok ? await respuesta.json() : []);
-                setBuscado(true);
-            } catch {
-                // búsqueda cancelada por una tecla nueva
-            } finally {
-                setBuscando(false);
-            }
-        }, 300);
-
-        return () => {
-            clearTimeout(t);
-            control.abort();
-        };
-    }, [texto, marcaId, tipo, detalle]);
-
-    return { resultados, buscando, buscado };
+    return useBusqueda<DispositivoOpcion>(
+        termino === ''
+            ? null
+            : route('panel.dispositivos.buscar', { q: termino, ...(marcaId ? { marca_id: marcaId } : {}), ...(tipo ? { tipo } : {}), ...(detalle ? { detalle: 1 } : {}) }),
+    );
 }
 
 /**

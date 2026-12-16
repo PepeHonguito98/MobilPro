@@ -19,6 +19,7 @@ use App\Support\Esquema\RetirosMercaderia;
 use App\Support\Impuestos\Desglose;
 use App\Support\Tesoreria\Compras;
 use App\Support\Tesoreria\Cuentas;
+use App\Support\Tesoreria\Jornadas;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -108,11 +109,13 @@ final class Tesoreria
 
         return DB::transaction(function () use ($d, $u, $filas, $concepto) {
             $op = Caja::nuevaOperacion();
+            // Entre dos cuentas de efectivo el total no cambia.
+            $interno = collect($filas)->every(fn (array $f) => ($f[1]?->medio ?? $f[2]) === Jornadas::EFECTIVO);
             foreach ($filas as $fila) {
                 [$sentido, $cuenta] = $fila;
                 Caja::registrar(['tipo' => 'transferencia', 'sentido' => $sentido, 'importe' => $d['importe'], 'medio' => $cuenta?->medio ?? $fila[2],
                     'concepto' => $concepto, 'observaciones' => $d['observaciones'] ?? null, 'operacion' => $op, 'fecha' => $d['fecha'] ?? null,
-                    'cuenta_financiera_id' => $cuenta?->id], $u);
+                    'cuenta_financiera_id' => $cuenta?->id, 'interno' => $interno], $u);
             }
 
             return $op;

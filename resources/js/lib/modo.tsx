@@ -12,8 +12,9 @@
 import { router, usePage } from '@inertiajs/react';
 import { HelpCircle, Layers } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useId } from 'react';
 import { route } from 'ziggy-js';
+import { useDesplegable } from '@/lib/desplegable';
 
 export type Modo = 'simple' | 'avanzado';
 
@@ -73,22 +74,8 @@ export function SoloSimple({ children }: { children: ReactNode }) {
 
 /** P01 v3: botón «?» con la explicación del modo (se cierra con Escape o tocando afuera). */
 export function AyudaModo() {
-    const [abierta, setAbierta] = useState(false);
-    const caja = useRef<HTMLDivElement>(null);
+    const { abierto: abierta, setAbierto: setAbierta, ref: caja } = useDesplegable();
     const id = useId();
-    useEffect(() => {
-        if (!abierta) return;
-        const fuera = (e: MouseEvent) => {
-            if (caja.current && !caja.current.contains(e.target as Node)) setAbierta(false);
-        };
-        const tecla = (e: KeyboardEvent) => e.key === 'Escape' && setAbierta(false);
-        document.addEventListener('mousedown', fuera);
-        document.addEventListener('keydown', tecla);
-        return () => {
-            document.removeEventListener('mousedown', fuera);
-            document.removeEventListener('keydown', tecla);
-        };
-    }, [abierta]);
     return (
         <div ref={caja} className="relative">
             <button

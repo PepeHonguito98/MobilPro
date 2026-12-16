@@ -5,7 +5,6 @@
  * (por PagosOrden: pago real, saldo, sin duplicados, transaccional).
  */
 
-use App\Http\Controllers\Panel\Ordenes\OrdenController;
 use App\Models\Cliente;
 use App\Models\Dispositivo;
 use App\Models\Marca;
@@ -16,6 +15,7 @@ use App\Models\TipoTrabajo;
 use App\Models\User;
 use App\Models\UsuarioRol;
 use App\Support\Clientes\CuentaCorriente;
+use App\Support\Ordenes\FichaOrden;
 use App\Support\Ordenes\PagosOrden;
 
 beforeEach(function () {
@@ -56,7 +56,7 @@ test('«Diagnóstico» es un tipo de trabajo propio, se guarda en la orden y no 
     expect($orden->tiposTrabajo->pluck('nombre')->sort()->values()->all())->toBe(['Diagnóstico', 'Mojado / Daño por humedad']);
     $this->get(route('panel.ordenes.show', $orden))->assertOk();
     // Comprobante / mensaje al cliente: los trabajos salen de la misma relación.
-    expect(OrdenController::paraCliente($orden->fresh('tiposTrabajo'))['trabajos']->all())->toContain('Diagnóstico');
+    expect(FichaOrden::paraCliente($orden->fresh('tiposTrabajo'))['trabajos']->all())->toContain('Diagnóstico');
 });
 
 test('recepción sin seña: no se registra dinero y el saldo es el precio informado', function () {
@@ -141,7 +141,7 @@ test('falla o causa: alcanza con «¿Cómo se dañó?» o con la falla escrita; 
     $this->post(route('panel.ordenes.store'), mrDatos(['falla_declarada' => '  ', 'como_se_dano' => '']))->assertSessionHasErrors(['falla_declarada', 'como_se_dano']);
     expect(OrdenReparacion::query()->count())->toBe($antes);
     // Frontend: la misma regla (no solo se oculta el mensaje).
-    expect(file_get_contents(resource_path('js/pages/Ordenes/Create.tsx')))->toContain("if (falla === '' && comoSeDano === '' && data.fallas.length === 0)");
+    expect(e17FuenteRecepcion())->toContain("if (falla === '' && comoSeDano === '' && data.fallas.length === 0)");
 });
 
 test('«Cambio de táctil» existe una sola vez en Hardware, junto a módulo y glass, y se guarda en la orden', function () {
@@ -154,7 +154,7 @@ test('«Cambio de táctil» existe una sola vez en Hardware, junto a módulo y g
     $this->actingAs($this->admin)->post(route('panel.ordenes.store'), mrDatos(['tipos_trabajo' => [$tactil->id, $modulo->id, $glass->id]]))->assertSessionHasNoErrors();
     $o = OrdenReparacion::query()->latest('id')->first();
     expect($o->tiposTrabajo->pluck('nombre')->sort()->values()->all())->toBe(['Cambio de glass', 'Cambio de módulo', 'Cambio de táctil']);
-    expect(OrdenController::paraCliente($o->fresh('tiposTrabajo'))['trabajos']->all())->toContain('Cambio de táctil');
+    expect(FichaOrden::paraCliente($o->fresh('tiposTrabajo'))['trabajos']->all())->toContain('Cambio de táctil');
     $this->get(route('panel.ordenes.show', $o))->assertOk();
     // El límite de 6 tipos sigue vigente.
     $siete = TipoTrabajo::query()->activos()->limit(7)->pluck('id')->all();
@@ -162,7 +162,7 @@ test('«Cambio de táctil» existe una sola vez en Hardware, junto a módulo y g
 });
 
 test('confirmación: muestra precio total, seña con medio y saldo pendiente; confirmar registra la seña una sola vez', function () {
-    $tsx = file_get_contents(resource_path('js/pages/Ordenes/Create.tsx'));
+    $tsx = e17FuenteRecepcion();
     expect($tsx)->toContain('Saldo pendiente')->toContain("'Sin seña'")->toContain('pago={');
     // «Diagnóstico» destacado junto a «Mojado / Daño por humedad» en la recepción.
     expect(file_get_contents(resource_path('js/components/ordenes/recepcion/TiposTrabajoAgrupados.tsx')))->toContain('esDiagnostico');

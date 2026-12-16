@@ -6,7 +6,7 @@
  */
 import { router, useForm, usePage } from '@inertiajs/react';
 import { Truck } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { route } from 'ziggy-js';
 import { botonPrimario, botonSecundario, Campo, inputClase, inputFiltro, Modal } from '@/components/clientes/ui';
@@ -14,6 +14,7 @@ import Paginacion from '@/components/ui/Paginacion';
 import VistaRegistros, { SelectorVista, useModoVista } from '@/components/ui/VistaRegistros';
 import type { Registro } from '@/components/ui/VistaRegistros';
 import AdminLayout from '@/layouts/AdminLayout';
+import { useAlEscribir } from '@/lib/busqueda';
 import { usePuede } from '@/lib/permisos';
 import type { Paginado } from '@/types/inventario';
 
@@ -290,16 +291,7 @@ export default function Index({
     };
 
     // Buscador: espera 400 ms después de la última tecla.
-    const primeraVez = useRef(true);
-    useEffect(() => {
-        if (primeraVez.current) {
-            primeraVez.current = false;
-            return;
-        }
-        const t = setTimeout(() => aplicar({ buscar }), 400);
-        return () => clearTimeout(t);
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [buscar]);
+    useAlEscribir(buscar, () => aplicar({ buscar }));
 
     const vacio = filtros.buscar === '' && proveedores.total === 0 ? 'Todavía no hay proveedores.' : 'No hay proveedores con ese nombre.';
     const registros: Registro[] = proveedores.data.map((p) => ({

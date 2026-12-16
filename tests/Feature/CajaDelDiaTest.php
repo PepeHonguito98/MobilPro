@@ -5,6 +5,7 @@
  * rendición, permisos y consistencia de caja y contabilidad.
  */
 
+use App\Models\Asiento;
 use App\Models\CajaMovimiento;
 use App\Models\GastoCategoria;
 use App\Models\JornadaCaja;
@@ -12,6 +13,7 @@ use App\Models\JornadaCajaEvento;
 use App\Models\JornadaCajaMedio;
 use App\Models\RetiroCaja;
 use App\Models\User;
+use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
 use App\Support\Finanzas\Contabilidad;
 use App\Support\Finanzas\Invariantes;
@@ -158,7 +160,7 @@ test('un día cerrado no admite dinero de nadie; un socio lo reabre y el histori
     expect(fn () => Tesoreria::anularManual($m, 'Cargado por error', $this->admin))->toThrow(ValidationException::class);
     cddComo($this->vendedor)->post(route('panel.caja_dia.cierre.iniciar'))->assertSessionHasErrors('cierre');
     // Un día distinto sí opera.
-    expect(Tesoreria::ingreso(['importe' => '500', 'medio' => 'efectivo', 'concepto' => 'De ayer', 'fecha' => now()->subDay()->format('Y-m-d H:i:s')], $this->vendedor)->exists)->toBeTrue();
+    expect(Tesoreria::ingreso(['importe' => '500', 'medio' => 'efectivo', 'concepto' => 'De ayer', 'fecha' => now(CuentaCorriente::ZONA)->subDay()->format('Y-m-d H:i:s')], $this->vendedor)->exists)->toBeTrue();
 
     // Solo quien cerró (el mismo día) o un socio reabren: otro vendedor no.
     cddComo($this->otro)->post(route('panel.caja_dia.reabrir', cddJornada()), ['motivo' => 'Llegó una venta'])->assertForbidden();
@@ -238,6 +240,7 @@ test('un retiro sin rendir se anula con la reversión de su salida; uno rendido 
 // ---------------------------------------------------------------- permisos y pantalla
 
 test('técnico y asistente no ven la caja del día ni retiran; vendedor y socio sí', function (string $rol, bool $puede) {
+    cddIngreso($this->admin, '100');
     $u = e17Usuario($rol);
     $r = cddComo($u)->get(route('panel.caja_dia.index'));
     $puede ? $r->assertOk() : $r->assertForbidden();
@@ -254,4 +257,14 @@ test('la pantalla muestra el estado del día, quién inició el cierre y el sald
     cddComo($this->otro)->get(route('panel.caja_dia.index'))->assertInertia(fn ($p) => $p->component('Finanzas/CajaDelDia')
         ->where('jornada.estado', 'cerrando')->where('jornada.cierre_iniciado.por', 'Vendedora')->where('jornada.cierre_iniciado.soy_yo', false)
         ->where('efectivo_esperado', '4000.00')->where('pendientes', []));
+});
+
+test('un retiro hecho desde la caja del día se asienta en el momento', function () {
+    cddIngreso($this->admin, '5000');
+    Contabilidad::sincronizar();
+    $antes = Asiento::query()->count();
+
+    cddComo($this->vendedor)->post(route('panel.caja_dia.retiros.store'), ['importe' => '1000', 'motivo' => 'Compra de insumos'])->assertSessionHasNoErrors();
+
+    expect(Asiento::query()->count())->toBe($antes + 1);
 });

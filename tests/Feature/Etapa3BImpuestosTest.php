@@ -19,7 +19,7 @@ beforeEach(function () {
 
 test('suma lo discriminado por alícuota, sin anulados, e informa lo no discriminado', function () {
     $cat = GastoCategoria::firstOrFail()->id;
-    $g = fn (array $extra) => Tesoreria::gasto(['categoria_id' => $cat, 'descripcion' => 'Gasto', 'medio' => 'efectivo'] + $extra, null, $this->admin);
+    $g = fn (array $extra) => Tesoreria::gasto(['categoria_id' => $cat, 'descripcion' => 'Gasto', 'medio' => 'transferencia'] + $extra, null, $this->admin);
     $g(['importe' => '12100', 'alicuota_id' => $this->general->id, 'importe_modo' => 'incluido']);
     $anulado = $g(['importe' => '24200', 'alicuota_id' => $this->general->id, 'importe_modo' => 'incluido']);
     Tesoreria::anularGasto($anulado, 'Cargado por error', $this->admin);

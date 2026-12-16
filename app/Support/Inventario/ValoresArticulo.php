@@ -104,13 +104,14 @@ final class ValoresArticulo
         $pesos = CostosProveedor::actuales($ids);
         $historial = Costos::actuales('articulo', $ids);
         $precios = DB::table('articulos_inventario')->whereIn('id', $ids)->pluck('precio_venta', 'id');
+        $cotizaciones = collect($vinculos)->pluck('moneda')->unique()->mapWithKeys(fn (string $m) => [$m => CostosProveedor::cotizacion($m)]);
         $res = [];
         foreach ($ids as $id) {
             $v = $vinculos[$id] ?? null;
             $precio = isset($precios[$id]) ? Dinero::normalizar((string) $precios[$id]) : null;
             $costo = $pesos[$id] ?? null;
             // Con proveedor en divisa sin precio cargado o sin valor de la divisa, el costo en pesos no es el del proveedor.
-            $sinCotizacion = $v !== null && $v['valor'] !== null && CostosProveedor::cotizacion($v['moneda']) === null;
+            $sinCotizacion = $v !== null && $v['valor'] !== null && $cotizaciones[$v['moneda']] === null;
             $res[$id] = [
                 'precio' => $precio,
                 'costo_moneda' => $v['moneda'] ?? Divisas::PRINCIPAL,

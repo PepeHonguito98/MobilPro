@@ -12,27 +12,15 @@
  */
 import { router, usePage } from '@inertiajs/react';
 import { Check, Eye } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { route } from 'ziggy-js';
 import { NEON } from '@/components/avatar/Avatar';
+import { useDesplegable } from '@/lib/desplegable';
 
 export default function SelectorVista() {
     const { vista_rol: datos } = usePage().props;
-    const [abierto, setAbierto] = useState(false);
+    const { abierto, setAbierto, ref: caja } = useDesplegable();
     const [cambiando, setCambiando] = useState(false);
-    const caja = useRef<HTMLDivElement>(null);
-
-    useEffect(() => {
-        if (!abierto) return;
-        const tecla = (e: KeyboardEvent) => e.key === 'Escape' && setAbierto(false);
-        const clic = (e: MouseEvent) => !caja.current?.contains(e.target as Node) && setAbierto(false);
-        document.addEventListener('keydown', tecla);
-        document.addEventListener('mousedown', clic);
-        return () => {
-            document.removeEventListener('keydown', tecla);
-            document.removeEventListener('mousedown', clic);
-        };
-    }, [abierto]);
 
     if (!datos) {
         return null;

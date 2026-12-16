@@ -25,13 +25,15 @@ use Illuminate\Validation\ValidationException;
  *
  * - Conteo: se cuenta cada cuenta de efectivo en pesos (cuentasEfectivo). En la jornada quedan los totales y, en el
  *   evento, el detalle por cuenta y los ajustes que hizo.
- * - Apertura: conteo inicial del efectivo; si no coincide con lo que dice el sistema, pide motivo y, si se pide, registra
- *   la diferencia como ajuste de caja. No bloquea: sin apertura se puede operar (la pantalla avisa).
+ * - Apertura: conteo inicial del efectivo; si no coincide con lo que dice el sistema, pide motivo y registra siempre la
+ *   diferencia como ajuste de caja: el cierre parte de lo que se contó. No bloquea: sin apertura se puede operar (la
+ *   pantalla avisa).
  * - Inicio del cierre: lo hace vendedor, socio o Programador. Bloquea todo lo que mueve dinero para los demás
  *   (Caja::registrar y Caja::revertir llaman a exigirOperable). Solo socio o Programador lo desbloquean.
  * - Cierre: lo termina quien lo inició. El efectivo es obligatorio (esperado, contado, diferencia con motivo y,
  *   si se pide, ajuste de caja). Transferencias y tarjetas las informa quien supervisa (caja.supervisar); si cierra otra
  *   persona quedan en borrador para conciliarlas después.
+ * - Un cierre iniciado antes de medianoche se termina después (hasta HORAS_CIERRE horas) y cierra el día en que empezó.
  * - Un día cerrado no admite dinero con su fecha; socio o Programador puede reabrirlo con motivo y el historial
  *   conserva el cierre anterior. Si el cierre (o una apertura anulada) ajustó la caja, los ajustes se revierten.
  * - Errores: quien abrió, inició o terminó el cierre lo cancela el mismo día, con motivo (la apertura se anula, el
@@ -43,6 +45,9 @@ final class Jornadas
 {
     /** Medio de la caja física. */
     public const EFECTIVO = 'efectivo';
+
+    /** Horas en que un cierre iniciado un día sigue en curso al día siguiente; después se toma como olvidado. */
+    private const HORAS_CIERRE = 6;
 
     /** Día operativo de hoy (Y-m-d, hora de Argentina). */
     public static function hoy(): string
@@ -59,9 +64,21 @@ final class Jornadas
         return JornadaCaja::query()->whereDate('fecha', $dia)->when($bloquear, fn ($q) => $q->lockForUpdate())->first();
     }
 
+    /** Jornada con la que se trabaja ahora: la que se está cerrando, aunque ya sea el día siguiente, o la de hoy. */
+    public static function vigente(bool $bloquear = false): ?JornadaCaja
+    {
+        if (! EtapaBCaja::migrada()) {
+            return null;
+        }
+        $enCierre = JornadaCaja::query()->where('estado', 'cerrando')->whereDate('fecha', '<', self::hoy())
+            ->where('cierre_iniciado_at', '>=', now()->subHours(self::HORAS_CIERRE))->orderByDesc('fecha')->when($bloquear, fn ($q) => $q->lockForUpdate())->first();
+
+        return $enCierre ?? self::de(self::hoy(), $bloquear);
+    }
+
     /**
      * Control de Caja::registrar y Caja::revertir (dentro de su transacción): no se registra dinero con fecha de un
-     * día cerrado, ni durante un cierre que inició otra persona.
+     * día cerrado, ni durante un cierre que inició otra persona (con la fecha que sea: cambiaría lo que está contando).
      */
     public static function exigirOperable(Carbon $fecha, User $usuario): void
     {
@@ -69,14 +86,13 @@ final class Jornadas
             return;
         }
         $dia = $fecha->format('Y-m-d');
-        $j = JornadaCaja::query()->whereDate('fecha', $dia)->sharedLock()->first();
-        if ($j === null) {
-            return;
-        }
-        if ($j->estado === 'cerrada') {
+        $vigente = self::vigente()?->id;
+        $jornadas = JornadaCaja::query()->where(fn ($q) => $q->whereDate('fecha', $dia)->orWhere('id', $vigente))->orderBy('id')->sharedLock()->get();
+        if ($jornadas->contains(fn (JornadaCaja $j) => $j->fecha->format('Y-m-d') === $dia && $j->estado === 'cerrada')) {
             throw ValidationException::withMessages(['importe' => 'La caja del '.$fecha->format('d/m/Y').' está cerrada: no se registra dinero con esa fecha. Un socio puede reabrir el día.']);
         }
-        if ($j->estado === 'cerrando' && (int) $j->cierre_iniciado_por !== $usuario->id) {
+        $j = $jornadas->first(fn (JornadaCaja $j) => $j->estado === 'cerrando' && (int) $j->cierre_iniciado_por !== $usuario->id);
+        if ($j !== null) {
             $quien = User::query()->whereKey($j->cierre_iniciado_por)->value('name') ?? 'otra persona';
             throw ValidationException::withMessages(['importe' => "La caja está bloqueada: {$quien} está haciendo el cierre. Esperá a que termine o pedile a un socio que la desbloquee."]);
         }
@@ -120,15 +136,15 @@ final class Jornadas
     }
 
     /**
-     * @param  array{cuentas?: array<int|string, ?string>, contado?: ?string, observaciones?: ?string, ajustar?: bool}  $d  contado por cuenta o, con
-     *                                                                                                                      una sola cuenta, `contado`
+     * @param  array{cuentas?: array<int|string, ?string>, contado?: ?string, observaciones?: ?string}  $d  contado por cuenta o, con una sola
+     *                                                                                                      cuenta, `contado`
      */
     public static function abrir(array $d, User $u): JornadaCaja
     {
         self::exigirMigrada();
 
         return DB::transaction(function () use ($d, $u) {
-            $j = self::hoyBloqueada();
+            $j = self::vigenteBloqueada();
             if ($j->apertura_at !== null) {
                 throw ValidationException::withMessages(['contado' => 'La caja de hoy ya se abrió ('.self::quien($j->apertura_por).', '.$j->apertura_at->setTimezone(CuentaCorriente::ZONA)->format('H:i').').']);
             }
@@ -137,7 +153,8 @@ final class Jornadas
             }
             $conteo = self::contarEfectivo($d, 'contado');
             ['esperado' => $esperado, 'contado' => $contado, 'diferencia' => $diferencia, 'motivo' => $motivo] = $conteo;
-            $ajustes = ($d['ajustar'] ?? false) ? self::ajustar($conteo['cuentas'], 'Apertura de caja', $motivo, $u) : [];
+            // Siempre: si la diferencia no entra en la caja, el cierre la espera mal.
+            $ajustes = self::ajustar($conteo['cuentas'], 'Apertura de caja', $j, $motivo, $u);
             $j->update(['apertura_at' => now(), 'apertura_por' => $u->id, 'apertura_esperado' => $esperado, 'apertura_contado' => $contado,
                 'apertura_diferencia' => $diferencia, 'apertura_observaciones' => $motivo]);
             self::evento($j, 'apertura', $u, $motivo, ['esperado' => $esperado, 'contado' => $contado, 'diferencia' => $diferencia,
@@ -176,7 +193,7 @@ final class Jornadas
         self::exigirMigrada();
 
         return DB::transaction(function () use ($u) {
-            $j = self::hoyBloqueada();
+            $j = self::vigenteBloqueada();
             if ($j->estado === 'cerrando') {
                 throw ValidationException::withMessages(['cierre' => 'El cierre ya lo inició '.self::quien($j->cierre_iniciado_por).'.']);
             }
@@ -216,7 +233,7 @@ final class Jornadas
         self::exigirMigrada();
 
         return DB::transaction(function () use ($d, $u) {
-            $j = self::hoyBloqueada();
+            $j = self::vigenteBloqueada();
             if ($j->estado !== 'cerrando') {
                 throw ValidationException::withMessages(['efectivo_contado' => $j->estado === 'cerrada' ? 'La caja de hoy ya está cerrada.' : 'Primero iniciá el cierre (bloquea la caja mientras contás).']);
             }
@@ -225,8 +242,8 @@ final class Jornadas
             }
             $conteo = self::contarEfectivo($d, 'efectivo_contado');
             ['esperado' => $esperado, 'contado' => $contado, 'diferencia' => $diferencia, 'motivo' => $motivo] = $conteo;
-            $ajustes = ($d['ajustar'] ?? false) ? self::ajustar($conteo['cuentas'], 'Cierre de caja', $motivo, $u) : [];
-            $medios = self::cerrarMedios($j, $u->can('caja.supervisar') ? $d['medios'] ?? [] : []);
+            $ajustes = ($d['ajustar'] ?? false) ? self::ajustar($conteo['cuentas'], 'Cierre de caja', $j, $motivo, $u) : [];
+            $medios = self::cerrarMedios($j, $u->can('caja.supervisar') ? $d['medios'] ?? [] : [], $d['observaciones'] ?? null, $u);
             $j->update(['estado' => 'cerrada', 'cerrada_por' => $u->id, 'cerrada_at' => now(), 'efectivo_esperado' => $esperado, 'efectivo_contado' => $contado,
                 'efectivo_diferencia' => $diferencia, 'cierre_observaciones' => $motivo, 'ajuste_movimiento_id' => $ajustes[0] ?? null]);
             self::evento($j, 'cierre', $u, $motivo, ['esperado' => $esperado, 'contado' => $contado, 'diferencia' => $diferencia, 'ajuste_movimiento_id' => $ajustes[0] ?? null,
@@ -278,12 +295,13 @@ final class Jornadas
     }
 
     /**
-     * Medios distintos del efectivo con saldo o con lo contado informado: conciliados si se contaron, si no en borrador.
+     * Medios distintos del efectivo con saldo o con lo contado informado: conciliados si se contaron (una diferencia pide
+     * el motivo del cierre, como en conciliarMedio), si no en borrador.
      *
      * @param  array<string, ?string>  $contados
      * @return list<array{medio: string, esperado: string, contado: ?string, estado: string}>
      */
-    private static function cerrarMedios(JornadaCaja $j, array $contados): array
+    private static function cerrarMedios(JornadaCaja $j, array $contados, ?string $observaciones, User $u): array
     {
         $saldos = collect(Informes::saldosPorMedio(now(CuentaCorriente::ZONA)->addMinute()->format('Y-m-d H:i:s')))->pluck('saldo', 'medio');
         $res = [];
@@ -297,8 +315,11 @@ final class Jornadas
             if ($contado === null && Dinero::comparar($esperado, '0') === 0) {
                 continue;
             }
-            $datos = ['esperado' => $esperado, 'contado' => $contado, 'diferencia' => $contado === null ? null : Dinero::restar($contado, $esperado),
-                'estado' => $contado === null ? 'borrador' : 'conciliado', 'conciliado_at' => null, 'conciliado_por' => null, 'observaciones' => null];
+            $diferencia = $contado === null ? null : Dinero::restar($contado, $esperado);
+            $motivo = $diferencia === null || Dinero::comparar($diferencia, '0') === 0 ? null
+                : self::motivoDiferencia($diferencia, $observaciones, 'observaciones', ' en '.MedioPago::nombre($medio));
+            $datos = ['esperado' => $esperado, 'contado' => $contado, 'diferencia' => $diferencia, 'estado' => $contado === null ? 'borrador' : 'conciliado',
+                'conciliado_at' => $contado === null ? null : now(), 'conciliado_por' => $contado === null ? null : $u->id, 'observaciones' => $motivo];
             JornadaCajaMedio::query()->updateOrCreate(['jornada_id' => $j->id, 'medio' => $medio], $datos);
             $res[] = ['medio' => $medio, 'esperado' => $esperado, 'contado' => $contado, 'estado' => $datos['estado']];
         }
@@ -306,13 +327,15 @@ final class Jornadas
         return $res;
     }
 
-    private static function hoyBloqueada(): JornadaCaja
+    /** La jornada con la que se trabaja (vigente()), bloqueada; si hoy todavía no tiene, la crea. */
+    private static function vigenteBloqueada(): JornadaCaja
     {
         $hoy = self::hoy();
-        if (self::de($hoy) === null) {
-            // Dos pedidos a la vez: el índice único de fecha deja crear una sola.
-            JornadaCaja::query()->insertOrIgnore(['fecha' => $hoy, 'estado' => 'abierta', 'created_at' => now(), 'updated_at' => now()]);
+        if (($j = self::vigente(true)) !== null) {
+            return $j;
         }
+        // Dos pedidos a la vez: el índice único de fecha deja crear una sola.
+        JornadaCaja::query()->insertOrIgnore(['fecha' => $hoy, 'estado' => 'abierta', 'created_at' => now(), 'updated_at' => now()]);
 
         return self::de($hoy, true) ?? throw new \RuntimeException('No se pudo crear la jornada de caja de hoy.');
     }
@@ -323,7 +346,7 @@ final class Jornadas
         if ($u->can('caja.supervisar')) {
             return;
         }
-        if ($autor !== null && (int) $autor === $u->id && $j->fecha->format('Y-m-d') === self::hoy()) {
+        if ($autor !== null && (int) $autor === $u->id && ($j->fecha->format('Y-m-d') === self::hoy() || $j->id === self::vigente()?->id)) {
             return;
         }
         abort(403, $autor !== null && (int) $autor === $u->id
@@ -369,7 +392,7 @@ final class Jornadas
      * @param  list<array{id: string, nombre: string, esperado: string, contado: string, diferencia: string}>  $cuentas
      * @return list<int> ids de los movimientos
      */
-    private static function ajustar(array $cuentas, string $titulo, ?string $motivo, User $u): array
+    private static function ajustar(array $cuentas, string $titulo, JornadaCaja $j, ?string $motivo, User $u): array
     {
         $ids = [];
         foreach ($cuentas as $c) {
@@ -380,7 +403,7 @@ final class Jornadas
             // El efectivo sin cuenta asignada se ajusta donde está; si todavía no hay nada, va a la cuenta que resuelva la caja.
             $ids[] = Tesoreria::ajuste(['sentido' => $positivo ? 1 : -1, 'importe' => $positivo ? $c['diferencia'] : Dinero::negar($c['diferencia']), 'medio' => self::EFECTIVO,
                 'cuenta_financiera_id' => $c['id'] === 'sin' ? null : (int) $c['id'], 'sin_cuenta' => $c['id'] === 'sin' && Dinero::comparar($c['esperado'], '0') !== 0,
-                'concepto' => $titulo.' del '.now(CuentaCorriente::ZONA)->format('d/m/Y').(count($cuentas) > 1 ? ": {$c['nombre']}" : ''), 'observaciones' => $motivo], $u)->id;
+                'concepto' => $titulo.' del '.$j->fecha->format('d/m/Y').(count($cuentas) > 1 ? ": {$c['nombre']}" : ''), 'observaciones' => $motivo], $u)->id;
         }
 
         return $ids;
@@ -445,11 +468,11 @@ final class Jornadas
         return $contado;
     }
 
-    private static function motivoDiferencia(string $diferencia, ?string $observaciones, string $campo): ?string
+    private static function motivoDiferencia(string $diferencia, ?string $observaciones, string $campo, string $donde = ''): ?string
     {
         $motivo = trim((string) $observaciones);
         if (Dinero::comparar($diferencia, '0') !== 0 && mb_strlen($motivo) < 5) {
-            throw ValidationException::withMessages([$campo => 'Hay una diferencia de '.Dinero::formatear($diferencia).': explicá el motivo.']);
+            throw ValidationException::withMessages([$campo => 'Hay una diferencia de '.Dinero::formatear($diferencia).$donde.': explicá el motivo.']);
         }
 
         return $motivo === '' ? null : $motivo;
