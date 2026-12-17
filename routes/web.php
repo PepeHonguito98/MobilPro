@@ -18,6 +18,7 @@ use App\Http\Controllers\Panel\Clientes\ClienteBusquedaController;
 use App\Http\Controllers\Panel\Clientes\ClienteContactoController;
 use App\Http\Controllers\Panel\Clientes\ClienteController;
 use App\Http\Controllers\Panel\Clientes\ClienteMovimientoController;
+use App\Http\Controllers\Panel\Clini\CliniController;
 use App\Http\Controllers\Panel\Dispositivos\CatalogoRapidoController;
 use App\Http\Controllers\Panel\Dispositivos\DispositivoController;
 use App\Http\Controllers\Panel\Dispositivos\PreferenciasDispositivosController;
@@ -202,6 +203,21 @@ Route::post('/panel/faltantes', [FaltanteController::class, 'store'])->can('inve
 Route::post('/panel/faltantes/marcar', [FaltanteController::class, 'marcar'])->can('faltantes.gestionar')->name('panel.faltantes.marcar');
 Route::patch('/panel/faltantes/{faltante}', [FaltanteController::class, 'update'])->whereNumber('faltante')->can('faltantes.gestionar')->name('panel.faltantes.update');
 Route::delete('/panel/faltantes/{faltante}', [FaltanteController::class, 'destroy'])->whereNumber('faltante')->can('faltantes.gestionar')->name('panel.faltantes.destroy');
+
+// Clini: lee mercadería de un texto o un PDF y arma el borrador de la carga. Mueve stock recién al confirmar.
+Route::prefix('/panel/clini')->name('panel.clini.')->whereNumber('carga')->middleware('can:clini.usar')->group(function () {
+    Route::get('/', [CliniController::class, 'index'])->name('index');
+    Route::post('/', [CliniController::class, 'store'])->middleware('throttle:10,1')->name('store');
+    Route::get('/proveedores/opciones', [ProveedorRapidoController::class, 'buscar'])->name('proveedores.opciones');
+    Route::post('/proveedores/rapido', [ProveedorRapidoController::class, 'crear'])->name('proveedores.rapido');
+    Route::post('/articulos', [CliniController::class, 'articuloNuevo'])->name('articulos.store');
+    Route::get('/{carga}', [CliniController::class, 'show'])->name('show');
+    Route::put('/{carga}', [CliniController::class, 'update'])->name('update');
+    Route::post('/{carga}/confirmar', [CliniController::class, 'confirmar'])->name('confirmar');
+    Route::post('/{carga}/descartar', [CliniController::class, 'descartar'])->name('descartar');
+    Route::post('/{carga}/revertir', [CliniController::class, 'revertir'])->can('finanzas.anular')->name('revertir');
+    Route::get('/{carga}/archivo', [CliniController::class, 'archivo'])->name('archivo');
+});
 
 // Equipos para la venta (inventario comercial, independiente de los módulos).
 Route::get('/panel/equipos', [EquipoVentaController::class, 'index'])->can('equipos.ver')->name('panel.equipos.index');
@@ -427,6 +443,8 @@ Route::prefix('/panel/avatar')->name('panel.avatar.')->whereIn('modulo', ['orden
     Route::delete('/personal/horas/{hora}', [AvatarController::class, 'horasEliminar'])->whereNumber('hora')->name('personal.horas.eliminar');
     Route::put('/personal/costos/{costo}', [AvatarController::class, 'costoEditar'])->whereNumber('costo')->name('personal.costos.editar');
     Route::put('/modulos/{repuesto}', [AvatarController::class, 'moduloImporte'])->whereNumber('repuesto')->name('modulos.importe');
+    Route::post('/clini/{carga}/reabrir', [AvatarController::class, 'cliniReabrir'])->whereNumber('carga')->name('clini.reabrir');
+    Route::post('/clini/{carga}/eliminar', [AvatarController::class, 'cliniEliminar'])->whereNumber('carga')->name('clini.eliminar');
     Route::delete('/entidades/{entidad}', [AvatarController::class, 'entidadEliminar'])->whereNumber('entidad')->name('entidades.eliminar');
     Route::delete('/recuentos/conteos/{conteo}', [AvatarController::class, 'conteoDeshacer'])->whereNumber('conteo')->name('recuentos.conteos.deshacer');
     Route::delete('/recuentos/{recuento}', [AvatarController::class, 'recuentoEliminar'])->whereNumber('recuento')->name('recuentos.eliminar');

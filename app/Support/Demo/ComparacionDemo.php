@@ -27,7 +27,7 @@ final class ComparacionDemo
         // Personal y sueldos: datos verdaderos de los empleados.
         'personal', 'costos_laborales', 'personal_horas',
         // Stock.
-        'inventario_movimientos', 'recuentos_stock', 'recuento_stock_items', 'faltantes',
+        'inventario_movimientos', 'recuentos_stock', 'recuento_stock_items', 'faltantes', 'clini_cargas', 'clini_renglones', 'clini_usos',
         // Actividad, avisos e intervenciones.
         'actividades', 'actividad_lecturas', 'avatar_intervenciones', 'chat_mensajes', 'notificaciones', 'datos_demo',
         // Viven siempre en la real.

@@ -31,6 +31,7 @@ import {
     ShoppingBag,
     ShoppingCart,
     SlidersHorizontal,
+    Sparkles,
     Store,
     TrendingUp,
     Truck,
@@ -191,6 +192,14 @@ export const navGrupos: NavGrupo[] = [
                 icon: <PackageX className="size-6" />,
                 inertia: true,
                 capacidad: "inventario.ver",
+            },
+            {
+                // Asistente con IA: arma la carga de stock desde un texto o un PDF.
+                label: "Clini",
+                route: "panel.clini.index",
+                icon: <Sparkles className="size-6" />,
+                inertia: true,
+                capacidad: "clini.usar",
             },
         ],
     },

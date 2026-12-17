@@ -70,10 +70,10 @@ test('la matriz de roles es la acordada y deniega por defecto', function () {
         // etapa 18 (pacta), etapa 22 (supervisa, asigna, trabaja, corrige datos y resuelve solicitudes) y caja etapa B
         // (retira, abre y cierra la caja del día y supervisa cierres y retiros), retiros propios desde «Cuenta desconocida»
         // divisas (crea y carga su valor en pesos), recuentos de stock, eliminar artículos, faltantes, plata apartada de módulos y
-        // personal (sueldos, horas trabajadas y su pago).
+        // personal (sueldos, horas trabajadas y su pago) y las cargas de stock de Clini.
         ->and(collect($socio)->reject(fn ($c) => in_array($c, ['ordenes.pactar', 'ordenes.editar', 'ordenes.trabajar', 'ordenes.tomar',
             'ordenes.asignar', 'ordenes.supervisar', 'solicitudes.resolver', 'caja.retirar', 'caja.cerrar', 'caja.supervisar', 'tesoreria.retiro_desconocida', 'divisas.editar', 'inventario.recuento', 'inventario.valores',
-            'inventario.eliminar', 'faltantes.gestionar', 'modulos.apartar', 'personal.gestionar'], true))->every(fn ($c) => Permisos::CAPACIDADES[$c][1] === 'ver'))->toBeTrue()
+            'inventario.eliminar', 'faltantes.gestionar', 'modulos.apartar', 'personal.gestionar', 'clini.usar'], true))->every(fn ($c) => Permisos::CAPACIDADES[$c][1] === 'ver'))->toBeTrue()
         ->and($socio)->not->toContain('ventas.crear', 'cuentas.cobrar', 'ordenes.cobrar', 'ordenes.asignar_superior');
 
     $vendedor = Permisos::ROLES['vendedor'][2];
@@ -184,6 +184,8 @@ test('cada ruta del panel exige una capacidad, salvo una lista corta y revisada'
         'panel.avatar.recuentos.conteos.deshacer', 'panel.avatar.recuentos.eliminar', 'panel.avatar.proveedores.eliminar',
         // Personal (personas, horas y costos) e importe de un módulo por reponer. Ver PersonalHorasTest.
         'panel.avatar.personal.eliminar', 'panel.avatar.personal.horas.editar', 'panel.avatar.personal.horas.eliminar', 'panel.avatar.personal.costos.editar', 'panel.avatar.modulos.importe',
+        // Cargas de stock de Clini: reabrir y eliminar. Ver CliniTest.
+        'panel.avatar.clini.reabrir', 'panel.avatar.clini.eliminar',
         // Confirmar una transferencia: ventas.cobrar u ordenes.cobrar según su origen (en el controlador). Ver TransferenciasLlegadaTest.
         'panel.transferencias.confirmar',
     ];

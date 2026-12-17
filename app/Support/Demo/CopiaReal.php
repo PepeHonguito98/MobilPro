@@ -45,7 +45,7 @@ final class CopiaReal
     private const CARPETA = 'prueba';
 
     /** Carpetas del disco «local» con archivos de las operaciones. */
-    private const ARCHIVOS = ['ordenes', 'inventario', 'finanzas'];
+    private const ARCHIVOS = ['ordenes', 'inventario', 'finanzas', 'clini'];
 
     /** Tablas técnicas: se copia su estructura, sin datos. */
     private const SIN_DATOS = ['sessions', 'cache', 'cache_locks', 'jobs', 'job_batches', 'failed_jobs', 'password_reset_tokens', 'usuario_presencias'];

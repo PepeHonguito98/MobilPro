@@ -58,9 +58,11 @@ type Props = {
     demo: boolean;
     /** Retiros de caja a nombre del usuario que todavía no se rindieron. */
     retiros_por_rendir?: number;
+    /** Cargas de stock de Clini que la persona todavía no confirmó (ids). */
+    clini_sin_confirmar?: number[];
 };
 
-export default function Inicio({ fecha, panel, demo, retiros_por_rendir = 0 }: Props) {
+export default function Inicio({ fecha, panel, demo, retiros_por_rendir = 0, clini_sin_confirmar = [] }: Props) {
     const { user, rol } = usePage().props;
     const b = panel.bloques;
 
@@ -102,6 +104,21 @@ export default function Inicio({ fecha, panel, demo, retiros_por_rendir = 0 }: P
                     </p>
                     <Link href={route('panel.caja_dia.index')} className={botonSecundario}>
                         Cargar compra y vuelto
+                    </Link>
+                </div>
+            )}
+
+            {clini_sin_confirmar.length > 0 && (
+                <div role="status" className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                    <p>
+                        Tenés {clini_sin_confirmar.length === 1 ? 'una carga de stock' : `${clini_sin_confirmar.length} cargas de stock`} de Clini sin confirmar: todavía no
+                        entró al inventario.
+                    </p>
+                    <Link
+                        href={clini_sin_confirmar.length === 1 ? route('panel.clini.show', clini_sin_confirmar[0]) : route('panel.clini.index')}
+                        className={botonSecundario}
+                    >
+                        Revisar
                     </Link>
                 </div>
             )}

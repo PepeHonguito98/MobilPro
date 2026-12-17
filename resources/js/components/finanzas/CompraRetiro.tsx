@@ -109,7 +109,7 @@ export default function ModalCompraRetiro({
                                     </p>
                                 ) : altaEn === i ? (
                                     <AltaRapida
-                                        retiroId={retiro.id}
+                                        url={route('panel.caja_dia.retiros.articulo_nuevo', retiro.id)}
                                         marcas={marcas}
                                         categorias={categorias}
                                         onCreado={(a) => {
@@ -226,22 +226,26 @@ export default function ModalCompraRetiro({
 }
 
 /** Alta rápida: las mismas reglas que el alta del inventario; nace con stock 0 (lo suma la compra). */
-function AltaRapida({
-    retiroId,
+export function AltaRapida({
+    url,
     marcas,
     categorias,
+    inicial,
     onCreado,
     onCancelar,
 }: {
-    retiroId: number;
+    /** Ruta que crea el artículo, según desde dónde se carga. */
+    url: string;
     marcas: MarcaOpcion[];
     categorias: Record<string, string> | null;
+    /** Lo que ya se sabe del artículo (Clini). */
+    inicial?: { nombre?: string | null; categoria?: string | null };
     onCreado: (a: { id: number; nombre: string }) => void;
     onCancelar: () => void;
 }) {
     const [listaMarcas, setListaMarcas] = useState(marcas);
-    const [categoria, setCategoria] = useState('modulo');
-    const [nombre, setNombre] = useState('');
+    const [categoria, setCategoria] = useState(inicial?.categoria ?? 'modulo');
+    const [nombre, setNombre] = useState(inicial?.nombre ?? '');
     const [marca, setMarca] = useState<MarcaOpcion | null>(null);
     const [modelo, setModelo] = useState<DispositivoOpcion | null>(null);
     const [precio, setPrecio] = useState('');
@@ -251,7 +255,7 @@ function AltaRapida({
 
     const crear = async () => {
         setGuardando(true);
-        const r = await enviarJson<{ id: number; nombre: string; errors?: Record<string, string[]> }>(route('panel.caja_dia.retiros.articulo_nuevo', retiroId), 'POST', {
+        const r = await enviarJson<{ id: number; nombre: string; errors?: Record<string, string[]> }>(url, 'POST', {
             ...(categorias ? { categoria } : {}),
             nombre: libre ? nombre : null,
             marca_id: libre ? null : (marca?.id ?? null),

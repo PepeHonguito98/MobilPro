@@ -43,6 +43,8 @@ class AvatarIntervencion extends Model
         'horas_eliminar' => 'Eliminación de horas trabajadas',
         'costo_editar' => 'Modificación de costo laboral',
         'modulo_importe' => 'Cambio de importe de un módulo por reponer',
+        'clini_reabrir' => 'Corrección de una carga de Clini',
+        'clini_eliminar' => 'Eliminación de una carga de Clini',
     ];
 
     protected $table = 'avatar_intervenciones';

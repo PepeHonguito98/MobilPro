@@ -7,6 +7,7 @@ use App\Models\Auditoria;
 use App\Models\AvatarIntervencion;
 use App\Models\CajaMovimiento;
 use App\Models\ClienteMovimiento;
+use App\Models\CliniCarga;
 use App\Models\CostoLaboral;
 use App\Models\CuentaFinanciera;
 use App\Models\Divisa;
@@ -25,6 +26,7 @@ use App\Models\RecuentoStock;
 use App\Models\RecuentoStockItem;
 use App\Models\Socio;
 use App\Models\Venta;
+use App\Support\Avatar\CliniCargas as CliniCargasAvatar;
 use App\Support\Avatar\CuentasFinancieras;
 use App\Support\Avatar\Divisas as DivisasAvatar;
 use App\Support\Avatar\Edicion;
@@ -465,6 +467,25 @@ class AvatarController extends Controller
         ModulosAvatar::corregir($repuesto, Dinero::desdeEntrada($request->input('importe')) ?? '0.00', $this->intervencion($request));
 
         return back()->with('success', 'Importe corregido.');
+    }
+
+    /** Corregir una carga de Clini: se revierte lo que movió y vuelve a ser un borrador. */
+    public function cliniReabrir(Request $request, CliniCarga $carga): RedirectResponse
+    {
+        $this->exigir($request);
+        $request->validate(['motivo' => ['required', 'string', 'min:5', 'max:450']], ['motivo.min' => 'Explicá el motivo (mínimo 5 caracteres).']);
+        CliniCargasAvatar::reabrir($carga, $this->intervencion($request));
+
+        return back()->with('success', 'La carga vuelve a ser un borrador: corregila y confirmala otra vez.');
+    }
+
+    public function cliniEliminar(Request $request, CliniCarga $carga): RedirectResponse
+    {
+        $this->exigir($request);
+        $request->validate(['motivo' => ['required', 'string', 'min:5', 'max:450']], ['motivo.min' => 'Explicá el motivo (mínimo 5 caracteres).']);
+        CliniCargasAvatar::eliminar($carga, $this->intervencion($request));
+
+        return redirect()->route('panel.clini.index')->with('success', 'Carga eliminada.');
     }
 
     public function cuentaTipo(Request $request, CuentaFinanciera $cuenta): RedirectResponse

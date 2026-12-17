@@ -89,6 +89,7 @@ final class Permisos
         'inventario.valores' => ['Inventario', 'editar', 'Cambiar precio de venta y costo desde la tabla y el recuento'],
         'inventario.eliminar' => ['Inventario', 'eliminar', 'Eliminar artículos (si tienen uso quedan dados de baja)'],
         'faltantes.gestionar' => ['Inventario', 'editar', 'Marcar faltantes como pedidos, recibidos o descartados'],
+        'clini.usar' => ['Inventario', 'crear', 'Clini: leer mercadería con IA y confirmar la carga (stock, compra a proveedor y artículos nuevos)'],
         'equipos.ver' => ['Inventario', 'ver', 'Ver equipos a la venta'],
         'equipos.editar' => ['Inventario', 'editar', 'Crear y editar equipos a la venta'],
         'catalogo.ver' => ['Catálogo', 'ver', 'Ver y buscar el catálogo de dispositivos'],
@@ -140,7 +141,7 @@ final class Permisos
             'catalogo.ver', 'proveedores.ver', 'actividad.ver', 'analisis.ver', 'finanzas.ver', 'contabilidad.ver',
             'ordenes.editar', 'ordenes.trabajar', 'ordenes.tomar', 'ordenes.asignar', 'ordenes.supervisar', 'solicitudes.resolver',
             'caja.retirar', 'caja.cerrar', 'caja.supervisar', 'tesoreria.retiro_desconocida', 'divisas.ver', 'divisas.editar',
-            'inventario.costos', 'inventario.recuento', 'inventario.valores', 'inventario.eliminar', 'faltantes.gestionar', 'modulos.apartar', 'personal.gestionar',
+            'inventario.costos', 'inventario.recuento', 'inventario.valores', 'inventario.eliminar', 'faltantes.gestionar', 'modulos.apartar', 'personal.gestionar', 'clini.usar',
         ]],
         'vendedor' => ['Vendedor', 'Ventas, clientes, recepción de órdenes y cotizaciones.', [
             'clientes.ver', 'clientes.crear', 'clientes.editar', 'cuentas.ver', 'cuentas.cobrar',

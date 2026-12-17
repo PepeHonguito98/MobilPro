@@ -32,7 +32,7 @@ final class Proveedores
 
             $vinculos = DB::table('articulo_proveedor')->where('proveedor_id', $p->id)->count();
             DB::table('articulo_proveedor')->where('proveedor_id', $p->id)->delete();
-            foreach (['orden_repuestos', 'gastos_recurrentes'] as $tabla) {
+            foreach (['orden_repuestos', 'gastos_recurrentes', 'clini_cargas'] as $tabla) {
                 if (Schema::hasTable($tabla) && Schema::hasColumn($tabla, 'proveedor_id')) {
                     DB::table($tabla)->where('proveedor_id', $p->id)->update(['proveedor_id' => null]);
                 }

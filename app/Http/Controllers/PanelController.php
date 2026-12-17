@@ -2,9 +2,11 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\CliniCarga;
 use App\Models\RetiroCaja;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Demo\Entorno;
+use App\Support\Esquema\Clini;
 use App\Support\Esquema\EtapaBCaja;
 use App\Support\Panel\PanelInicio;
 use Illuminate\Http\Request;
@@ -31,6 +33,9 @@ class PanelController extends Controller
             // Retiros de caja a nombre del usuario sin rendir: aviso para cargar lo que compró.
             'retiros_por_rendir' => EtapaBCaja::migrada() ? RetiroCaja::query()->where('user_id', $request->user()->id)
                 ->whereNull('rendido_at')->whereNull('anulado_at')->count() : 0,
+            // Cargas de stock que leyó Clini para esta persona y todavía no confirmó.
+            'clini_sin_confirmar' => $request->user()->can('clini.usar') && Clini::migrada()
+                ? CliniCarga::query()->where('user_id', $request->user()->id)->where('estado', 'borrador')->orderByDesc('id')->pluck('id') : [],
         ]);
     }
 }

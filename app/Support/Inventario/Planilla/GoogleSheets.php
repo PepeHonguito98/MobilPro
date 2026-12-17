@@ -202,7 +202,7 @@ final class GoogleSheets
      *
      * @return array<string, mixed>
      */
-    private static function certificados(): array
+    public static function certificados(): array
     {
         return PHP_OS_FAMILY === 'Windows' && ! ini_get('curl.cainfo') && ! ini_get('openssl.cafile')
             ? ['curl' => [CURLOPT_SSL_OPTIONS => CURLSSLOPT_NATIVE_CA]]

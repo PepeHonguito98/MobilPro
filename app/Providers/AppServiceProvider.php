@@ -5,6 +5,7 @@ namespace App\Providers;
 use App\Models\ArticuloInventario;
 use App\Models\Cliente;
 use App\Models\ClienteMovimiento;
+use App\Models\CliniCarga;
 use App\Models\EquipoVenta;
 use App\Models\Gasto;
 use App\Models\InventarioMovimiento;
@@ -122,6 +123,8 @@ class AppServiceProvider extends ServiceProvider
             'retiro_caja' => RetiroCaja::class,
             // Recuentos de stock por categoría (origen de los ajustes «recuento»).
             'recuento_stock' => RecuentoStock::class,
+            // Cargas de stock de Clini confirmadas como «solo ingreso».
+            'clini_carga' => CliniCarga::class,
         ]);
 
         ArticuloInventario::observe(RegistroStockManual::class);
