@@ -218,8 +218,9 @@ test('las demás transiciones no avisan', function () {
     }
 
     expect($o->fresh()->estado)->toBe('sin_reparacion')
-        ->and(Notificacion::count())->toBe(0)
-        ->and(noLatido($vendedor))->toBe(0);
+        // Solo la respuesta del cliente al presupuesto, que es un aviso aparte.
+        ->and(Notificacion::query()->pluck('tipo')->unique()->all())->toBe(['presupuesto_aprobado'])
+        ->and(noLatido($vendedor))->toBe(1);
 });
 
 test('una orden que ya estaba lista no genera avisos, y volver a marcarla tampoco los repite', function () {

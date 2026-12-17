@@ -8,12 +8,12 @@ use App\Support\Permisos\Permisos;
 
 /**
  * Tipos de notificación y qué roles reciben cada uno (Administración → Usuarios → Configuración
- * de roles). Son los cambios de estado de una orden que el sistema ya registra; cada aviso se
- * guarda contra ese cambio (notificaciones.historial_id), y por eso no hay de otros eventos.
+ * de roles). Son los cambios de estado de una orden que el sistema ya registra y la respuesta del
+ * cliente al presupuesto; cada aviso se guarda contra un cambio de estado (notificaciones.historial_id).
  *
  * Lo elegido se guarda en Ajuste «notificaciones_roles» (base real, sin migración). Lo que no está
- * guardado usa el valor inicial: solo «orden lista para retirar» activa, como antes de existir
- * esta configuración. Solo cuenta para los avisos nuevos: no cambia ni borra los ya generados.
+ * guardado usa el valor inicial: activas «orden lista para retirar» y las respuestas al
+ * presupuesto (DE_FABRICA). Solo cuenta para los avisos nuevos: no cambia ni borra los ya generados.
  *
  * El programador recibe siempre todos los avisos activos: no es una opción.
  *
@@ -29,11 +29,23 @@ final class TiposNotificacion
 
     public const REINGRESO = 'orden_reingreso';
 
+    public const PRESUPUESTO_APROBADO = 'presupuesto_aprobado';
+
+    public const PRESUPUESTO_RECHAZADO = 'presupuesto_rechazado';
+
+    /** Respuestas del cliente: cada una tiene su propio sonido. */
+    public const RESPUESTAS = [self::PRESUPUESTO_APROBADO, self::PRESUPUESTO_RECHAZADO];
+
+    /** Activas mientras no se configure otra cosa. */
+    private const DE_FABRICA = [Notificacion::ORDEN_LISTA, ...self::RESPUESTAS];
+
     /** tipo => [nombre, cuándo se genera, texto que sigue al número de orden] */
     public const TIPOS = [
         self::ORDEN_NUEVA => ['Nueva orden recibida', 'Al registrar el ingreso de un equipo.', 'recibida'],
         'orden_diagnostico' => ['Orden en diagnóstico', 'Cuando un técnico empieza a revisar el equipo.', 'en diagnóstico'],
         'orden_aprobacion' => ['Cotización pendiente de aprobación', 'Cuando la orden queda esperando la respuesta del cliente.', 'espera la aprobación del cliente'],
+        self::PRESUPUESTO_APROBADO => ['Presupuesto aprobado', 'Cuando se registra que el cliente aceptó el presupuesto. Tiene su propio sonido.', 'presupuesto aprobado'],
+        self::PRESUPUESTO_RECHAZADO => ['Presupuesto rechazado', 'Cuando se registra que el cliente no aceptó el presupuesto. Tiene su propio sonido.', 'presupuesto rechazado'],
         'orden_reparacion' => ['Reparación comenzada', 'Cuando la orden pasa a «En reparación».', 'en reparación'],
         'orden_repuesto' => ['Orden esperando repuesto', 'Cuando la reparación se detiene por falta de un repuesto.', 'espera un repuesto'],
         'orden_control' => ['Control de calidad pendiente', 'Cuando termina la reparación y falta controlarla.', 'espera el control de calidad'],
@@ -84,7 +96,7 @@ final class TiposNotificacion
         foreach (array_keys(self::TIPOS) as $tipo) {
             $g = is_array($guardado[$tipo] ?? null) ? $guardado[$tipo] : [];
             $config[$tipo] = [
-                'activa' => (bool) ($g['activa'] ?? $tipo === Notificacion::ORDEN_LISTA),
+                'activa' => (bool) ($g['activa'] ?? in_array($tipo, self::DE_FABRICA, true)),
                 'roles' => array_values(array_intersect(self::rolesElegibles(), is_array($g['roles'] ?? null) ? $g['roles'] : self::rolesElegibles())),
                 'sonido' => (bool) ($g['sonido'] ?? true),
             ];

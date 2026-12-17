@@ -7,6 +7,8 @@ use App\Models\OrdenNota;
 use App\Models\OrdenReparacion;
 use App\Models\User;
 use App\Support\Clientes\CuentaCorriente;
+use App\Support\Demo\BarreraReal;
+use App\Support\Demo\Entorno;
 use App\Support\Esquema\Etapa22;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
@@ -98,6 +100,14 @@ final class ChatInterno
         return ChatMensaje::create(['user_id' => $usuario->id, 'tipo' => $tipo, 'texto' => self::limpio($texto), 'created_at' => now()]);
     }
 
+    /** Aviso que escribe el sistema a nombre de quien hizo la acción (no exige el permiso de enviar avisos). */
+    public static function avisoAutomatico(User $autor, string $texto): void
+    {
+        if (self::disponible()) {
+            ChatMensaje::create(['user_id' => $autor->id, 'tipo' => 'aviso', 'texto' => self::limpio($texto), 'created_at' => now()]);
+        }
+    }
+
     public static function enviarEnOrden(OrdenReparacion $orden, User $usuario, string $texto): OrdenNota
     {
         Etapa22::exigir();
@@ -106,6 +116,57 @@ final class ChatInterno
         }
 
         return OrdenNota::create(['orden_id' => $orden->id, 'user_id' => $usuario->id, 'texto' => self::limpio($texto), 'created_at' => now()]);
+    }
+
+    /**
+     * Mensajes y notas de otras personas posteriores a la última vez que abrió el chat. La primera vez (o si la base se
+     * rehízo y los números retrocedieron) se parte de lo que hay: lo anterior no queda como pendiente.
+     */
+    public static function sinLeer(User $usuario): int
+    {
+        if (! $usuario->can('ordenes.ver')) {
+            return 0;
+        }
+        $visto = $usuario->preferencias['chat_visto'][Entorno::actual()] ?? null;
+        $ultimos = self::ultimos();
+        if (! is_array($visto) || $visto['mensaje'] > $ultimos['mensaje'] || $visto['nota'] > $ultimos['nota']) {
+            self::marcarVisto($usuario);
+
+            return 0;
+        }
+        $ajenos = fn (string $modelo, int $desde) => $modelo::query()->where('id', '>', $desde)
+            ->where(fn ($q) => $q->whereNull('user_id')->orWhere('user_id', '!=', $usuario->id))->count();
+
+        return ($ultimos['mensaje'] > $visto['mensaje'] ? $ajenos(ChatMensaje::class, $visto['mensaje']) : 0)
+            + ($ultimos['nota'] > $visto['nota'] ? $ajenos(OrdenNota::class, $visto['nota']) : 0);
+    }
+
+    /** Guarda hasta dónde leyó, por base, en las preferencias de la persona (con la fila bloqueada: no pisa las demás). */
+    public static function marcarVisto(User $usuario): void
+    {
+        $base = Entorno::actual();
+        $ultimos = self::ultimos();
+        if (($usuario->preferencias['chat_visto'][$base] ?? null) == $ultimos) {
+            return;
+        }
+        // Las cuentas viven en la base real: es una preferencia personal, la excepción prevista de la barrera.
+        BarreraReal::salvo(fn () => $usuario->getConnection()->transaction(function () use ($usuario, $base, $ultimos) {
+            $fila = $usuario->newQuery()->lockForUpdate()->findOrFail($usuario->id);
+            $preferencias = (array) $fila->preferencias;
+            $preferencias['chat_visto'] = [...(array) ($preferencias['chat_visto'] ?? []), $base => $ultimos];
+            $fila->timestamps = false;
+            $fila->forceFill(['preferencias' => $preferencias])->saveQuietly();
+            $usuario->forceFill(['preferencias' => $preferencias])->syncOriginalAttribute('preferencias');
+        }));
+    }
+
+    /** @return array{mensaje: int, nota: int} */
+    private static function ultimos(): array
+    {
+        return [
+            'mensaje' => self::disponible() ? (int) ChatMensaje::query()->max('id') : 0,
+            'nota' => Etapa22::migrada() ? (int) OrdenNota::query()->max('id') : 0,
+        ];
     }
 
     private static function limpio(string $texto): string

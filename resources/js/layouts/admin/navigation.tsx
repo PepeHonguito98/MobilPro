@@ -18,12 +18,14 @@ import {
     BarChart3,
     Boxes,
     CalendarClock,
+    ClipboardCheck,
     ClipboardList,
     ClipboardPlus,
     Coins,
     Database,
     History,
     Kanban,
+    MessagesSquare,
     Package,
     PackageX,
     PiggyBank,
@@ -69,6 +71,8 @@ export type NavItem = {
     activoConsulta?: Record<string, string[]>;
     /** Opción todavía no disponible: se ve deshabilitada, con la leyenda «Próximamente». */
     proximamente?: boolean;
+    /** Muestra al lado el número de pendientes que trae el latido de presencia. */
+    contador?: "chat";
 };
 
 export type NavGrupo = {
@@ -81,8 +85,8 @@ export type NavGrupo = {
 
 /**
  * Menú principal, con este orden exacto (pedido del negocio). Los bloques se separan
- * con una línea, sin títulos. Chat del taller, Solicitudes, Gastos, Centro de simulación
- * y Reseteo de datos no están en el menú: sus páginas y rutas siguen existiendo.
+ * con una línea, sin títulos. Gastos, Centro de simulación y Reseteo de datos no están
+ * en el menú: sus páginas y rutas siguen existiendo.
  */
 export const navGrupos: NavGrupo[] = [
     {
@@ -93,6 +97,23 @@ export const navGrupos: NavGrupo[] = [
                 route: "panel",
                 icon: <LayoutGridIcon className="size-6" />,
                 inertia: true,
+            },
+            {
+                // Asistente con IA: arma la carga de stock desde un texto o un PDF.
+                label: "Clini",
+                route: "panel.clini.index",
+                icon: <Sparkles className="size-6" />,
+                inertia: true,
+                capacidad: "clini.usar",
+            },
+            {
+                // Chat interno de todo el equipo, con el número de mensajes sin leer.
+                label: "Chat Global",
+                route: "panel.chat",
+                icon: <MessagesSquare className="size-6" />,
+                inertia: true,
+                capacidad: "ordenes.ver",
+                contador: "chat",
             },
         ],
     },
@@ -192,14 +213,6 @@ export const navGrupos: NavGrupo[] = [
                 icon: <PackageX className="size-6" />,
                 inertia: true,
                 capacidad: "inventario.ver",
-            },
-            {
-                // Asistente con IA: arma la carga de stock desde un texto o un PDF.
-                label: "Clini",
-                route: "panel.clini.index",
-                icon: <Sparkles className="size-6" />,
-                inertia: true,
-                capacidad: "clini.usar",
             },
         ],
     },
@@ -316,6 +329,14 @@ export const navGrupos: NavGrupo[] = [
     {
         titulo: "administracion",
         items: [
+            {
+                // Solicitudes de cambio: para quien ve y resuelve las de todos (igual que SolicitudesController).
+                label: "Peticiones a aprobar",
+                route: "panel.solicitudes",
+                icon: <ClipboardCheck className="size-6" />,
+                inertia: true,
+                capacidad: ["ordenes.pactar", "solicitudes.resolver", "ordenes.supervisar"],
+            },
             {
                 label: "Base de datos",
                 route: "panel.dispositivos.index",

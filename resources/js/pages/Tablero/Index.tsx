@@ -11,6 +11,7 @@ import { useState } from 'react';
 import { route } from 'ziggy-js';
 import { AvisoExito, inputClase } from '@/components/clientes/ui';
 import BuscadorOrdenes from '@/components/ordenes/BuscadorOrdenes';
+import type { FallasElegidas, OpcionesFallas } from '@/components/ordenes/FiltroFallas';
 import TableroUnico from '@/components/ordenes/TableroUnico';
 import TarjetaOrden from '@/components/ordenes/TarjetaOrden';
 import AdminLayout from '@/layouts/AdminLayout';
@@ -18,7 +19,8 @@ import type { MisOrdenes, SectoresTaller, TarjetaOrden as Tarjeta } from '@/type
 
 type Props = {
     vista: 'taller' | 'tablero' | 'disponibles' | 'mias' | 'otros' | 'intervencion';
-    filtros: { tecnico: string; prioridad: string; filtro?: string };
+    filtros: { tecnico: string; prioridad: string; filtro?: string } & Partial<FallasElegidas>;
+    opciones_fallas?: OpcionesFallas;
     /** P01: tablero único por sectores (vista «taller», la predeterminada). */
     sectores?: SectoresTaller;
     puede_pactar?: boolean;
@@ -66,6 +68,7 @@ export default function Index({
     demo,
     sectores,
     puede_pactar,
+    opciones_fallas,
 }: Props) {
     // P01b: lo decide el servidor (técnicos y administradores; respeta la vista previa de roles).
     const puedeTomar = !!puede_tomar;
@@ -113,6 +116,7 @@ export default function Index({
                 <TableroUnico
                     sectores={sectores}
                     filtros={filtros}
+                    opcionesFallas={opciones_fallas}
                     puedeTomar={puedeTomar}
                     supervisa={!!supervisa}
                     tecnicos={tecnicos}

@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Panel\Ordenes;
 use App\Http\Controllers\Controller;
 use App\Models\OrdenReparacion;
 use App\Support\Demo\Entorno;
+use App\Support\Ordenes\FiltroFallas;
 use App\Support\Ordenes\SectoresTaller;
 use App\Support\Ordenes\TableroTaller;
 use App\Support\Ordenes\Tecnicos;
@@ -54,11 +55,13 @@ class TableroController extends Controller
         ];
 
         if ($vista === 'taller') {
-            $armado = SectoresTaller::armar($usuario, $filtro, $tecnico > 0 ? $tecnico : null);
+            $fallas = FiltroFallas::desde($request);
+            $armado = SectoresTaller::armar($usuario, $filtro, $tecnico > 0 ? $tecnico : null, $fallas);
 
             return Inertia::render('Tablero/Index', [
                 'vista' => 'taller',
-                'filtros' => ['tecnico' => $tecnico === 0 ? '' : (string) $tecnico, 'prioridad' => $prioridad, 'filtro' => $filtro],
+                'filtros' => ['tecnico' => $tecnico === 0 ? '' : (string) $tecnico, 'prioridad' => $prioridad, 'filtro' => $filtro] + $fallas->valores(),
+                'opciones_fallas' => FiltroFallas::opciones(),
                 'sectores' => $armado['sectores'],
                 'sectores_textos' => SectoresTaller::SECTORES,
                 'columnas' => [],

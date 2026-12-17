@@ -22,6 +22,7 @@ use App\Support\Esquema\MejorasOrdenes;
 use App\Support\Finanzas\Transferencias;
 use App\Support\Numerador;
 use App\Support\Ordenes\FichaOrden;
+use App\Support\Ordenes\FiltroFallas;
 use App\Support\Ordenes\RegistroOrden;
 use App\Support\Ordenes\ReservaNumero;
 use App\Support\Ordenes\TableroTaller;
@@ -58,7 +59,7 @@ class OrdenController extends Controller
             'hasta' => self::fecha($request->query('hasta')),
             'orden' => in_array($request->query('orden'), self::ORDENES, true) ? $request->query('orden') : 'atencion',
             'grupo' => array_key_exists((string) $request->query('grupo'), OrdenReparacion::GRUPOS) ? (string) $request->query('grupo') : '',
-            'tipo' => (string) (int) $request->query('tipo', 0) === '0' ? '' : (string) (int) $request->query('tipo'),
+            ...($fallas = FiltroFallas::desde($request))->valores(),
             // Etapa 22: accesos rápidos por responsabilidad.
             'cargo' => array_key_exists((string) $request->query('cargo'), self::CARGOS) ? (string) $request->query('cargo') : '',
         ];
@@ -72,7 +73,7 @@ class OrdenController extends Controller
             ->buscar($filtros['buscar'])
             ->when($filtros['estado'] !== '', fn ($q) => $q->where('estado', $filtros['estado']))
             ->when($filtros['grupo'] !== '', fn ($q) => $q->whereIn('estado', OrdenReparacion::GRUPOS[$filtros['grupo']]['estados']))
-            ->when($filtros['tipo'] !== '', fn ($q) => $q->whereHas('tiposTrabajo', fn ($t) => $t->where('tipos_trabajo.id', (int) $filtros['tipo'])))
+            ->tap(fn ($q) => $fallas->aplicar($q))
             // Al buscar se encuentra la orden en cualquier estado (entregada, abandonada…).
             ->when($filtros['estado'] === '' && $filtros['grupo'] === '' && $filtros['vista'] === 'abiertas' && $filtros['buscar'] === '', fn ($q) => $q->whereNotIn('estado', ['entregado', 'abandonada']))
             ->when($filtros['vista'] === 'atrasadas', fn ($q) => $q->atrasadas())
@@ -103,7 +104,7 @@ class OrdenController extends Controller
                 'cantidad' => collect($g['estados'])->sum(fn ($e) => (int) ($porEstado[$e] ?? 0)),
                 'estados' => collect($g['estados'])->map(fn ($e) => OrdenReparacion::ESTADOS[$e])->values(),
             ])->values(),
-            'tipos_trabajo' => TipoTrabajo::query()->orderBy('orden')->get(['id', 'nombre', 'activo'])->map(fn ($t) => ['valor' => (string) $t->id, 'texto' => $t->nombre.($t->activo ? '' : ' (inactivo)')])->values(),
+            'opciones_fallas' => FiltroFallas::opciones(),
             'atrasadas' => OrdenReparacion::query()->atrasadas()->count(),
             'solicitudes_catalogo' => OrdenReparacion::where('solicitud_catalogo', 'pendiente')->count(),
             // Etapa 17A: técnicos actuales y quienes figuran en alguna orden (para filtrar el historial).

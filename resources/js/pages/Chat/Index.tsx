@@ -9,10 +9,10 @@ import AdminLayout from '@/layouts/AdminLayout';
 
 export default function ChatIndex({ mensajes, disponible, puede_avisar }: { mensajes: MensajeChat[]; disponible: boolean; puede_avisar: boolean }) {
     return (
-        <AdminLayout title="Chat del taller">
+        <AdminLayout title="Chat Global">
             <div className="mx-auto max-w-3xl">
                 <div className="mb-3">
-                    <h1 className="text-xl font-semibold text-gray-800">Chat del taller</h1>
+                    <h1 className="text-xl font-semibold text-gray-800">Chat Global</h1>
                     <p className="text-sm text-gray-500">
                         Mensajes y avisos para todo el equipo, más las observaciones internas de cada orden. No lo ven los clientes.
                     </p>

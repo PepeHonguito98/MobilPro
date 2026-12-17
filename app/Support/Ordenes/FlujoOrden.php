@@ -125,7 +125,7 @@ final class FlujoOrden
                 Cronometro::cerrarDeOrden($orden);
             }
             Pausas::alCambiarEstado($orden, $nuevo, $usuario);
-            ClienteInformado::alCambiarEstado($orden, $nuevo);
+            ClienteInformado::alCambiarEstado($orden, $actual, $nuevo);
             // Correcciones funcionales: el reloj automático se detiene en las esperas y se reanuda al volver al trabajo.
             RelojOrden::alCambiarEstado($orden, $nuevo);
             EventosNegocio::estadoCambiado($orden, $actual, $nuevo, $usuario);
@@ -202,7 +202,7 @@ final class FlujoOrden
         Cotizaciones::decidir($cot, [
             'decision' => 'aprobada', 'fecha' => now(CuentaCorriente::ZONA)->format('Y-m-d\TH:i'),
             'medio' => 'presencial', 'observaciones' => 'Precio aceptado al recibir',
-        ], $usuario);
+        ], $usuario, avisar: false); // lo registra el sistema: no es una respuesta nueva del cliente
     }
 
     /** Precio fijo que se cargaría al cliente al terminar la orden, o null si no corresponde. */

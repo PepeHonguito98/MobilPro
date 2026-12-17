@@ -11,6 +11,8 @@ import type { Page } from '@playwright/test';
 
 const ORDEN = [
     'Inicio',
+    'Clini',
+    'Chat Global',
     'Nueva venta',
     'Nueva orden',
     'Nuevo cliente',
@@ -29,8 +31,10 @@ const ORDEN = [
     'Por pagar',
     'Módulos por reponer',
     'Proveedores',
+    'Divisas',
     'Historial de ventas',
     'Historial de órdenes',
+    'Peticiones a aprobar',
     'Base de datos',
     'Usuarios',
 ];
@@ -52,7 +56,7 @@ test('el menú tiene el orden pedido, con 8 bloques y sin las entradas quitadas'
     expect(opciones).toEqual(ORDEN);
     await expect(menu(page).locator(':scope > div')).toHaveCount(8);
 
-    for (const quitada of ['Chat del taller', 'Solicitudes', 'Gastos', 'Centro de simulación', 'Reseteo de datos', 'Administración']) {
+    for (const quitada of ['Gastos', 'Centro de simulación', 'Reseteo de datos', 'Administración']) {
         await expect(menu(page).getByText(quitada, { exact: true })).toHaveCount(0);
     }
 });

@@ -11,12 +11,33 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
- * «Cliente informado»: alguien del taller confirma que ya le avisó al cliente que puede pasar a buscar el equipo.
- * Guarda quién y cuándo. No envía ningún mensaje. Si la orden vuelve al trabajo, la marca se borra.
+ * «Cliente informado»: alguien del taller confirma que ya le avisó al cliente. Son dos avisos distintos según la etapa:
+ * que tiene un presupuesto para responder, o que puede pasar a buscar el equipo. Guarda quién y cuándo; no envía ningún
+ * mensaje. La marca vale solo para su etapa: se borra cuando el cliente responde, cuando se le pasa otro presupuesto y
+ * cuando la orden cambia de etapa.
  */
 final class ClienteInformado
 {
     public const ESTADOS = ['listo_para_retirar', 'sin_reparacion', 'cancelado'];
+
+    private const ESPERA = 'esperando_aprobacion';
+
+    /** @return 'presupuesto'|'retiro'|null de qué hay que avisarle al cliente ahora (null = de nada) */
+    private static function etapa(OrdenReparacion $orden): ?string
+    {
+        if ($orden->estado === self::ESPERA) {
+            $abiertos = ['borrador', 'enviada', 'pendiente'];
+            $espera = match (true) {
+                array_key_exists('cotizacion_estado', $orden->getAttributes()) => in_array($orden->getAttribute('cotizacion_estado'), $abiertos, true),
+                $orden->relationLoaded('cotizaciones') => $orden->cotizaciones->whereIn('estado', $abiertos)->isNotEmpty(),
+                default => $orden->cotizaciones()->whereIn('estado', $abiertos)->exists(),
+            };
+
+            return $espera ? 'presupuesto' : null;
+        }
+
+        return in_array($orden->estado, self::ESTADOS, true) ? 'retiro' : null;
+    }
 
     public static function puede(User $usuario): bool
     {
@@ -28,8 +49,8 @@ final class ClienteInformado
         MejorasOrdenes::exigir();
         DB::transaction(function () use ($orden, $informado, $usuario) {
             $orden = OrdenReparacion::query()->lockForUpdate()->findOrFail($orden->id);
-            if (! in_array($orden->estado, self::ESTADOS, true)) {
-                throw ValidationException::withMessages(['orden' => 'Solo se marca «Cliente informado» en una orden lista para retirar o para devolver.']);
+            if (self::etapa($orden) === null) {
+                throw ValidationException::withMessages(['orden' => 'Solo se marca «Cliente informado» en una orden que espera la respuesta del cliente o que está lista para retirar o devolver.']);
             }
             if (($orden->cliente_informado_at !== null) === $informado) {
                 return;
@@ -40,25 +61,42 @@ final class ClienteInformado
         });
     }
 
-    /** La orden volvió al trabajo: el aviso anterior ya no vale. */
-    public static function alCambiarEstado(OrdenReparacion $orden, string $nuevo): void
+    /** La orden volvió al trabajo o dejó de esperar la respuesta: el aviso anterior ya no vale. */
+    public static function alCambiarEstado(OrdenReparacion $orden, ?string $anterior, string $nuevo): void
     {
-        if (MejorasOrdenes::migrada() && $orden->cliente_informado_at !== null && in_array($nuevo, Tecnicos::ESTADOS_TOMABLES, true)) {
+        if ($anterior === self::ESPERA || in_array($nuevo, Tecnicos::ESTADOS_TOMABLES, true)) {
+            self::borrar($orden);
+        }
+    }
+
+    /** El cliente respondió o se le pasa otro presupuesto: hay que volver a avisarle (una orden ya terminada no cambia). */
+    public static function alCambiarPresupuesto(OrdenReparacion $orden): void
+    {
+        if ($orden->estado === self::ESPERA) {
+            self::borrar($orden);
+        }
+    }
+
+    public static function borrar(OrdenReparacion $orden): void
+    {
+        if (MejorasOrdenes::migrada() && $orden->cliente_informado_at !== null) {
             $orden->forceFill(['cliente_informado_at' => null, 'cliente_informado_por' => null])->save();
         }
     }
 
     /**
-     * @return array{puede: bool, fecha: ?string, usuario: ?string}|null null = no corresponde en este estado
+     * @return array{puede: bool, etapa: 'presupuesto'|'retiro', fecha: ?string, usuario: ?string}|null null = no corresponde en este estado
      */
     public static function paraMostrar(OrdenReparacion $orden, User $usuario): ?array
     {
-        if (! MejorasOrdenes::migrada() || ! in_array($orden->estado, self::ESTADOS, true)) {
+        $etapa = MejorasOrdenes::migrada() ? self::etapa($orden) : null;
+        if ($etapa === null) {
             return null;
         }
 
         return [
             'puede' => self::puede($usuario),
+            'etapa' => $etapa,
             'fecha' => $orden->cliente_informado_at?->copy()->setTimezone(CuentaCorriente::ZONA)->format('d/m H:i'),
             'usuario' => $orden->cliente_informado_por ? $orden->informadoPor?->name : null,
         ];

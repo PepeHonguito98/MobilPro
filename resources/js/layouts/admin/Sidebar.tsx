@@ -21,9 +21,11 @@
  * coincide también en los parámetros de la URL (Órdenes / Historial de órdenes).
  */
 import { Link, usePage } from "@inertiajs/react";
+import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { route } from "ziggy-js";
 import { usePuede } from "@/lib/permisos";
+import { escucharChat } from "@/lib/presencia";
 import LogoMarca from "@/components/marca/LogoMarca";
 import type { NavItem } from "./navigation";
 import { navGrupos as todosGrupos } from "./navigation";
@@ -40,6 +42,8 @@ export default function Sidebar({ collapsed, mobileOpen, onNavigate }: Props) {
     const [currentPath, currentQuery = ""] = url.split("?");
     const consultaActual = new URLSearchParams(currentQuery);
     const logos = props.apariencia?.logos;
+    const [chatSinLeer, setChatSinLeer] = useState(0);
+    useEffect(() => escucharChat(setChatSinLeer), []);
 
     // Etapa 16A: cada usuario ve solo las opciones de su rol (los grupos vacíos no se
     // muestran). Es solo visual: Laravel controla cada ruta.
@@ -148,6 +152,8 @@ export default function Sidebar({ collapsed, mobileOpen, onNavigate }: Props) {
                                         collapsed={collapsed}
                                         onNavigate={onNavigate}
                                         compacta={grupo.rapido}
+                                        // Con el chat abierto ya se está leyendo.
+                                        pendientes={item.contador === "chat" && !esActivo(item) ? chatSinLeer : 0}
                                     />
                                 </li>
                             ))}
@@ -181,12 +187,15 @@ function Opcion({
     collapsed,
     onNavigate,
     compacta = false,
+    pendientes = 0,
 }: {
     item: NavItem;
     active: boolean;
     collapsed: boolean;
     onNavigate: () => void;
     compacta?: boolean;
+    /** Mensajes sin leer (0 = no se muestra). */
+    pendientes?: number;
 }) {
     const className = `group menu-item ${active ? "menu-item-active" : "menu-item-inactive"} ${collapsed ? "lg:justify-center" : ""} ${compacta ? "py-1.5! text-[13px]!" : ""}`;
 
@@ -200,6 +209,14 @@ function Opcion({
                 {item.icon}
             </span>
             <span className={collapsed ? "lg:hidden" : ""}>{item.label}</span>
+            {pendientes > 0 && (
+                <span
+                    className={`ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-red-500 px-1 text-[11px] font-semibold text-white ${collapsed ? "lg:absolute lg:top-0.5 lg:right-0.5" : ""}`}
+                >
+                    {pendientes > 99 ? "99+" : pendientes}
+                    <span className="sr-only"> sin leer</span>
+                </span>
+            )}
         </>
     );
 

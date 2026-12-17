@@ -10,6 +10,7 @@ use App\Support\Actividad\EventosNegocio;
 use App\Support\Avatar\Importes;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
+use App\Support\Notificaciones\Notificaciones;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -115,6 +116,9 @@ final class Cotizaciones
             if (($orden = $fila->orden()->first()) !== null && ($faltan = Finalizacion::pendientesCotizar($orden, $fila)) !== []) {
                 throw ValidationException::withMessages(['cotizacion' => 'Para cotizar falta: '.implode(' ', $faltan)]);
             }
+            if ($fila->estado === 'borrador' && $orden !== null) {
+                ClienteInformado::alCambiarPresupuesto($orden);
+            }
             $fila->update(['estado' => $estado]);
             $actual = $orden?->estado;
             $puede = $actual !== null && $actual !== 'esperando_aprobacion' && in_array('esperando_aprobacion', array_merge(
@@ -130,13 +134,14 @@ final class Cotizaciones
 
     /**
      * Respuesta del cliente. Aprobada: cargo en la cuenta corriente por el importe
-     * autorizado (por defecto, el total). Rechazada: no genera movimientos.
+     * autorizado (por defecto, el total). Rechazada: no genera movimientos. Le avisa al equipo
+     * (notificación y Chat Global), salvo con $avisar en false.
      *
      * @param  array{decision: string, fecha: string, medio: string, importe_autorizado?: ?string, observaciones?: ?string}  $datos
      */
-    public static function decidir(OrdenCotizacion $cotizacion, array $datos, User $usuario): void
+    public static function decidir(OrdenCotizacion $cotizacion, array $datos, User $usuario, bool $avisar = true): void
     {
-        DB::transaction(function () use ($cotizacion, $datos, $usuario) {
+        DB::transaction(function () use ($cotizacion, $datos, $usuario, $avisar) {
             // Mismo orden de bloqueo que guardarBorrador y marcar: la orden y después la cotización.
             $estadoOrden = OrdenReparacion::query()->whereKey($cotizacion->orden_id)->lockForUpdate()->value('estado');
             $cotizacion = OrdenCotizacion::query()->with('orden.cliente')->lockForUpdate()->findOrFail($cotizacion->id);
@@ -168,6 +173,10 @@ final class Cotizaciones
             $cotizacion->update(['estado' => $datos['decision']]);
             EventosNegocio::cotizacionDecidida($cotizacion, $orden, $aprobada, $usuario);
             Pausas::llego($orden, 'cliente', $usuario); // si estaba en pausa esperando esta respuesta
+            ClienteInformado::alCambiarPresupuesto($orden);
+            if ($avisar) {
+                Notificaciones::alResponderPresupuesto($orden, $aprobada, $datos['medio'], $usuario);
+            }
 
             if (! $aprobada) {
                 return;

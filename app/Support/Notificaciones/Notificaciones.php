@@ -3,10 +3,12 @@
 namespace App\Support\Notificaciones;
 
 use App\Models\Notificacion;
+use App\Models\OrdenCotizacion;
 use App\Models\OrdenEstadoHistorial;
 use App\Models\OrdenReparacion;
 use App\Models\User;
 use App\Support\Actividad\RegistroActividad;
+use App\Support\Chat\ChatInterno;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Demo\PreparadorDemo;
 use App\Support\Permisos\Permisos;
@@ -21,10 +23,11 @@ use Illuminate\Support\Facades\DB;
 use Throwable;
 
 /**
- * Notificaciones internas (tarea 23): avisos de los cambios de estado de una orden. Cuáles se
+ * Notificaciones internas (tarea 23): avisos de los cambios de estado de una orden y de la
+ * respuesta del cliente al presupuesto. Cuáles se
  * generan y qué roles los reciben se configura en Administración (ver TiposNotificacion).
  *
- * - Lo llaman FlujoOrden, RegistroOrden y Reingresos, dentro de la transacción del cambio de estado: si el cambio se
+ * - Lo llaman FlujoOrden, RegistroOrden, Reingresos y Cotizaciones, dentro de la transacción del cambio de estado: si el cambio se
  *   revierte, el aviso también. Va en un punto de guardado propio: si el aviso falla, se
  *   informa en el log y la orden sigue su curso.
  * - Un aviso por persona y por cambio de estado (restricción única de la tabla).
@@ -88,15 +91,50 @@ final class Notificaciones
         self::sinInterrumpir(fn () => self::avisar(TiposNotificacion::REINGRESO, $orden, $cambio, $autor));
     }
 
+    /**
+     * El cliente aceptó o rechazó el presupuesto (dentro de la transacción de la respuesta): notificación y mensaje en
+     * el Chat Global, que lo lee todo el equipo y por eso no lleva el importe. La respuesta nueva reemplaza a la anterior
+     * de esa orden. No siempre cambia el estado: se guarda contra el último cambio que tenga la orden.
+     */
+    public static function alResponderPresupuesto(OrdenReparacion $orden, bool $aprobada, string $medio, User $autor): void
+    {
+        $tipo = $aprobada ? TiposNotificacion::PRESUPUESTO_APROBADO : TiposNotificacion::PRESUPUESTO_RECHAZADO;
+        self::sinInterrumpir(function () use ($orden, $tipo, $autor) {
+            $cambio = $orden->historial()->reorder()->latest('id')->first();
+            if ($cambio === null) {
+                return;
+            }
+            foreach (TiposNotificacion::RESPUESTAS as $anterior) {
+                self::descartar($orden, $anterior);
+            }
+            // Mismo tipo y mismo cambio de estado: la restricción única no dejaría entrar el aviso nuevo.
+            Notificacion::query()->where('orden_id', $orden->id)->where('historial_id', $cambio->id)->where('tipo', $tipo)->delete();
+            self::avisar($tipo, $orden, $cambio, $autor);
+        });
+        if (RegistroActividad::silenciado()) {
+            return;
+        }
+        self::protegido(fn () => ChatInterno::avisoAutomatico($autor, "{$orden->numero} · {$orden->nombreEquipoActual()}: el cliente "
+            .($aprobada ? 'APROBÓ' : 'RECHAZÓ').' el presupuesto ('.(OrdenCotizacion::MEDIOS_AUTORIZACION[$medio] ?? $medio).').'));
+    }
+
     /** @param  callable(): void  $accion */
     private static function sinInterrumpir(callable $accion): void
+    {
+        self::protegido(function () use ($accion) {
+            if (self::migrada()) {
+                $accion();
+            }
+        });
+    }
+
+    /** @param  callable(): void  $accion */
+    private static function protegido(callable $accion): void
     {
         $nivel = DB::transactionLevel();
         try {
             DB::transaction(function () use ($accion) {
-                if (self::migrada()) {
-                    $accion();
-                }
+                $accion();
             });
         } catch (DeadlockException|AislamientoViolado $e) {
             throw $e; // conflicto de bloqueos (no es seguro seguir) o control del simulador
@@ -214,9 +252,30 @@ final class Notificaciones
     public static function ultimaSonora(User $usuario): int
     {
         return $usuario->can('ordenes.ver') && self::migrada()
-            ? (int) self::propias($usuario)->whereNull('leida_at')->where('created_at', '>=', now()->subMinutes(self::MINUTOS_SONIDO))
-                ->whereIn('tipo', TiposNotificacion::conSonido())->max('id')
+            ? (int) self::sonoras($usuario)->max('id')
             : 0;
+    }
+
+    /**
+     * La respuesta de un cliente más nueva que tiene que sonar, con las mismas reglas: tiene su propio sonido y prevalece
+     * sobre los otros avisos que lleguen junto con ella.
+     *
+     * @return array{id: int, aprobada: bool}|null
+     */
+    public static function ultimaRespuesta(User $usuario): ?array
+    {
+        $n = self::ultimaSonora($usuario) > 0
+            ? self::sonoras($usuario)->whereIn('tipo', TiposNotificacion::RESPUESTAS)->orderByDesc('id')->first(['id', 'tipo'])
+            : null;
+
+        return $n === null ? null : ['id' => $n->id, 'aprobada' => $n->tipo === TiposNotificacion::PRESUPUESTO_APROBADO];
+    }
+
+    /** @return Builder<Notificacion> */
+    private static function sonoras(User $usuario): Builder
+    {
+        return self::propias($usuario)->whereNull('leida_at')->where('created_at', '>=', now()->subMinutes(self::MINUTOS_SONIDO))
+            ->whereIn('tipo', TiposNotificacion::conSonido());
     }
 
     /** @return array<int, array<string, mixed>> */

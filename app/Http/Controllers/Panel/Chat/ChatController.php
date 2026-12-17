@@ -19,6 +19,8 @@ class ChatController extends Controller
 {
     public function index(Request $request): Response
     {
+        ChatInterno::marcarVisto($request->user());
+
         return Inertia::render('Chat/Index', [
             'mensajes' => ChatInterno::global($request->user()),
             'disponible' => ChatInterno::disponible(),
@@ -28,6 +30,9 @@ class ChatController extends Controller
 
     public function mensajes(Request $request): JsonResponse
     {
+        // La pantalla del chat consulta solo mientras está a la vista: lo que llega ahí queda leído.
+        ChatInterno::marcarVisto($request->user());
+
         return response()->json(['mensajes' => ChatInterno::global($request->user())]);
     }
 

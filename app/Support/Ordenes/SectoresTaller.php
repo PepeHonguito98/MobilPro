@@ -111,9 +111,10 @@ final class SectoresTaller
     /**
      * @return array{sectores: array<string, list<array<string, mixed>>>, recortado: bool}
      */
-    public static function armar(User $usuario, string $filtro = 'todas', ?int $tecnico = null): array
+    public static function armar(User $usuario, string $filtro = 'todas', ?int $tecnico = null, ?FiltroFallas $fallas = null): array
     {
-        $q = self::filtrar(self::consulta(), $filtro, $usuario)->when($tecnico !== null && $tecnico > 0, fn ($x) => $x->where('tecnico_id', $tecnico));
+        $q = self::filtrar(self::consulta(), $filtro, $usuario)->when($tecnico !== null && $tecnico > 0, fn ($x) => $x->where('tecnico_id', $tecnico))
+            ->when($fallas, fn ($x) => $fallas->aplicar($x));
         $filas = $q->limit(TableroTaller::LIMITE + 1)->get();
         $recortado = $filas->count() > TableroTaller::LIMITE;
         $filas = $filas->take(TableroTaller::LIMITE);
@@ -124,7 +125,7 @@ final class SectoresTaller
             $tarjeta = self::tarjeta($o, $usuario);
             $sectores[$tarjeta['sector']][] = $tarjeta + ['material' => $materiales[$o->id] ?? null];
         }
-        $sectores['entregados'] = self::entregadosHoy($usuario, $filtro, $tecnico);
+        $sectores['entregados'] = self::entregadosHoy($usuario, $filtro, $tecnico, $fallas);
 
         return ['sectores' => $sectores, 'recortado' => $recortado];
     }
@@ -148,7 +149,7 @@ final class SectoresTaller
      *
      * @return list<array<string, mixed>>
      */
-    public static function entregadosHoy(User $usuario, string $filtro = 'todas', ?int $tecnico = null): array
+    public static function entregadosHoy(User $usuario, string $filtro = 'todas', ?int $tecnico = null, ?FiltroFallas $fallas = null): array
     {
         $desde = Carbon::now(CuentaCorriente::ZONA)->startOfDay()->setTimezone(config('app.timezone'));
         $entregas = OrdenEstadoHistorial::query()->where('estado_nuevo', 'entregado')->where('created_at', '>=', $desde)
@@ -158,7 +159,8 @@ final class SectoresTaller
         }
         $q = OrdenReparacion::query()->with(['dispositivo.marca:id,nombre', 'tecnico:id,name', 'responsable:id,name', 'tiposTrabajo:id,nombre'])
             ->whereIn('id', $entregas->pluck('orden_id'))->where('estado', 'entregado')
-            ->when($tecnico !== null && $tecnico > 0, fn ($x) => $x->where('tecnico_id', $tecnico));
+            ->when($tecnico !== null && $tecnico > 0, fn ($x) => $x->where('tecnico_id', $tecnico))
+            ->when($fallas, fn ($x) => $fallas->aplicar($x));
         $q = match ($filtro) {
             'mias' => TableroTaller::aCargo($q, $usuario),
             'otros' => TableroTaller::deOtros($q, $usuario),

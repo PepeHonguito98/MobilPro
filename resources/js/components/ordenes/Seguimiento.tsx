@@ -538,6 +538,7 @@ export function ClienteInformadoControl({
 }) {
     const [enviando, setEnviando] = useState(false);
     if (!dato) return null;
+    const presupuesto = dato.etapa === 'presupuesto';
     const marcar = (informado: boolean) =>
         router.patch(
             route('panel.ordenes.cliente-informado', orden.id),
@@ -553,7 +554,8 @@ export function ClienteInformadoControl({
             <p className="flex flex-wrap items-center gap-x-2 text-xs font-medium text-emerald-900">
                 <span className="inline-flex items-center gap-1">
                     <CircleCheck className="size-4 shrink-0" aria-hidden />{' '}
-                    Cliente informado el {dato.fecha}
+                    Cliente informado{presupuesto && ' del presupuesto'} el{' '}
+                    {dato.fecha}
                     {dato.usuario && ` por ${dato.usuario}`}
                 </span>
                 {dato.puede && (
@@ -576,7 +578,7 @@ export function ClienteInformadoControl({
             type="button"
             disabled={enviando}
             onClick={() => marcar(true)}
-            title="Confirma que ya se le avisó al cliente. No envía ningún mensaje."
+            title={`Confirma que ya se le avisó al cliente ${presupuesto ? 'del presupuesto' : 'que puede retirar el equipo'}. No envía ningún mensaje.`}
             className={`${botonSecundario} whitespace-nowrap ${compacto ? chico : ''}`}
         >
             <MessageCircle

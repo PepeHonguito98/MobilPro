@@ -10,6 +10,8 @@ import type { ReactNode } from 'react';
 import { useState } from 'react';
 import { route } from 'ziggy-js';
 import { inputClase } from '@/components/clientes/ui';
+import FiltroFallas from '@/components/ordenes/FiltroFallas';
+import type { FallasElegidas, OpcionesFallas } from '@/components/ordenes/FiltroFallas';
 import TarjetaOrden from '@/components/ordenes/TarjetaOrden';
 import type { SectoresTaller, TarjetaOrden as Tarjeta } from '@/types/tablero';
 
@@ -72,7 +74,8 @@ const FILTROS: { valor: string; texto: string }[] = [
 
 type Props = {
     sectores: SectoresTaller;
-    filtros: { tecnico: string; prioridad: string; filtro?: string };
+    filtros: { tecnico: string; prioridad: string; filtro?: string } & Partial<FallasElegidas>;
+    opcionesFallas?: OpcionesFallas;
     puedeTomar: boolean;
     supervisa: boolean;
     tecnicos: { valor: string; texto: string }[];
@@ -80,13 +83,14 @@ type Props = {
     puedePactar: boolean;
 };
 
-export default function TableroUnico({ sectores, filtros, puedeTomar, supervisa, tecnicos, recortado, puedePactar }: Props) {
+export default function TableroUnico({ sectores, filtros, opcionesFallas, puedeTomar, supervisa, tecnicos, recortado, puedePactar }: Props) {
     const filtro = filtros.filtro ?? 'todas';
-    const ir = (cambios: Partial<{ filtro: string; tecnico: string }>) =>
+    const elegidas: FallasElegidas = { fallas: filtros.fallas ?? '', trabajos: filtros.trabajos ?? '' };
+    const ir = (cambios: Partial<{ filtro: string; tecnico: string } & FallasElegidas>) =>
         router.get(
             route('panel.tablero'),
-            { vista: 'taller', filtro, tecnico: filtros.tecnico, ...cambios },
-            { preserveScroll: true, replace: true },
+            { vista: 'taller', filtro, tecnico: filtros.tecnico, ...elegidas, ...cambios },
+            { preserveState: true, preserveScroll: true, replace: true },
         );
     const vencidas =
         sectores.disponibles.filter((t) => t.urgencia === 'vencida').length + sectores.espera.filter((t) => t.urgencia === 'vencida').length;
@@ -133,6 +137,12 @@ export default function TableroUnico({ sectores, filtros, puedeTomar, supervisa,
                     )}
                 </div>
             </div>
+
+            {opcionesFallas && (
+                <div className="flex flex-wrap items-center gap-2">
+                    <FiltroFallas elegidas={elegidas} opciones={opcionesFallas} onCambiar={ir} />
+                </div>
+            )}
 
             {/* Saltos rápidos entre sectores (útil en el celular). */}
             <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5" aria-label="Sectores">

@@ -7,7 +7,13 @@ import { Volume2 } from 'lucide-react';
 import { useState } from 'react';
 import { route } from 'ziggy-js';
 import { botonSecundario } from '@/components/clientes/ui';
-import { probarSonido, type PreferenciaSonido } from '@/lib/sonido';
+import { probarSonido, type Melodia, type PreferenciaSonido } from '@/lib/sonido';
+
+const SONIDOS: [Melodia, string][] = [
+    ['aviso', 'Notificación'],
+    ['aprobado', 'Presupuesto aprobado'],
+    ['rechazado', 'Presupuesto rechazado'],
+];
 
 export default function PreferenciasSonido() {
     const guardado = usePage().props.sonido;
@@ -31,8 +37,8 @@ export default function PreferenciasSonido() {
     };
     const confirmarVolumen = () => guardar(actual);
 
-    const probar = async () =>
-        setAviso((await probarSonido(actual.volumen)) ? null : 'El navegador no permitió reproducir el sonido. Tocá la página y probá otra vez.');
+    const probar = async (melodia: Melodia) =>
+        setAviso((await probarSonido(actual.volumen, melodia)) ? null : 'El navegador no permitió reproducir el sonido. Tocá la página y probá otra vez.');
 
     return (
         <div className="space-y-4 text-sm text-gray-700">
@@ -64,10 +70,16 @@ export default function PreferenciasSonido() {
                     />
                     <span className="w-11 shrink-0 text-right tabular-nums">{actual.volumen} %</span>
                 </label>
-                <button type="button" onClick={() => void probar()} className={`${botonSecundario} min-h-11`}>
-                    <Volume2 className="size-4" aria-hidden />
-                    Probar sonido
-                </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+                <span className="w-full sm:w-auto">Probar:</span>
+                {SONIDOS.map(([melodia, texto]) => (
+                    <button key={melodia} type="button" onClick={() => void probar(melodia)} className={`${botonSecundario} min-h-11`}>
+                        <Volume2 className="size-4" aria-hidden />
+                        {texto}
+                    </button>
+                ))}
             </div>
 
             {aviso && (

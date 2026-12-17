@@ -6,8 +6,8 @@
  *   retirar), cada uno con cantidad, ícono y enlace al listado filtrado por ese grupo.
  * - Debajo, tarjetas compactas de las órdenes que requieren atención (primero las
  *   atrasadas, después las que llevan más tiempo). Cada tarjeta abre la orden.
- * - Búsqueda arriba de todo; al buscar, los resultados quedan justo debajo. El resto de los filtros (incluido el tipo de trabajo)
- *   en un panel plegable. El historial completo sigue en la vista "Todas".
+ * - Búsqueda arriba de todo; al buscar, los resultados quedan justo debajo. El resto de los filtros en un panel
+ *   plegable, y «Fallas y trabajos» con casillas en otro. El historial completo sigue en la vista "Todas".
  * Laravel filtra y pagina; acá solo se muestra. Lo atrasado se marca con texto e ícono.
  */
 import { Link, router } from '@inertiajs/react';
@@ -17,6 +17,8 @@ import { useState } from 'react';
 import { route } from 'ziggy-js';
 import { AvisoExito, botonPrimario, inputClase } from '@/components/clientes/ui';
 import BuscadorOrdenes from '@/components/ordenes/BuscadorOrdenes';
+import FiltroFallas, { fallasMarcadas } from '@/components/ordenes/FiltroFallas';
+import type { OpcionesFallas } from '@/components/ordenes/FiltroFallas';
 import { AvisoPausa, BotonLiberar, ClienteInformadoControl } from '@/components/ordenes/Seguimiento';
 import FiltrosPanel from '@/components/ui/Filtros';
 import Paginacion from '@/components/ui/Paginacion';
@@ -39,7 +41,8 @@ type Filtros = {
     hasta: string;
     orden: string;
     grupo: string;
-    tipo: string;
+    fallas: string;
+    trabajos: string;
     /** Etapa 22: accesos rápidos por responsabilidad. */
     cargo?: string;
 };
@@ -48,7 +51,7 @@ type Props = {
     ordenes: Paginado<OrdenFila>;
     filtros: Filtros;
     indicadores: IndicadorOrdenes[];
-    tipos_trabajo: { valor: string; texto: string }[];
+    opciones_fallas: OpcionesFallas;
     atrasadas: number;
     solicitudes_catalogo: number;
     tecnicos: { id: number; name: string }[];
@@ -63,13 +66,13 @@ const ESTILO_GRUPO: Record<IndicadorOrdenes['grupo'], { icono: ReactNode; color:
     listos: { icono: <PackageCheck className="size-6" />, color: 'bg-green-50 text-green-600' },
 };
 
-const FILTROS_PLEGABLES: (keyof Filtros)[] = ['estado', 'tecnico', 'desde', 'hasta', 'tipo'];
+const FILTROS_PLEGABLES: (keyof Filtros)[] = ['estado', 'tecnico', 'desde', 'hasta'];
 
 export default function Index({
     ordenes,
     filtros,
     indicadores,
-    tipos_trabajo,
+    opciones_fallas,
     atrasadas,
     solicitudes_catalogo,
     tecnicos,
@@ -117,9 +120,9 @@ export default function Index({
 
     const grupoActivo = indicadores.find((i) => i.grupo === filtros.grupo);
     // Con un filtro puesto, la búsqueda se hace dentro de ese filtro: se avisa y se puede quitar.
-    const acotada = FILTROS_PLEGABLES.some((k) => filtros[k] !== '') || filtros.vista === 'atrasadas' || filtros.grupo !== '' || !!filtros.cargo;
+    const acotada = FILTROS_PLEGABLES.some((k) => filtros[k] !== '') || filtros.vista === 'atrasadas' || filtros.grupo !== '' || !!filtros.cargo || filtros.fallas !== '' || filtros.trabajos !== '';
     const buscando = filtros.buscar !== '';
-    const tipoActivo = tipos_trabajo.find((t) => t.valor === filtros.tipo);
+    const marcadas = fallasMarcadas(filtros, opciones_fallas);
 
     return (
         <AdminLayout title="Órdenes de reparación">
@@ -227,6 +230,7 @@ export default function Index({
                             setBuscar('');
                             router.get(route('panel.ordenes.index'), {}, { preserveScroll: true });
                         }}
+                        extra={<FiltroFallas elegidas={filtros} opciones={opciones_fallas} onCambiar={aplicar} />}
                     >
                         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
                             <select
@@ -249,19 +253,6 @@ export default function Index({
                                 {Object.entries(estados).map(([v, t]) => (
                                     <option key={v} value={v}>
                                         {t}
-                                    </option>
-                                ))}
-                            </select>
-                            <select
-                                value={filtros.tipo}
-                                onChange={(e) => aplicar({ tipo: e.target.value })}
-                                aria-label="Tipo de trabajo"
-                                className={inputClase}
-                            >
-                                <option value="">Todos los tipos de trabajo</option>
-                                {tipos_trabajo.map((t) => (
-                                    <option key={t.valor} value={t.valor}>
-                                        {t.texto}
                                     </option>
                                 ))}
                             </select>
@@ -315,17 +306,19 @@ export default function Index({
                             Buscando solo dentro de los filtros aplicados.
                             <button
                                 type="button"
-                                onClick={() => aplicar({ buscar, grupo: '', cargo: '', estado: '', tecnico: '', tipo: '', desde: '', hasta: '', vista: 'abiertas' })}
+                                onClick={() => aplicar({ buscar, grupo: '', cargo: '', estado: '', tecnico: '', fallas: '', trabajos: '', desde: '', hasta: '', vista: 'abiertas' })}
                                 className="min-h-10 font-medium text-brand-600 underline"
                             >
                                 Buscar en todas las órdenes
                             </button>
                         </p>
                     )}
-                    {(grupoActivo || tipoActivo) && (
+                    {(grupoActivo || marcadas.length > 0) && (
                         <div className="flex flex-wrap gap-2">
                             {grupoActivo && <Chip texto={grupoActivo.texto} onQuitar={() => aplicar({ grupo: '' })} />}
-                            {tipoActivo && <Chip texto={tipoActivo.texto} onQuitar={() => aplicar({ tipo: '' })} />}
+                            {marcadas.map((m) => (
+                                <Chip key={m.clave} texto={m.texto} onQuitar={() => aplicar(m.sin)} />
+                            ))}
                         </div>
                     )}
                 </div>

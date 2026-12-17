@@ -85,7 +85,8 @@ export type { Opcion };
 export type PausaOrden = { motivo: string; texto: string; detalle: string | null; desde: string };
 
 /** Marca «Cliente informado» (null = no corresponde en el estado de la orden). */
-export type ClienteInformado = { puede: boolean; fecha: string | null; usuario: string | null };
+/** `etapa`: de qué se le avisa, del presupuesto que espera su respuesta o de que puede retirar el equipo. */
+export type ClienteInformado = { puede: boolean; etapa: 'presupuesto' | 'retiro'; fecha: string | null; usuario: string | null };
 
 export type OrdenFila = {
     id: number;

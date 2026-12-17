@@ -13,6 +13,7 @@
 import { router } from '@inertiajs/react';
 import { enviarJson, tokenCsrf } from '@/lib/http';
 import { avisarConSonido } from '@/lib/sonido';
+import type { RespuestaSonora } from '@/lib/sonido';
 
 export type Contadores = { alertas_sin_leer: number; ultimo_id: number; conectados: number; demo: boolean };
 
@@ -30,6 +31,9 @@ const oyentes = new Set<(c: Contadores) => void>();
 let sinLeer = 0;
 let publicaciones = 0;
 const oyentesNotificaciones = new Set<(n: number) => void>();
+// Mensajes sin leer del Chat Global (número del menú lateral).
+let chatSinLeer = 0;
+const oyentesChat = new Set<(n: number) => void>();
 
 function idPestana(): string {
     let id = sessionStorage.getItem('mobilpro.pestana');
@@ -53,7 +57,7 @@ async function latir(): Promise<void> {
     enviando = true;
     const antes = publicaciones;
     try {
-        const r = await enviarJson<Contadores & { sesion_vencida?: boolean; notificaciones_sin_leer?: number; notificacion_sonora?: number }>('/panel/presencia/latido', 'POST', {
+        const r = await enviarJson<Contadores & { sesion_vencida?: boolean; notificaciones_sin_leer?: number; notificacion_sonora?: number; respuesta_sonora?: RespuestaSonora; chat_sin_leer?: number }>('/panel/presencia/latido', 'POST', {
             pestana: idPestana(),
             ruta: window.location.pathname,
             inactivo_ms: Math.max(0, Date.now() - ultimoUso),
@@ -67,7 +71,9 @@ async function latir(): Promise<void> {
         if (r.ok) {
             ultimo = r.datos;
             oyentes.forEach((f) => f(r.datos));
-            void avisarConSonido(r.datos.notificacion_sonora ?? 0, r.datos.demo ? 'demo' : 'real');
+            chatSinLeer = r.datos.chat_sin_leer ?? 0;
+            oyentesChat.forEach((f) => f(chatSinLeer));
+            void avisarConSonido(r.datos.notificacion_sonora ?? 0, r.datos.demo ? 'demo' : 'real', r.datos.respuesta_sonora);
             // Si mientras tanto se marcó alguna como leída, el dato de este latido ya es viejo.
             if (antes === publicaciones) {
                 publicarNotificaciones(r.datos.notificaciones_sin_leer ?? 0);
@@ -158,6 +164,15 @@ export function escucharNotificaciones(f: (n: number) => void): () => void {
     f(sinLeer);
     return () => {
         oyentesNotificaciones.delete(f);
+    };
+}
+
+/** Recibe cuántos mensajes del Chat Global hay sin leer. Devuelve la función para dejar de escuchar. */
+export function escucharChat(f: (n: number) => void): () => void {
+    oyentesChat.add(f);
+    f(chatSinLeer);
+    return () => {
+        oyentesChat.delete(f);
     };
 }
 
