@@ -8,6 +8,7 @@ import type { FormEvent } from 'react';
 import { useState } from 'react';
 import { route } from 'ziggy-js';
 import { Campo, Modal, botonPrimario, botonSecundario, inputClase } from '@/components/clientes/ui';
+import AvisoMargen from '@/components/finanzas/AvisoMargen';
 import { Dato, ErroresForm, Select, Tarjeta, areaClase } from '@/components/ordenes/comun';
 import BuscadorProducto from '@/components/operaciones/BuscadorProducto';
 import SelectorProveedor from '@/components/ordenes/SelectorProveedor';
@@ -363,7 +364,14 @@ export function Repuestos({ orden }: { orden: OrdenDetalle }) {
                                     </span>
                                 )}
                                 {!r.externo && r.costo_unitario !== null && r.costo_unitario !== undefined && (
-                                    <span className="ml-2 text-xs text-gray-500">costo {moneda(r.costo_unitario)} c/u</span>
+                                    <span className="ml-2 text-xs text-gray-500">{moneda(r.costo_unitario)} c/u</span>
+                                )}
+                                {r.fondo && r.fondo !== 'repuesto' && (
+                                    <span
+                                        className={`ml-2 inline-flex rounded-full px-2 py-0.5 align-middle text-xs font-semibold ${r.fondo === 'apartado' ? 'bg-emerald-100 text-emerald-900' : 'bg-violet-100 text-violet-900'}`}
+                                    >
+                                        {{ por_apartar: 'Falta apartar la plata', apartado: 'Plata apartada', revisar: 'Revisar la plata apartada' }[r.fondo]}
+                                    </span>
                                 )}
                                 {/* P01 v3: repuesto comprado afuera: no descontó stock, su costo queda en la orden. */}
                                 {r.externo && (
@@ -413,11 +421,12 @@ export function Repuestos({ orden }: { orden: OrdenDetalle }) {
             {orden.costo_repuestos && orden.repuestos.some((r) => r.estado === 'usado') && (
                 <p className="mt-2 flex justify-between border-t border-gray-100 pt-2 text-sm">
                     <span className="text-gray-600">
-                        Costo de repuestos de la orden{!orden.costo_repuestos.completo && ' (hay repuestos sin costo cargado)'}
+                        Valor de repuestos (precio de venta){!orden.costo_repuestos.completo && ' · hay repuestos sin importe'}
                     </span>
                     <span className="font-semibold tabular-nums">{moneda(orden.costo_repuestos.total)}</span>
                 </p>
             )}
+            {orden.repuestos.some((r) => r.estado === 'usado') && <AvisoMargen margen={orden.margen?.vigente} className="mt-2" />}
             {abierto && <UsarRepuesto orden={orden} onClose={() => setAbierto(false)} />}
             {devolviendo !== null && <DevolverRepuesto orden={orden} repuestoId={devolviendo} onClose={() => setDevolviendo(null)} />}
             {dandoBaja !== null && <BajaRepuesto orden={orden} repuestoId={dandoBaja} onClose={() => setDandoBaja(null)} />}

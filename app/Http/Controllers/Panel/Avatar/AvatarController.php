@@ -7,6 +7,7 @@ use App\Models\Auditoria;
 use App\Models\AvatarIntervencion;
 use App\Models\CajaMovimiento;
 use App\Models\ClienteMovimiento;
+use App\Models\CostoLaboral;
 use App\Models\CuentaFinanciera;
 use App\Models\Divisa;
 use App\Models\DivisaCotizacion;
@@ -16,6 +17,9 @@ use App\Models\MedioPago;
 use App\Models\OrdenCotizacion;
 use App\Models\OrdenPago;
 use App\Models\OrdenReparacion;
+use App\Models\OrdenRepuesto;
+use App\Models\Personal;
+use App\Models\PersonalHora;
 use App\Models\Proveedor;
 use App\Models\RecuentoStock;
 use App\Models\RecuentoStockItem;
@@ -30,8 +34,10 @@ use App\Support\Avatar\Huerfanos;
 use App\Support\Avatar\Importes;
 use App\Support\Avatar\Intervencion;
 use App\Support\Avatar\ModoAvatar;
+use App\Support\Avatar\Modulos as ModulosAvatar;
 use App\Support\Avatar\MovimientosCaja;
 use App\Support\Avatar\Papelera;
+use App\Support\Avatar\Personas;
 use App\Support\Avatar\Proveedores as ProveedoresAvatar;
 use App\Support\Avatar\Recuentos as RecuentosAvatar;
 use App\Support\Avatar\Socios as SociosAvatar;
@@ -409,6 +415,58 @@ class AvatarController extends Controller
         return back()->with('success', "Socio «{$socio->nombre}» eliminado".($pasados > 0 ? " ({$pasados} aportes o retiros pasados)." : '.'));
     }
 
+    public function personaEliminar(Request $request, Personal $persona): RedirectResponse
+    {
+        $this->exigir($request);
+        $datos = $request->validate([
+            'motivo' => ['required', 'string', 'min:5', 'max:450'],
+            'confirmacion' => ['required', 'string'],
+            'destino_id' => ['nullable', 'integer'],
+        ], ['motivo.min' => 'Explicá el motivo (mínimo 5 caracteres).', 'confirmacion.required' => "Escribí {$persona->nombre} para confirmar."]);
+        if (trim($datos['confirmacion']) !== $persona->nombre) {
+            throw ValidationException::withMessages(['confirmacion' => "Escribí {$persona->nombre} para confirmar."]);
+        }
+        $pasados = Personas::eliminar($persona, isset($datos['destino_id']) ? (int) $datos['destino_id'] : null, $this->intervencion($request));
+
+        return back()->with('success', "«{$persona->nombre}» se eliminó".($pasados > 0 ? " ({$pasados} costos u horas pasados)." : '.'));
+    }
+
+    public function horasEditar(Request $request, PersonalHora $hora): RedirectResponse
+    {
+        $this->exigir($request);
+        $request->validate(['motivo' => ['required', 'string', 'min:5', 'max:450']], ['motivo.min' => 'Explicá el motivo (mínimo 5 caracteres).']);
+        Personas::corregirHoras($hora, $request->only('fecha', 'horas', 'nota', 'precio_hora'), $this->intervencion($request));
+
+        return back()->with('success', 'Horas corregidas.');
+    }
+
+    public function horasEliminar(Request $request, PersonalHora $hora): RedirectResponse
+    {
+        $this->exigir($request);
+        $request->validate(['motivo' => ['required', 'string', 'min:5', 'max:450']], ['motivo.min' => 'Explicá el motivo (mínimo 5 caracteres).']);
+        Personas::quitarHoras($hora, $this->intervencion($request));
+
+        return back()->with('success', 'Horas eliminadas.');
+    }
+
+    public function costoEditar(Request $request, CostoLaboral $costo): RedirectResponse
+    {
+        $this->exigir($request);
+        $request->validate(['motivo' => ['required', 'string', 'min:5', 'max:450']], ['motivo.min' => 'Explicá el motivo (mínimo 5 caracteres).']);
+        Personas::corregirCosto($costo, $request->only('personal_id', 'periodo', 'concepto', 'importe'), $this->intervencion($request));
+
+        return back()->with('success', 'Costo corregido: el anterior quedó anulado.');
+    }
+
+    public function moduloImporte(Request $request, OrdenRepuesto $repuesto): RedirectResponse
+    {
+        $this->exigir($request);
+        $request->validate(['motivo' => ['required', 'string', 'min:5', 'max:450'], 'importe' => ['required', 'string', 'max:20']], ['motivo.min' => 'Explicá el motivo (mínimo 5 caracteres).']);
+        ModulosAvatar::corregir($repuesto, Dinero::desdeEntrada($request->input('importe')) ?? '0.00', $this->intervencion($request));
+
+        return back()->with('success', 'Importe corregido.');
+    }
+
     public function cuentaTipo(Request $request, CuentaFinanciera $cuenta): RedirectResponse
     {
         $this->exigir($request);
@@ -521,7 +579,8 @@ class AvatarController extends Controller
             'referencia' => $x->referencia, 'operacion' => AvatarIntervencion::OPERACIONES[$x->operacion] ?? $x->operacion,
             'campo' => match ($x->operacion) {
                 'editar' => Edicion::etiquetaDe($x->entidad, $x->campo), 'reversion', 'gasto_editar', 'cobro_huerfano', 'caja_eliminar', 'caja_recuperar', 'caja_cuenta',
-                'cuenta_eliminar', 'cuenta_tipo', 'cuenta_desactivar', 'socio_eliminar', 'entidad_eliminar', 'divisa_eliminar', 'cotizacion_eliminar', 'conteo_deshacer', 'recuento_eliminar', 'proveedor_eliminar' => $x->campo, default => null
+                'cuenta_eliminar', 'cuenta_tipo', 'cuenta_desactivar', 'socio_eliminar', 'entidad_eliminar', 'divisa_eliminar', 'cotizacion_eliminar', 'conteo_deshacer', 'recuento_eliminar', 'proveedor_eliminar',
+                'persona_eliminar', 'horas_editar', 'horas_eliminar', 'costo_editar', 'modulo_importe' => $x->campo, default => null
             },
             'anterior' => $texto($x->anterior), 'nuevo' => $x->operacion === 'reversion' ? 'Revertido' : $texto($x->nuevo),
             'motivo' => $x->motivo, 'recupera_id' => $x->recupera_id,

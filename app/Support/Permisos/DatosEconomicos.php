@@ -14,7 +14,7 @@ use App\Models\User;
  * - "ordenes.importes": precio informado, presupuestos, pagos, saldos e importes de entrega
  *   de las órdenes (listado, ficha, comprobantes y alta).
  *
- * Técnico y asistente no tienen ninguna de las dos.
+ * El técnico ve los importes de la orden, no los del inventario; el asistente, ninguno de los dos.
  */
 final class DatosEconomicos
 {

@@ -11,10 +11,12 @@ use App\Support\Demo\FotosDemo;
 use App\Support\Esquema\ArticuloFotos;
 use App\Support\Esquema\P01Complemento;
 use App\Support\Inventario\AltaArticulo;
+use App\Support\Inventario\EliminarArticulo;
 use App\Support\Inventario\FotosArticulo;
 use App\Support\Inventario\NombreArticulo;
 use App\Support\Inventario\ResumenCambios;
 use App\Support\Inventario\RetornoInventario;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Attributes\Controllers\Middleware;
@@ -135,6 +137,19 @@ class ArticuloInventarioController extends Controller
 
         return redirect(RetornoInventario::seguro($request->input('volver')))
             ->with('success', $mensaje);
+    }
+
+    /** Qué pasaría al eliminarlo (se borra o queda de baja), para la confirmación. */
+    public function antesDeEliminar(ArticuloInventario $articulo): JsonResponse
+    {
+        return response()->json(EliminarArticulo::simular($articulo));
+    }
+
+    public function destroy(Request $request, ArticuloInventario $articulo): RedirectResponse
+    {
+        $mensaje = EliminarArticulo::eliminar($articulo, $request->user());
+
+        return redirect(RetornoInventario::seguro($request->input('volver')))->with('success', $mensaje);
     }
 
     /** Solo los campos del artículo (sin relaciones ni "volver"). */

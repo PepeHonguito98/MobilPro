@@ -4,7 +4,7 @@ namespace App\Http\Controllers\Panel\Inventario;
 
 use App\Http\Controllers\Controller;
 use App\Models\ArticuloInventario;
-use App\Support\Demo\ModoDemo;
+use App\Support\Demo\Entorno;
 use App\Support\Inventario\ImportadorHerramientas;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -45,7 +45,7 @@ class ImportacionHerramientasController extends Controller
             'categorias' => collect(ArticuloInventario::CATEGORIAS_LIBRES)
                 ->map(fn ($c) => ['valor' => $c, 'texto' => ArticuloInventario::CATEGORIAS[$c]])->values(),
             'categoria_inicial' => ImportadorHerramientas::CATEGORIA_INICIAL,
-            'base' => ModoDemo::activo() ? 'demo' : 'real',
+            'base' => Entorno::dePrueba() ? 'demo' : 'real',
             'nombre_base' => DB::connection()->getDatabaseName(),
         ]);
     }

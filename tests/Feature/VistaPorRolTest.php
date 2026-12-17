@@ -76,7 +76,7 @@ test('los importes de las órdenes se ocultan con la vista de quien no los ve', 
     $props = vrProps(route('panel.ordenes.show', $o));
 
     expect($props['ver_importes'])->toBe($ve)->and($props['orden']['recepcion']['precio'] !== null)->toBe($ve);
-})->with([['socio', true], ['vendedor', true], ['tecnico', false], ['asistente', false]]);
+})->with([['socio', true], ['vendedor', true], ['tecnico', true], ['asistente', false]]);
 
 test('el tablero muestra los botones del rol elegido', function () {
     vrComo('tecnico');

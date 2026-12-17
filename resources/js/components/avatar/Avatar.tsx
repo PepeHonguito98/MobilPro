@@ -125,7 +125,7 @@ export function FilaIntervencion({ x, conRegistro = true }: { x: Intervencion; c
             </p>
             <p className="text-xs text-gray-500">
                 N.º {x.id}
-                {x.recupera_id && ` (deshace la N.º ${x.recupera_id})`} · {x.fecha} · {x.usuario} · {x.entorno === 'demo' ? 'DEMO' : 'PRODUCCIÓN'} · MODO
+                {x.recupera_id && ` (deshace la N.º ${x.recupera_id})`} · {x.fecha} · {x.usuario} · {{ demo: 'DEMO', prueba: 'PRUEBA' }[x.entorno as string] ?? 'PRODUCCIÓN'} · MODO
                 AVATAR · Motivo: {x.motivo}
             </p>
         </>

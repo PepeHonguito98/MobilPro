@@ -29,14 +29,14 @@ final class ModoDemo
     }
 
     /**
-     * Pasa la conexión por defecto a la demo (y deja caché y colas en la real).
+     * Pasa la conexión por defecto a la demo o a otra base de prueba (y deja caché y colas en la real).
      *
      * Etapa R0: en modo demo los trabajos en cola se ejecutan EN LÍNEA (sync), dentro del
      * mismo pedido y sobre la demo. Antes iban a la cola de la base real y un worker los
      * habría ejecutado contra la base real. Las claves de caché que dependen de la base ya
      * incluyen su nombre (contabilidad), así que real y demo no se pisan.
      */
-    public static function entrar(): void
+    public static function entrar(string $entorno = Entorno::DEMO): void
     {
         $real = self::conexionReal();
         config([
@@ -45,31 +45,38 @@ final class ModoDemo
             'queue.connections.database.connection' => config('queue.connections.database.connection') ?? $real,
             'queue.default' => 'sync',
         ]);
-        DB::setDefaultConnection(self::CONEXION);
+        self::fijarConexion(Entorno::conexion($entorno));
+    }
+
+    /** Cambia la base en uso y, con ella, la carpeta de fotos y comprobantes (PRUEBA tiene la suya). */
+    public static function fijarConexion(string $conexion): void
+    {
+        DB::setDefaultConnection($conexion);
+        CopiaReal::ajustarDisco($conexion);
     }
 
     public static function salir(): void
     {
-        DB::setDefaultConnection(self::conexionReal());
+        self::fijarConexion(self::conexionReal());
     }
 
     /**
-     * Ejecuta algo sobre la base demo y vuelve a la conexión anterior.
+     * Ejecuta algo sobre la base demo (u otra de prueba) y vuelve a la conexión anterior.
      *
      * @template T
      *
      * @param  callable(): T  $accion
      * @return T
      */
-    public static function usar(callable $accion): mixed
+    public static function usar(callable $accion, string $entorno = Entorno::DEMO): mixed
     {
         $anterior = DB::getDefaultConnection();
         $cola = config('queue.default');
-        self::entrar();
+        self::entrar($entorno);
         try {
             return $accion();
         } finally {
-            DB::setDefaultConnection($anterior);
+            self::fijarConexion($anterior);
             config(['queue.default' => $cola]);
         }
     }

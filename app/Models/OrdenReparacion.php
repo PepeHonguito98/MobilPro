@@ -158,6 +158,8 @@ class OrdenReparacion extends Model
             // Correcciones funcionales.
             'toma_at' => 'datetime',
             'equipo_verificado_at' => 'datetime',
+            'acepta_riesgo_apagado' => 'boolean',
+            'cliente_informado_at' => 'datetime',
             'posicion' => 'integer',
             'reparacion_inicio' => 'datetime',
             'reparacion_fin' => 'datetime',
@@ -282,6 +284,17 @@ class OrdenReparacion extends Model
     public function entrega(): HasOne
     {
         return $this->hasOne(OrdenEntrega::class, 'orden_id');
+    }
+
+    /** Pausa sin cerrar (Support\Ordenes\Pausas), si la hay. */
+    public function pausaAbierta(): HasOne
+    {
+        return $this->hasOne(OrdenPausa::class, 'orden_id')->whereNull('fin');
+    }
+
+    public function informadoPor(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'cliente_informado_por');
     }
 
     /** Tramos del reloj automático (Support\Ordenes\RelojOrden), en orden. */

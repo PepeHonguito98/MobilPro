@@ -241,8 +241,9 @@ test('mensaje al cliente: se guarda preparado, se actualiza, se marca enviado y 
         ->and($show['mensajes_cliente'][1]['estado'])->toBe('enviado')->and($show['mensajes_cliente'][1]['enviado_por'])->toBe('Técnico Uno')
         ->and($show['mensajes_cliente'][1]['contenido']['precio'])->toBe('$ 50.000')
         ->and($show['mensajes_cliente'][1]['autor'])->toBe('Técnico Uno');
-    // Sin importes no se envía el precio del contenido.
-    expect(p3Show($o, $this->tecnico)['mensajes_cliente'][1]['contenido']['precio'])->toBe('');
+    // El técnico ve los importes de la orden; sin importes (asistente) no se envía el precio del contenido.
+    expect(p3Show($o, $this->tecnico)['mensajes_cliente'][1]['contenido']['precio'])->toBe('$ 50.000')
+        ->and(p3Show($o, e17Usuario('asistente'))['mensajes_cliente'][1]['contenido']['precio'])->toBe('');
 });
 
 test('mensaje al cliente: validación, otra orden y permisos (sin permiso no se prepara ni se marca enviado)', function () {
@@ -336,9 +337,9 @@ test('repuesto externo: no toca el stock ni registra movimiento, guarda el costo
     $rep = collect($show['repuestos'])->keyBy('descripcion');
     expect($rep['Flex de carga (comprado afuera)']['externo'])->toBeTrue()->and($rep['Flex de carga (comprado afuera)']['costo_unitario'])->toBe('3500.50')
         ->and($rep['Flex de carga (comprado afuera)']['inventario'])->toBeFalse()
-        ->and(collect($show['repuestos'])->firstWhere('externo', false)['costo_unitario'])->toBe('8000.00');
+        ->and(collect($show['repuestos'])->firstWhere('externo', false)['costo_unitario'])->toBe('25000.00'); // precio de venta, no los 8000 que costó
     // Sin importes ni costos, el costo no se envía.
-    expect(collect(p3Show($o, $this->tecnico)['repuestos'])->pluck('costo_unitario')->filter()->all())->toBe([]);
+    expect(collect(p3Show($o, e17Usuario('asistente'))['repuestos'])->pluck('costo_unitario')->filter()->all())->toBe([]);
 
     p3Como($this->programador)->post(route('panel.ordenes.entrega', $o), ['retirado_por' => 'Laura', 'conformidad' => true, 'pagos' => [['importe' => '50000', 'medio' => $this->medio]]])
         ->assertSessionHasNoErrors();
@@ -346,7 +347,7 @@ test('repuesto externo: no toca el stock ni registra movimiento, guarda el costo
     $entrega = $o->fresh()->entrega;
     $cmv = Asiento::query()->where('origen_clave', "cmv_orden:{$entrega->id}")->sole();
     expect(number_format((float) $cmv->lineas()->sum('debe'), 2, '.', ''))->toBe('8000.00')
-        ->and(Costos::margenOrden($o->id)['costo'])->toBe('15001.00');
+        ->and(Costos::margenOrden($o->id)['costo'])->toBe('32001.00');
 });
 
 test('repuesto externo: el stock insuficiente de uno del inventario frena todo, y un externo sin costo no se acepta', function () {
@@ -415,8 +416,9 @@ test('tablero: las tarjetas entregadas («Mis órdenes» → finalizadas) indica
 
     $fin = collect(TableroTaller::misOrdenes($this->tecnico)['finalizadas'])->keyBy('id');
     expect($fin[$no->id]['sin_reparacion'])->toBeTrue()->and($fin[$ok->id]['sin_reparacion'])->toBeFalse()
-        // El técnico no ve importes: sin situación de pago.
-        ->and($fin[$ok->id]['pago'])->toBeNull();
+        ->and($fin[$ok->id]['pago'])->toBe('parcial');
+    // El asistente no ve importes: sin situación de pago.
+    expect(TableroTaller::tarjeta($ok->fresh(), e17Usuario('asistente'))['pago'])->toBeNull();
     expect(TableroTaller::tarjeta($ok->fresh(), $this->programador)['pago'])->toBe('parcial')
         ->and(TableroTaller::tarjeta($no->fresh(), $this->programador)['pago'])->toBeNull()
         ->and(TableroTaller::tarjeta(e17Orden($this->vendedor), $this->programador))->not->toHaveKey('pago');

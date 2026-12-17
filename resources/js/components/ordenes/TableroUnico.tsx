@@ -40,7 +40,7 @@ const SECTORES: {
         clave: 'espera',
         titulo: 'En espera',
         corto: 'En espera',
-        ayuda: 'Presupuestos sin respuesta del cliente (no autorizados) y reparaciones autorizadas que esperan un repuesto: esas se pueden tomar.',
+        ayuda: 'Órdenes en pausa (con su motivo), presupuestos sin respuesta del cliente y reparaciones autorizadas que esperan un repuesto.',
         icono: <Clock3 className="size-4" aria-hidden />,
     },
     {
@@ -174,6 +174,13 @@ function SectorLista({ sector, tarjetas, puedeTomar }: { sector: (typeof SECTORE
     // Entregados se pliega por defecto: el foco del técnico está en lo que falta hacer.
     const [abierto, setAbierto] = useState(sector.clave !== 'entregados');
     const id = `sector-${sector.clave}`;
+    // Lo aprobado se repara; lo demás hay que diagnosticarlo y cotizarlo: dos trabajos distintos, en dos grupos.
+    const grupos: { titulo: string | null; clase?: string; tarjetas: Tarjeta[] }[] = ['disponibles', 'en_trabajo'].includes(sector.clave)
+        ? [
+              { titulo: 'Reparaciones aprobadas', clase: 'bg-emerald-100 text-emerald-900', tarjetas: tarjetas.filter((t) => t.autorizada) },
+              { titulo: 'Para diagnosticar', clase: 'bg-sky-100 text-sky-900', tarjetas: tarjetas.filter((t) => !t.autorizada) },
+          ]
+        : [{ titulo: null, tarjetas }];
     return (
         <section id={id} aria-labelledby={`${id}-titulo`} className="scroll-mt-20 rounded-2xl border border-gray-200 bg-white p-4">
             <header className="flex flex-wrap items-start justify-between gap-2">
@@ -211,11 +218,24 @@ function SectorLista({ sector, tarjetas, puedeTomar }: { sector: (typeof SECTORE
                         {sector.clave === 'disponibles' ? 'No hay equipos para trabajar con este filtro.' : 'Nada por acá.'}
                     </p>
                 ) : (
-                    <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
-                        {tarjetas.map((t) => (
-                            <TarjetaOrden key={t.id} t={t} puedeTomar={puedeTomar} />
-                        ))}
-                    </div>
+                    grupos.map((g) => (
+                        <div key={g.titulo ?? 'todas'} className="mt-3">
+                            {g.titulo && (
+                                <h3 className={`mb-2 rounded-lg px-3 py-1.5 text-sm font-bold ${g.clase}`}>
+                                    {g.titulo} <span className="font-normal">({g.tarjetas.length})</span>
+                                </h3>
+                            )}
+                            {g.tarjetas.length === 0 ? (
+                                <p className="px-1 text-sm text-gray-500">Ninguna.</p>
+                            ) : (
+                                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
+                                    {g.tarjetas.map((t) => (
+                                        <TarjetaOrden key={t.id} t={t} puedeTomar={puedeTomar} />
+                                    ))}
+                                </div>
+                            )}
+                        </div>
+                    ))
                 ))}
         </section>
     );

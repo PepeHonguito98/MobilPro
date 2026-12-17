@@ -8,6 +8,7 @@ use App\Models\OrdenPago;
 use App\Models\OrdenReparacion;
 use App\Models\User;
 use App\Support\Actividad\EventosNegocio;
+use App\Support\Actividad\RegistroActividad;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
 use App\Support\Clientes\Excedente;
@@ -75,6 +76,10 @@ final class PagosOrden
             $suma = array_reduce($lista, fn ($s, $p) => Dinero::sumar($s, $p['importe']), '0.00');
             // Pago mayor que el saldo: el usuario elige vuelto o a cuenta del cliente (Excedente).
             $reparto = ['pagos' => $lista, 'excedente' => '0.00', 'vuelto' => '0.00', 'a_cuenta' => []];
+            if (Dinero::comparar($suma, $r['saldo']) > 0 && $excedente === Excedente::CORREGIR_PRECIO) {
+                self::corregirPrecio($orden, $r, Dinero::restar($suma, $r['saldo']), $usuario);
+                $r = self::resumen($orden);
+            }
             if (Dinero::comparar($suma, $r['saldo']) > 0 && $excedente !== null) {
                 $reparto = Excedente::repartir($lista, $r['saldo'], $excedente, $orden->cliente !== null, 'importe');
                 $lista = $reparto['pagos'];
@@ -139,6 +144,32 @@ final class PagosOrden
 
             return $registrados;
         });
+    }
+
+    /** ¿Se puede corregir el precio al entregar? Con el precio ya aprobado y sin un reingreso por garantía abierto. */
+    public static function corregible(OrdenReparacion $orden, User $usuario): bool
+    {
+        return $usuario->can('ordenes.cobrar') && $usuario->can('cotizaciones.aprobar')
+            && Dinero::esPositivo(self::resumen($orden)['cargado_base']) && Reingresos::abierto($orden) === null;
+    }
+
+    /**
+     * «Corrección de costo» al entregar: lo cobrado de más sube el precio de la orden con un cargo en la cuenta corriente,
+     * así el importe final, el saldo y el asiento del servicio salen por el precio nuevo.
+     *
+     * @param  array<string, mixed>  $resumen
+     */
+    private static function corregirPrecio(OrdenReparacion $orden, array $resumen, string $diferencia, User $usuario): void
+    {
+        if (! self::corregible($orden, $usuario)) {
+            throw ValidationException::withMessages(['excedente' => Dinero::esPositivo($resumen['cargado_base'])
+                ? 'No se puede corregir el precio en esta entrega: hace falta permiso para cobrar y aprobar cotizaciones, y no se hace en un reingreso por garantía.'
+                : 'La orden todavía no tiene un precio aprobado para corregir.']);
+        }
+        $nuevo = Dinero::formatear(Dinero::sumar($resumen['total'], $diferencia));
+        $texto = 'Precio corregido al entregar: de '.Dinero::formatear($resumen['total'])." a {$nuevo}";
+        CuentaCorriente::registrar($orden->cliente, ['tipo' => 'cargo', 'importe' => $diferencia, 'concepto' => "Corrección de precio {$orden->numero}", 'observaciones' => $texto], $usuario, $orden);
+        RegistroActividad::registrar('ordenes', 'precio_corregido', 'comercial', 'Precio corregido al entregar', ['descripcion' => "{$orden->numero} — {$texto}", 'sujeto' => $orden, 'usuario' => $usuario]);
     }
 
     /**

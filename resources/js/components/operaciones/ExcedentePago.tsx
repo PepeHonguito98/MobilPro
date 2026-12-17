@@ -4,12 +4,13 @@
  *
  * - Vuelto: se devuelve en efectivo (solo si se recibió al menos ese importe en efectivo).
  * - A cuenta: queda como dinero a favor del cliente (hace falta un cliente).
+ * - Corrección de costo: solo al entregar una orden; la orden pasa a valer lo que se cobró.
  * El servidor vuelve a controlar todo (App\Support\Clientes\Excedente).
  */
 import { moneda } from '@/types/clientes';
 import { desdeCentavos } from '@/types/operaciones';
 
-export type DestinoExcedente = 'vuelto' | 'a_cuenta';
+export type DestinoExcedente = 'vuelto' | 'a_cuenta' | 'corregir_precio';
 
 type Props = {
     /** Diferencia en centavos (> 0). */
@@ -20,10 +21,13 @@ type Props = {
     valor: DestinoExcedente | null;
     onChange: (v: DestinoExcedente) => void;
     error?: string;
+    /** Precio que pasaría a tener la orden, en centavos (solo donde se puede corregir: la entrega). */
+    precioCorregido?: number | null;
 };
 
 /** ¿La elección sigue siendo válida con los importes actuales? */
-export function excedenteValido(valor: DestinoExcedente | null, excedente: number, efectivo: number, conCliente: boolean): boolean {
+export function excedenteValido(valor: DestinoExcedente | null, excedente: number, efectivo: number, conCliente: boolean, corregible = false): boolean {
+    if (valor === 'corregir_precio') return corregible;
     if (valor === 'vuelto') return efectivo >= excedente;
     if (valor === 'a_cuenta') return conCliente;
     return false;
@@ -34,10 +38,11 @@ export function textoExcedente(valor: DestinoExcedente | null, excedente: number
     const importe = moneda(desdeCentavos(excedente));
     if (valor === 'vuelto') return `Vuelto en efectivo: ${importe}`;
     if (valor === 'a_cuenta') return `Queda a cuenta del cliente: ${importe}`;
+    if (valor === 'corregir_precio') return `Corrección de costo: sube ${importe}`;
     return `Sobran ${importe}`;
 }
 
-export default function ExcedentePago({ excedente, efectivo, conCliente, valor, onChange, error }: Props) {
+export default function ExcedentePago({ excedente, efectivo, conCliente, valor, onChange, error, precioCorregido = null }: Props) {
     const importe = moneda(desdeCentavos(excedente));
     const opciones: { v: DestinoExcedente; titulo: string; detalle: string; habilitada: boolean; motivo: string }[] = [
         {
@@ -54,6 +59,17 @@ export default function ExcedentePago({ excedente, efectivo, conCliente, valor, 
             habilitada: conCliente,
             motivo: 'Elegí un cliente para dejarle el dinero a cuenta.',
         },
+        ...(precioCorregido === null
+            ? []
+            : [
+                  {
+                      v: 'corregir_precio' as const,
+                      titulo: `Corrección de costo: la orden pasa a valer ${moneda(desdeCentavos(precioCorregido))}`,
+                      detalle: `Los ${importe} se suman al precio de la orden. No queda vuelto ni dinero a favor.`,
+                      habilitada: true,
+                      motivo: '',
+                  },
+              ]),
     ];
     return (
         <div role="radiogroup" aria-label="Qué hacer con la diferencia" className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-3">

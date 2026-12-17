@@ -37,7 +37,7 @@ const SECCIONES = [
         capacidad: 'finanzas.ver',
         pestanas: [
             { ruta: 'panel.finanzas.por_pagar', texto: 'Pagos', icono: CalendarClock, capacidad: 'finanzas.ver' },
-            { ruta: 'panel.finanzas.nomina', texto: 'Personal', icono: Users, capacidad: 'finanzas.costos' },
+            { ruta: 'panel.finanzas.nomina', texto: 'Personal', icono: Users, capacidad: 'personal.gestionar' },
             { ruta: 'panel.finanzas.gastos', texto: 'Gastos', icono: Receipt, capacidad: 'finanzas.ver' },
             { ruta: 'panel.finanzas.costos', texto: 'Costos y márgenes', icono: Calculator, capacidad: 'finanzas.ver' },
         ],
@@ -174,7 +174,7 @@ export function AvisoDemo({ demo }: { demo: boolean }) {
     if (!demo) return null;
     return (
         <p className="mb-3 flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-900" role="note">
-            <FlaskConical className="size-4" aria-hidden /> Datos de la base de demostración, no del negocio real.
+            <FlaskConical className="size-4" aria-hidden /> Datos de una base de prueba, no del negocio real.
         </p>
     );
 }

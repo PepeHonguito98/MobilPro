@@ -19,7 +19,7 @@
  *
  * Etapa 13:
  * - Aplica los colores de Ajustes > Apariencia (así un cambio guardado se ve sin recargar).
- * - En el entorno DEMO muestra siempre el aviso fijo y el marco (AvisoDemo).
+ * - En las bases DEMO y PRUEBA muestra siempre el aviso fijo y el marco (AvisoDemo).
  */
 import { Head, usePage } from '@inertiajs/react';
 import { useEffect, useState } from 'react';
@@ -99,7 +99,7 @@ export default function AdminLayout({ title, children }: Props) {
                 </main>
             </div>
 
-            {simulador && simulacion?.activa && <PanelSimulacion />}
+            {simulador && simulacion?.activa && props.entorno.clave === 'demo' && <PanelSimulacion />}
 
             {/* P01c: una acción bloqueada muestra todo lo que falta y lleva a cada solución. */}
             <Requisitos />

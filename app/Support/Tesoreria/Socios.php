@@ -49,16 +49,17 @@ final class Socios
 
     /**
      * @param  array{tipo: string, socio_id: int, cuenta_financiera_id: int, importe: string, cuenta_contrapartida_id: int,
-     *     concepto?: ?string, observaciones?: ?string, fecha?: mixed}  $d
+     *     concepto?: ?string, observaciones?: ?string, fecha?: mixed, operacion?: ?string}  $d
+     * @param  bool  $inactivo  admite un socio desactivado (devolverle o deshacer lo que puso)
      */
-    public static function mover(array $d, User $u): CajaMovimiento
+    public static function mover(array $d, User $u, bool $inactivo = false): CajaMovimiento
     {
         self::exigir();
         $tipo = $d['tipo'] ?? '';
         if (! in_array($tipo, ['aporte', 'retiro'], true)) {
             throw ValidationException::withMessages(['tipo' => 'Elegí si es un aporte o un retiro.']);
         }
-        $socio = Socio::query()->where('activo', true)->find((int) ($d['socio_id'] ?? 0));
+        $socio = Socio::query()->when(! $inactivo, fn ($q) => $q->where('activo', true))->find((int) ($d['socio_id'] ?? 0));
         if ($socio === null) {
             throw ValidationException::withMessages(['socio_id' => 'Elegí un socio activo.']);
         }
@@ -80,7 +81,7 @@ final class Socios
         return DB::transaction(function () use ($d, $u, $tipo, $socio, $contrapartida, $cuenta, $importe, $motivo) {
             $m = Caja::registrar(['tipo' => $tipo, 'importe' => $importe, 'medio' => $cuenta->medio, 'cuenta_financiera_id' => $cuenta->id,
                 'concepto' => trim((string) ($d['concepto'] ?? '')) !== '' ? trim($d['concepto']) : ucfirst($tipo)." de {$socio->nombre}",
-                'observaciones' => $motivo !== '' ? $motivo : null, 'fecha' => $d['fecha'] ?? null], $u);
+                'observaciones' => $motivo !== '' ? $motivo : null, 'fecha' => $d['fecha'] ?? null, 'operacion' => $d['operacion'] ?? null], $u);
             MovimientoSocio::create(['caja_movimiento_id' => $m->id, 'socio_id' => $socio->id, 'cuenta_contrapartida_id' => $contrapartida->id, 'tipo' => $tipo]);
 
             return $m;

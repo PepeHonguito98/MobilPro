@@ -38,6 +38,7 @@ type Props = {
         imei2: string | null;
         serie: string | null;
         encendido: string | null;
+        acepta_riesgo_apagado?: boolean;
         desbloqueo: string | null;
         /** Etapa 15. */
         elementos: { clave: string; texto: string; recibido: boolean | null }[];
@@ -132,6 +133,7 @@ export default function Comprobante({ tipo, taller, condiciones, terminos_url, o
                             ['Acceso', orden.desbloqueo],
                         ]}
                     />
+                    {orden.acepta_riesgo_apagado && <p className="font-semibold">El cliente acepta los riesgos de apagado del equipo.</p>}
                     {orden.elementos.some((x) => x.recibido !== null) && (
                         <Fila datos={orden.elementos.map((x) => [x.texto, x.recibido ? 'Sí' : 'No'] as [string, string])} />
                     )}

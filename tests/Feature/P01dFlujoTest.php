@@ -165,14 +165,16 @@ test('«Otro» con «Detallar trabajo a realizar»: el texto es la descripción 
     expect(OrdenCotizacion::query()->where('orden_id', $o->id)->sole()->detalles()->sole()->descripcion)->toBe('Cambio de FPC de pantalla');
 });
 
-test('patrón visible sin contraseña y registrado; PIN sigue pidiendo contraseña o permiso', function () {
+test('patrón y PIN visibles sin contraseña para quien ve la orden, y cada acceso registrado', function () {
     $o = e17Orden($this->vendedor, ['desbloqueo' => 'patron', 'credencial_valor' => '1-5-9-6', 'credencial_consentimiento' => true]);
     p01dComo($this->tecnico)->postJson(route('panel.ordenes.credencial.ver', $o))->assertOk()->assertJsonPath('credencial_valor', '1-5-9-6');
     expect(OrdenCredencialAcceso::query()->where('orden_id', $o->id)->where('accion', 'ver')->where('user_id', $this->tecnico->id)->count())->toBe(1);
 
     $pin = e17Orden($this->vendedor, ['desbloqueo' => 'pin', 'credencial_valor' => '482915', 'credencial_consentimiento' => true]);
-    p01dComo($this->tecnico)->postJson(route('panel.ordenes.credencial.ver', $pin))->assertForbidden();
-    p01dComo($this->programador)->postJson(route('panel.ordenes.credencial.ver', $pin))->assertStatus(423);
+    foreach ([$this->tecnico, $this->vendedor, $this->programador] as $quien) {
+        p01dComo($quien)->postJson(route('panel.ordenes.credencial.ver', $pin))->assertOk()->assertJsonPath('credencial_valor', '482915');
+    }
+    expect(OrdenCredencialAcceso::query()->where('orden_id', $pin->id)->where('accion', 'ver')->count())->toBe(3);
 });
 
 test('devolver repuesto o dinero no exige motivo', function () {

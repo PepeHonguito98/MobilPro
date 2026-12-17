@@ -20,6 +20,7 @@ use Illuminate\Support\Carbon;
  *   cuando la orden espera al cliente o a un repuesto (Cotizado, Esperando repuesto),
  *   cuando cambia o se libera el responsable y cuando la orden sale del taller; y se
  *   vuelven a abrir cuando retoma el trabajo.
+ * - Una orden en pausa (Pausas) tampoco corre, aunque la tome o reciba otro técnico.
  * - Cambiar de técnico NUNCA reinicia el reloj: toma_at no cambia y los tramos de cada
  *   responsable se conservan.
  * - Dos cifras distintas: tiempo transcurrido desde la toma (calendario) y tiempo
@@ -88,6 +89,22 @@ final class RelojOrden
         }
     }
 
+    /** Orden en pausa (Pausas): se detiene el tramo del responsable. */
+    public static function pausar(OrdenReparacion $orden): void
+    {
+        if (Correcciones::migrada()) {
+            self::cerrar($orden, 'pausa');
+        }
+    }
+
+    /** Se retoma: vuelve a correr si alguien ya la había tomado y su estado no es de espera. */
+    public static function retomar(OrdenReparacion $orden): void
+    {
+        if (Correcciones::migrada() && $orden->tecnico_id !== null && $orden->toma_at !== null) {
+            self::abrir($orden, (int) $orden->tecnico_id);
+        }
+    }
+
     /** Cierra los tramos automáticos abiertos de la orden. */
     public static function cerrar(OrdenReparacion $orden, string $cierre): void
     {
@@ -131,7 +148,7 @@ final class RelojOrden
             'toma_iso' => $orden->toma_at->toIso8601String(),
             'responsable' => $orden->tecnico?->name,
             'corriendo' => $abierto !== null,
-            'en_espera' => in_array($orden->estado, self::ESTADOS_ESPERA, true),
+            'en_espera' => in_array($orden->estado, self::ESTADOS_ESPERA, true) || Pausas::abierta($orden) !== null,
             'transcurrido' => max(0, (int) $orden->toma_at->diffInSeconds($hasta, true)),
             'trabajado' => (int) $tramos->sum($dur),
             'desde_iso' => $abierto?->inicio->toIso8601String(),
@@ -163,7 +180,7 @@ final class RelojOrden
     private static function abrir(OrdenReparacion $orden, int $tecnicoId): void
     {
         $estado = OrdenReparacion::query()->whereKey($orden->id)->value('estado');
-        if (! in_array($estado, Tecnicos::ESTADOS_TOMABLES, true) || in_array($estado, self::ESTADOS_ESPERA, true)) {
+        if (! in_array($estado, Tecnicos::ESTADOS_TOMABLES, true) || in_array($estado, self::ESTADOS_ESPERA, true) || Pausas::abierta($orden) !== null) {
             return;
         }
         $abierto = OrdenTiempo::query()->where('orden_id', $orden->id)->where('origen', 'automatico')->whereNull('fin')->first();

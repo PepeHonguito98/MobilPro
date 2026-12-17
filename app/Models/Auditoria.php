@@ -11,7 +11,7 @@ use LogicException;
 /**
  * Auditoría de operaciones sensibles (etapa 16A): quién, qué, valor anterior y nuevo,
  * motivo y desde qué IP. Solo se agregan filas; no se modifican ni se borran. Vive en la
- * base real (lo hecho en el entorno DEMO lleva la marca «entorno»).
+ * base real (lo hecho en DEMO o PRUEBA lleva la marca «entorno»).
  *
  * Nunca se guardan contraseñas, tokens ni credenciales de equipos.
  */
@@ -33,6 +33,8 @@ class Auditoria extends Model
         'datos.reseteo' => 'Reseteó datos (clientes, órdenes o ventas)',
         'usuario.registro' => 'Se registró desde el formulario público',
         'entorno.cambio' => 'Cambió el entorno de trabajo',
+        'entorno.sistema' => 'Cambió la base de datos de todo el sistema',
+        'entorno.copia' => 'Copió la base real a PRUEBA',
         'local.cerrado' => 'Cerró el local (solo socios y programadores)',
         'local.abierto' => 'Abrió el local',
         'avatar.modo' => 'Encendió o apagó el MODO AVATAR',
@@ -70,9 +72,9 @@ class Auditoria extends Model
     public static function registrar(string $accion, Model $entidad, ?array $antes = null, ?array $despues = null, ?string $motivo = null, ?User $actor = null): self
     {
         $actor ??= Auth::user();
-        // Vive en la real, así que lo hecho en DEMO queda identificado.
-        if (Entorno::actual() === Entorno::DEMO) {
-            $despues = ($despues ?? []) + ['entorno' => Entorno::DEMO];
+        // Vive en la real, así que lo hecho en DEMO o PRUEBA queda identificado.
+        if (Entorno::dePrueba()) {
+            $despues = ($despues ?? []) + ['entorno' => Entorno::actual()];
         }
 
         return self::query()->create([

@@ -252,7 +252,7 @@ export default function Index(props: Props) {
                 >
                     <FlaskConical className="mt-0.5 size-4 shrink-0" aria-hidden />
                     <p>
-                        Estás viendo la <strong>actividad de demostración</strong> (entorno DEMO). Nada de esto pasó en el negocio real. Las
+                        Estás viendo la <strong>actividad de una base de prueba</strong>. Nada de esto pasó en el negocio real. Las
                         personas conectadas sí son reales.
                     </p>
                 </div>

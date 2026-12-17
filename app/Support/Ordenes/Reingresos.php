@@ -111,6 +111,7 @@ final class Reingresos
                 'user_id' => $usuario->id,
                 'observacion' => self::PREFIJO." N.º {$numero} ({$situacion}): {$motivo}",
             ]);
+            ClienteInformado::alCambiarEstado($orden, 'recibido');
             RelojOrden::alCambiarEstado($orden, 'recibido');
             EventosNegocio::estadoCambiado($orden, $anterior, 'recibido', $usuario);
             Notificaciones::alReingresar($orden, $cambio, $usuario);

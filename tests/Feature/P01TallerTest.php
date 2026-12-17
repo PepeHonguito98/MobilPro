@@ -271,7 +271,7 @@ test('filtros del tablero: sin asignar, a mi cargo, de otros', function () {
         ->and($ids('todas'))->toBe(collect([$libre->id, $mia->id, $ajena->id])->sort()->values()->all());
 });
 
-test('el patrón lo ve el técnico sin pedir contraseña (queda registrado); el PIN sigue protegido; no sale en el comprobante', function () {
+test('el patrón y el PIN los ve el técnico sin pedir contraseña (queda registrado); no salen en el comprobante', function () {
     $o = e17Orden($this->vendedor, ['desbloqueo' => 'patron', 'credencial_valor' => '1-5-9-6', 'credencial_consentimiento' => true]);
     p01Como($this->tecnico)->postJson(route('panel.ordenes.credencial.ver', $o))->assertOk()->assertJsonPath('credencial_valor', '1-5-9-6');
     expect($o->credencial()->first()->valor)->toBe('1-5-9-6')
@@ -280,14 +280,16 @@ test('el patrón lo ve el técnico sin pedir contraseña (queda registrado); el 
     expect($comprobante)->not->toContain('1-5-9-6');
 
     $pin = e17Orden($this->vendedor, ['desbloqueo' => 'pin', 'credencial_valor' => '482915', 'credencial_consentimiento' => true]);
-    p01Como($this->tecnico)->postJson(route('panel.ordenes.credencial.ver', $pin))->assertForbidden();
+    p01Como($this->tecnico)->postJson(route('panel.ordenes.credencial.ver', $pin))->assertOk()->assertJsonPath('credencial_valor', '482915');
+    expect(p01Como($this->vendedor)->get(route('panel.ordenes.comprobante', [$pin, 'recepcion']))->getContent())->not->toContain('482915');
 
-    // El técnico puede registrar un patrón (no un PIN).
+    // El técnico puede registrar un patrón o un PIN.
     $sin = p01SinPrecio();
     p01Como($this->tecnico)->post(route('panel.ordenes.credencial.store', $sin), ['metodo' => 'patron', 'credencial_valor' => '2-5-8-9', 'credencial_consentimiento' => true])
         ->assertSessionHasNoErrors();
     p01Como($this->tecnico)->post(route('panel.ordenes.credencial.store', $sin), ['metodo' => 'pin', 'credencial_valor' => '1234', 'credencial_consentimiento' => true])
-        ->assertForbidden();
+        ->assertSessionHasNoErrors();
+    expect($sin->credencial()->first()->valor)->toBe('1234');
 });
 
 test('modelo a confirmar: se recibe sin el modelo exacto, sin pedir alta en el catálogo, y se confirma después', function () {

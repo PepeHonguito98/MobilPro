@@ -12,7 +12,7 @@ use App\Support\Avatar\Gastos;
 use App\Support\Avatar\ModoAvatar;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
-use App\Support\Demo\ModoDemo;
+use App\Support\Demo\Entorno;
 use App\Support\Esquema\DivisasDinero;
 use App\Support\Estadisticas\Periodo;
 use App\Support\Finanzas\Divisas;
@@ -73,7 +73,7 @@ class GastoController extends Controller
             'divisas' => DivisasDinero::migrada() ? Divisas::opciones() : [],
             'ahora' => now(CuentaCorriente::ZONA)->format('Y-m-d\TH:i'),
             'alicuotas' => Desglose::opciones(),
-            'demo' => ModoDemo::activo(),
+            'demo' => Entorno::dePrueba(),
         ]);
     }
 

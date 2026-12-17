@@ -79,7 +79,7 @@ test('solo el Programador cambia de entorno', function (string $rol) {
     PreparadorDemo::preparar();
     $u = e17Usuario($rol);
 
-    $this->actingAs($u)->put(route('panel.ajustes.simulacion'), ['activa' => true])->assertForbidden();
+    $this->actingAs($u)->put(route('panel.ajustes.simulacion'), ['alcance' => 'propio', 'entorno' => 'demo'])->assertForbidden();
     expect($u->fresh()->enSimulacion())->toBeFalse();
 
     // Una preferencia vieja tampoco lo pasa a la demo.
@@ -93,7 +93,7 @@ test('el selector aparece según el rol verdadero y el cambio queda auditado en 
         ->assertInertia(fn (Assert $p) => $p->where('entorno', ['clave' => 'produccion', 'puede_cambiar' => true])->where('modo_simulacion.disponible', true));
     $sesion = session()->getId();
 
-    $this->actingAs($this->admin)->put(route('panel.ajustes.simulacion'), ['activa' => true])->assertRedirect(route('panel.ajustes.preferencias'));
+    $this->actingAs($this->admin)->put(route('panel.ajustes.simulacion'), ['alcance' => 'propio', 'entorno' => 'demo'])->assertRedirect(route('panel.ajustes.preferencias'));
 
     expect(session()->getId())->not->toBe($sesion)
         ->and(Auditoria::where('accion', 'entorno.cambio')->sole()->despues)->toBe(['entorno' => 'demo']);
@@ -103,7 +103,7 @@ test('el selector aparece según el rol verdadero y el cambio queda auditado en 
 
 test('con Inertia el cambio de entorno recarga la aplicación entera', function () {
     PreparadorDemo::preparar();
-    $this->actingAs($this->admin)->put(route('panel.ajustes.simulacion'), ['activa' => true], ['X-Inertia' => 'true'])
+    $this->actingAs($this->admin)->put(route('panel.ajustes.simulacion'), ['alcance' => 'propio', 'entorno' => 'demo'], ['X-Inertia' => 'true'])
         ->assertStatus(409)->assertHeader('X-Inertia-Location', route('panel.ajustes.preferencias'));
 });
 
@@ -131,7 +131,7 @@ test('si la base DEMO no está disponible no se pasa a la real: se rechaza el pe
 
     // Y se puede volver a PRODUCCIÓN.
     $this->actingAs($u)->get(route('panel.ajustes.preferencias'))->assertOk();
-    $this->actingAs($u)->put(route('panel.ajustes.simulacion'), ['activa' => false])->assertSessionHasNoErrors();
+    $this->actingAs($u)->put(route('panel.ajustes.simulacion'), ['alcance' => 'propio', 'entorno' => 'produccion'])->assertSessionHasNoErrors();
     expect($u->fresh()->enSimulacion())->toBeFalse();
 });
 

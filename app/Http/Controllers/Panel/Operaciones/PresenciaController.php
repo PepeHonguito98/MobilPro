@@ -5,7 +5,7 @@ namespace App\Http\Controllers\Panel\Operaciones;
 use App\Http\Controllers\Controller;
 use App\Support\Actividad\CentroOperaciones;
 use App\Support\Actividad\Presencia;
-use App\Support\Demo\ModoDemo;
+use App\Support\Demo\Entorno;
 use App\Support\Notificaciones\Notificaciones;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -27,7 +27,7 @@ class PresenciaController extends Controller
             'inactivo_ms' => ['nullable', 'integer', 'min:0'],
         ]);
         $usuario = $request->user();
-        $vigente = Presencia::latido($usuario, $request->session()->getId(), $datos, ModoDemo::activo());
+        $vigente = Presencia::latido($usuario, $request->session()->getId(), $datos, Entorno::dePrueba());
 
         if (! $vigente) {
             // Nadie usó MobilPro durante el tiempo de vida de la sesión: se cierra como
@@ -43,7 +43,7 @@ class PresenciaController extends Controller
         // para quien puede ver la actividad.
         $contadores = $usuario->can('actividad.ver')
             ? CentroOperaciones::contadores($usuario)
-            : ['alertas_sin_leer' => 0, 'ultimo_id' => 0, 'conectados' => 0, 'demo' => ModoDemo::activo()];
+            : ['alertas_sin_leer' => 0, 'ultimo_id' => 0, 'conectados' => 0, 'demo' => Entorno::dePrueba()];
 
         // Tarea 23: la campanita es de todos los que ven órdenes.
         $contadores['notificaciones_sin_leer'] = Notificaciones::sinLeer($usuario);

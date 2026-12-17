@@ -3,6 +3,7 @@
 /**
  * Repuestos de la orden: pedido para pruebas (sale del stock, no cuenta en el costo), confirmarlo, devolverlo o darlo
  * de baja (no vuelve al stock ni cuenta en el costo), y el costo del repuesto fuera del inventario.
+ * Los del inventario cuentan por su precio de venta (decisión del propietario, diciembre de 2026), no por su costo.
  */
 
 use App\Models\ArticuloInventario;
@@ -48,13 +49,13 @@ test('pedido para pruebas: sale del stock, no cuenta en el costo; al confirmarlo
     rpComo($this->admin)->post(route('panel.ordenes.repuestos.confirmar', [$this->orden, $r]))->assertSessionHasNoErrors();
     expect($r->fresh()->estado)->toBe('usado')
         ->and($this->modulo->fresh()->stock)->toBe(4)
-        ->and(rpCosto($this->orden))->toBe('6000.00');
+        ->and(rpCosto($this->orden))->toBe('25000.00');
 
     // No se confirma dos veces.
     rpComo($this->admin)->post(route('panel.ordenes.repuestos.confirmar', [$this->orden, $r]))->assertSessionHasErrors('repuesto');
     rpComo($this->admin)->get(route('panel.ordenes.show', $this->orden))->assertInertia(fn ($p) => $p
-        ->where('orden.costo_repuestos', ['total' => '6000.00', 'completo' => true])
-        ->where('orden.repuestos.0.costo_unitario', '6000.00'));
+        ->where('orden.costo_repuestos', ['total' => '25000.00', 'completo' => true])
+        ->where('orden.repuestos.0.costo_unitario', '25000.00'));
 });
 
 test('en prueba que no funciona: devolver reintegra el stock; dar de baja no, pide motivo y no cuenta en el costo', function () {
@@ -84,23 +85,25 @@ test('en prueba que no funciona: devolver reintegra el stock; dar de baja no, pi
 test('un repuesto registrado también se puede dar de baja y deja de contar en el costo', function () {
     rpPedir(['articulo_inventario_id' => $this->modulo->id])->assertSessionHasNoErrors();
     $r = $this->orden->repuestos()->sole();
-    expect(rpCosto($this->orden))->toBe('6000.00');
+    expect(rpCosto($this->orden))->toBe('25000.00');
 
     rpComo($this->admin)->post(route('panel.ordenes.repuestos.baja', [$this->orden, $r]), ['motivo' => 'Se rompió al instalarlo'])->assertSessionHasNoErrors();
     expect(rpCosto($this->orden))->toBe('0.00')->and($this->modulo->fresh()->stock)->toBe(4);
 });
 
-test('el costo del repuesto fuera del inventario se guarda con permiso; sin ver importes ni costos se ignora', function () {
+test('el costo del repuesto fuera del inventario lo carga también el técnico; sin ver importes no se envía', function () {
     rpPedir(['descripcion' => 'Flex de carga (comprado afuera)', 'costo' => '3500,50'])->assertSessionHasNoErrors();
     rpPedir(['descripcion' => 'Otro flex', 'costo' => 'mucho'])->assertSessionHasErrors('costo');
     expect(rpCosto($this->orden))->toBe('3500.50');
 
     $tecnico = e17Usuario('tecnico');
     rpPedir(['descripcion' => 'Tornillo', 'costo' => '999'], $tecnico)->assertSessionHasNoErrors();
-    expect($this->orden->repuestos()->where('descripcion', 'Tornillo')->value('costo_unitario'))->toBeNull()
-        ->and(rpCosto($this->orden))->toBe('3500.50');
+    expect($this->orden->repuestos()->where('descripcion', 'Tornillo')->value('costo_unitario'))->toEqual(999)
+        ->and(rpCosto($this->orden))->toBe('4499.50');
+    rpComo($tecnico)->get(route('panel.ordenes.show', $this->orden))->assertInertia(fn ($p) => $p
+        ->where('orden.costo_repuestos', ['total' => '4499.50', 'completo' => true]));
 
-    rpComo($tecnico)->get(route('panel.ordenes.show', $this->orden))->assertOk()->assertInertia(fn ($p) => $p
+    rpComo(e17Usuario('asistente'))->get(route('panel.ordenes.show', $this->orden))->assertOk()->assertInertia(fn ($p) => $p
         ->where('orden.costo_repuestos', null)
         ->where('orden.repuestos.0.costo_unitario', null));
 });
@@ -131,7 +134,7 @@ test('guardar deja los repuestos en la orden sin terminarla: stock y costo en el
     expect($this->orden->fresh()->estado)->toBe('en_diagnostico')
         ->and($this->modulo->fresh()->stock)->toBe(3)
         ->and(InventarioMovimiento::query()->where('origen_type', 'orden_repuesto')->count())->toBe(1)
-        ->and(rpCosto($this->orden))->toBe('13500.50');
+        ->and(rpCosto($this->orden))->toBe('51500.50');
     rpComo($this->admin)->get(route('panel.ordenes.show', $this->orden))->assertInertia(fn ($p) => $p->has('orden.repuestos', 2)
         ->where('orden.repuestos.0.estado', 'usado')->where('orden.repuestos.1.externo', true));
 });

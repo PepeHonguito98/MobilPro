@@ -127,11 +127,11 @@ function e16bSinRastros(TestResponse $r, string $donde): void
 
 // ------------------------------------------------------------------ Capacidades
 
-test('solo socio, vendedor y admin tienen las capacidades de precios e importes', function () {
-    foreach (['admin' => true, 'socio' => true, 'vendedor' => true, 'tecnico' => false, 'asistente' => false] as $quien => $ve) {
+test('precios del inventario: socio, vendedor y admin; importes de las órdenes: también el técnico', function () {
+    foreach (['admin' => [true, true], 'socio' => [true, true], 'vendedor' => [true, true], 'tecnico' => [false, true], 'asistente' => [false, false]] as $quien => [$precios, $importes]) {
         $u = $this->{$quien}->fresh();
-        expect($u->can('inventario.precios'))->toBe($ve, "{$quien} inventario.precios")
-            ->and($u->can('ordenes.importes'))->toBe($ve, "{$quien} ordenes.importes");
+        expect($u->can('inventario.precios'))->toBe($precios, "{$quien} inventario.precios")
+            ->and($u->can('ordenes.importes'))->toBe($importes, "{$quien} ordenes.importes");
     }
 });
 
@@ -182,7 +182,7 @@ test('socio, vendedor y admin siguen viendo los precios de inventario, equipos y
 
 // ------------------------------------------------------------------ Órdenes
 
-test('técnico y asistente no reciben importes en listado, ficha ni comprobantes de órdenes', function () {
+test('el asistente no recibe importes en listado, ficha ni comprobantes de órdenes', function () {
     $o = e16bOrdenEntregada();
     // La entrega del asistente guardó los importes correctos (la operación no cambió).
     expect($o->estado)->toBe('entregado')
@@ -190,7 +190,7 @@ test('técnico y asistente no reciben importes en listado, ficha ni comprobantes
         ->and($o->entrega->importe_pagado)->toBe('12345.00')
         ->and($o->entrega->saldo_pendiente)->toBe('35432.00');
 
-    foreach (['tecnico', 'asistente'] as $quien) {
+    foreach (['asistente'] as $quien) {
         $u = $this->{$quien};
 
         $r = e16bComo($u)->get(route('panel.ordenes.index', ['estado' => 'entregado']))->assertOk()
@@ -229,7 +229,7 @@ test('técnico y asistente no reciben importes en listado, ficha ni comprobantes
     }
 });
 
-test('socio, vendedor y admin siguen recibiendo los importes de las órdenes', function () {
+test('socio, vendedor, técnico y admin reciben los importes de las órdenes', function () {
     $o = e16bOrdenEntregada();
     // Control del rastreo: con permiso, los mismos importes sí aparecen en la respuesta.
     $texto = e16bTexto(e16bComo($this->socio)->get(route('panel.ordenes.show', $o)));
@@ -237,7 +237,7 @@ test('socio, vendedor y admin siguen recibiendo los importes de las órdenes', f
         expect(str_contains($texto, $importe))->toBeTrue("falta {$importe}");
     }
 
-    foreach (['socio', 'vendedor', 'admin'] as $quien) {
+    foreach (['socio', 'vendedor', 'tecnico', 'admin'] as $quien) {
         $u = $this->{$quien};
         e16bComo($u)->get(route('panel.ordenes.index', ['estado' => 'entregado']))->assertOk()
             ->assertInertia(fn (Assert $p) => $p->where('ver_importes', true)->where('ordenes.data.0.cotizacion.total', '47777.00')

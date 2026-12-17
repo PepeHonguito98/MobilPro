@@ -29,6 +29,9 @@ final class Excedente
 
     public const A_CUENTA = 'a_cuenta';
 
+    /** Solo en la entrega de una orden (PagosOrden): la orden pasa a valer lo que se cobró. No es un destino del dinero. */
+    public const CORREGIR_PRECIO = 'corregir_precio';
+
     public const DESTINOS = [self::VUELTO => 'Vuelto en efectivo', self::A_CUENTA => 'A cuenta del cliente'];
 
     /**

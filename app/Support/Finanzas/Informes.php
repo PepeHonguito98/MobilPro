@@ -120,8 +120,8 @@ final class Informes
         $entregas = DB::table('orden_entregas')->whereBetween('fecha', [Indicadores::utc($ini), Indicadores::utc($fin)]);
         $ordenes = (clone $entregas)->select('orden_id');
         $rep = DB::table('orden_repuestos')->whereIn('orden_id', $ordenes)->where('estado', 'usado')->where('cantidad', '>', 0)
-            ->selectRaw('COALESCE(SUM(CASE WHEN costo_unitario IS NOT NULL THEN costo_unitario * cantidad ELSE 0 END), 0) AS costo')
-            ->selectRaw('COUNT(DISTINCT CASE WHEN costo_unitario IS NULL THEN orden_id END) AS sin_costo')->first();
+            ->selectRaw('COALESCE(SUM(COALESCE('.Costos::SQL_REPUESTO.', 0) * cantidad), 0) AS costo')
+            ->selectRaw('COUNT(DISTINCT CASE WHEN '.Costos::SQL_REPUESTO.' IS NULL THEN orden_id END) AS sin_costo')->first();
         $otros = Dinero::normalizar((string) (DB::table('orden_costos')->whereIn('orden_id', $ordenes)->sum('importe') ?: '0'));
         $o = $acum();
         $o['cantidad'] = (clone $entregas)->count();

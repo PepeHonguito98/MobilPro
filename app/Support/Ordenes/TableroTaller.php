@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
 use App\Support\Esquema\Correcciones;
+use App\Support\Esquema\MejorasOrdenes;
 use App\Support\Permisos\DatosEconomicos;
 use App\Support\Permisos\VistaPreviaRol;
 use Illuminate\Database\Eloquent\Builder;
@@ -67,7 +68,8 @@ final class TableroTaller
         return OrdenReparacion::query()
             ->select('ordenes_reparacion.*')->selectSub($ultima, 'cotizacion_estado')
             ->with(['dispositivo.marca:id,nombre', 'tecnico:id,name', 'responsable:id,name', 'tiposTrabajo:id,nombre,tipos_trabajo.detalle',
-                ...(Correcciones::migrada() ? ['tramosReloj'] : [])])
+                ...(Correcciones::migrada() ? ['tramosReloj'] : []),
+                ...(MejorasOrdenes::migrada() ? ['pausaAbierta', 'informadoPor:id,name'] : [])])
             ->whereIn('estado', self::estados())
             // Etapa 18: primero la posición manual, después la prioridad y la fecha pactada.
             ->orderByRaw('CASE WHEN posicion IS NULL THEN 1 ELSE 0 END')->orderBy('posicion')
@@ -187,6 +189,9 @@ final class TableroTaller
             'responsable' => $o->responsable_id ? ['id' => $o->responsable_id, 'nombre' => $o->responsable?->name] : null,
             'situacion' => $o->tecnico_id === null ? 'Sin asignar'
                 : ($usuario !== null && $o->tecnico_id === $usuario->id ? 'A tu cargo' : 'De '.($o->tecnico?->name ?? 'otro usuario')),
+            'puede_liberar' => $usuario !== null && Tecnicos::muestraLiberar($o, $usuario),
+            'pausa' => Pausas::paraMostrar($o),
+            'cliente_informado' => $usuario !== null ? ClienteInformado::paraMostrar($o, $usuario) : null,
             'disponible' => $o->tecnico_id === null && in_array($o->estado, Tecnicos::ESTADOS_TOMABLES, true),
             // Correcciones funcionales: tiempo desde la toma y tiempo trabajado (reloj automático).
             'reloj' => collect(RelojOrden::resumen($o, false))->only(['toma', 'toma_iso', 'corriendo', 'en_espera', 'transcurrido', 'trabajado', 'desde_iso', 'en_vivo', 'automatico'])->all(),
@@ -227,8 +232,8 @@ final class TableroTaller
         $activas = self::consulta()->where('tecnico_id', $tecnico->id)->limit(self::LIMITE)->get();
         // Cómo llegó cada orden: la última asignación hacia este técnico.
         $origen = OrdenAsignacion::query()->whereIn('orden_id', $activas->pluck('id'))->where('tecnico_id', $tecnico->id)
-            ->whereIn('accion', ['asignar', 'tomar'])->orderBy('id')->get(['orden_id', 'accion'])->pluck('accion', 'orden_id');
-        $tarjetas = $activas->map(fn (OrdenReparacion $o) => self::tarjeta($o, $tecnico) + ['origen' => $origen[$o->id] ?? 'asignar']);
+            ->whereIn('accion', ['asignar', 'tomar', 'traspasar'])->orderBy('id')->get(['orden_id', 'accion'])->pluck('accion', 'orden_id');
+        $tarjetas = $activas->map(fn (OrdenReparacion $o) => self::tarjeta($o, $tecnico) + ['origen' => ($origen[$o->id] ?? null) === 'tomar' ? 'tomar' : 'asignar']);
 
         $finalizadas = OrdenReparacion::query()
             ->with(['dispositivo.marca:id,nombre', 'tecnico:id,name', 'tiposTrabajo:id,nombre,tipos_trabajo.detalle'])

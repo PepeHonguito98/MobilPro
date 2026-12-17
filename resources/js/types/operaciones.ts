@@ -55,6 +55,8 @@ export type OpcionesOrden = {
 /** Etapa 15: opciones del alta rápida de órdenes. */
 export type OpcionesRecepcion = OpcionesOrden & {
     encendido_recepcion: Opcion[];
+    /** La base admite «Acepta riesgos de apagado». */
+    riesgo_apagado?: boolean;
     elementos: Opcion[];
     precio_modalidades: Opcion[];
     medios_pago?: Opcion[];
@@ -78,6 +80,12 @@ export type TipoTrabajoOpcion = Opcion & { grupo?: string; detalle?: string | nu
 export type DetalleTrabajo = { texto: string; opciones: Record<string, string> | null };
 
 export type { Opcion };
+
+/** Pausa abierta de una orden (App\Support\Ordenes\Pausas). */
+export type PausaOrden = { motivo: string; texto: string; detalle: string | null; desde: string };
+
+/** Marca «Cliente informado» (null = no corresponde en el estado de la orden). */
+export type ClienteInformado = { puede: boolean; fecha: string | null; usuario: string | null };
 
 export type OrdenFila = {
     id: number;
@@ -106,6 +114,11 @@ export type OrdenFila = {
     precio?: string | null;
     /** P01 v3: sin_reparacion = se entregó sin reparar (venía de «Sin reparación» o «Cancelado»). */
     entregada?: { fecha: string; medios: string[]; sin_reparacion?: boolean } | null;
+    puede_liberar?: boolean;
+    pausa?: PausaOrden | null;
+    cliente_informado?: ClienteInformado | null;
+    /** null = la base todavía no lo tiene. */
+    acepta_riesgo_apagado?: boolean | null;
 };
 
 /** Indicador del panel de órdenes (etapa 13: exactamente cuatro grupos). */
@@ -121,9 +134,6 @@ export type CredencialOrden = {
     eliminada_el: string | null;
     motivo_eliminacion: string | null;
     puede_ver: boolean;
-    /** P01: el patrón se ve sin volver a escribir la contraseña. */
-    sin_confirmacion?: boolean;
-    puede_registrar_patron?: boolean;
     accesos: { accion: string; usuario: string; fecha: string | null }[];
 };
 
@@ -288,6 +298,14 @@ export type OrdenDetalle = OrdenFila & {
     control_calidad?: ControlCalidadOrden;
     requisitos?: { lista: string[]; cotizar: string[]; sin_reparacion_posible: boolean };
     puede_tomar?: boolean;
+    /** Pausar, retomar, pasar a otro técnico y riesgo de apagado (null = la base todavía no lo tiene). */
+    seguimiento?: {
+        puede_pausar: boolean;
+        puede_retomar: boolean;
+        puede_traspasar: boolean;
+        puede_riesgo: boolean;
+        motivos: { valor: string; texto: string }[];
+    } | null;
     /** P01. */
     p01?: TrabajoTecnicoOrden;
     /** Etapa 22 (null si la base no está migrada). */
@@ -386,6 +404,8 @@ export type OrdenDetalle = OrdenFila & {
     proveedor_repuesto?: boolean;
     /** Costo de los repuestos registrados (solo «usado»); null para quien no ve importes ni costos. */
     costo_repuestos?: { total: string; completo: boolean } | null;
+    /** Costo de la orden y aviso con su precio vigente; null para quien no ve importes. */
+    margen?: { costo: string | null; faltan: string[]; vigente: AvisoDeMargen | null } | null;
     repuestos: {
         id: number;
         descripcion: string;
@@ -400,7 +420,10 @@ export type OrdenDetalle = OrdenFila & {
         proveedor?: string | null;
         /** P01 v3: repuesto que no salió del inventario (no descuenta stock) y su costo unitario. */
         externo?: boolean;
+        /** Lo que cuenta en la orden: precio de venta si es del inventario, costo si se compró afuera. */
         costo_unitario?: string | null;
+        /** Plata apartada para reponer el módulo (solo con «modulos.apartar»). */
+        fondo?: 'por_apartar' | 'apartado' | 'repuesto' | 'revisar' | null;
     }[];
     pruebas: {
         id: number;
@@ -527,7 +550,17 @@ export type VentaFila = {
     medios: string[];
 };
 
+/** Aviso de costo (App\Support\Finanzas\Margen). Costo y margen en null: sin registro o sin permiso para verlos. */
+export type AvisoDeMargen = {
+    estado: 'rojo' | 'verde' | 'justo' | 'sin_registro';
+    costo: string | null;
+    margen: string | null;
+    faltan: string[];
+};
+
 export type VentaDetalle = VentaFila & {
+    /** Aviso con el costo guardado en la venta (null = anulada o devuelta por completo). */
+    margen?: AvisoDeMargen | null;
     /** Transferencias cobradas en la venta (llegó, sin confirmar, confirmada, no llegó). */
     transferencias?: TransferenciaFila[];
     /** Etapa 3A: desglose neto / impuesto / total (vacío = no discriminado). */

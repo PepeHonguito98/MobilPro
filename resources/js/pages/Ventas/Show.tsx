@@ -11,6 +11,7 @@ import { route } from 'ziggy-js';
 import { AvisoExito, Campo, Modal, botonPeligro, botonPrimario, botonSecundario, inputClase } from '@/components/clientes/ui';
 import AsistenteDevolucion from '@/components/ventas/AsistenteDevolucion';
 import { BotonAvatar } from '@/components/avatar/Avatar';
+import AvisoMargen from '@/components/finanzas/AvisoMargen';
 import { cuentaElegida, DatosTransferencia, opcionesCuenta } from '@/components/finanzas/LineasPago';
 import { faltaLlegada, ListaTransferencias, LlegadaTransferencia, MEDIO_TRANSFERENCIA } from '@/components/finanzas/LlegadaTransferencia';
 import type { Llegada } from '@/components/finanzas/LlegadaTransferencia';
@@ -215,6 +216,7 @@ export default function Show({
                             </>
                         )}
                     </dl>
+                    <AvisoMargen margen={venta.margen} className="mt-3 ml-auto max-w-xs" />
                     {venta.observaciones && <p className="mt-3 text-sm whitespace-pre-line text-gray-600">{venta.observaciones}</p>}
                 </section>
 

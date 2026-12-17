@@ -77,6 +77,17 @@ export function OpcionesAvanzadas({ campos, porSerie, errorAcceso }: Props) {
                         </div>
                         <p className="mt-2 text-xs font-medium text-amber-700">⚠ Esta acción implica responsabilidades.</p>
                         {err.estado_encendido && <p className="mt-1 text-xs text-red-500">{err.estado_encendido}</p>}
+                        {opciones.riesgo_apagado && (
+                            <label className="mt-3 flex cursor-pointer items-center gap-2 text-sm font-medium text-gray-700">
+                                <input
+                                    type="checkbox"
+                                    checked={data.acepta_riesgo_apagado}
+                                    onChange={(e) => poner('acepta_riesgo_apagado', e.target.checked)}
+                                    className="size-4 accent-amber-600"
+                                />
+                                Acepta riesgos de apagado
+                            </label>
+                        )}
                     </div>
                 </div>
             </Bloque>

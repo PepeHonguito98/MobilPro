@@ -84,8 +84,8 @@ type Props = {
     identificaciones?: Record<string, string>;
     medios_pago: MedioPagoAjuste[];
     recargos_disponibles: boolean;
-    /** Base de los medios de pago que se editan: la demo con la simulación activa. */
-    medios_base?: 'real' | 'demo';
+    /** Base de los medios de pago que se editan: aquella en la que se trabaja. */
+    medios_base?: 'real' | 'demo' | 'prueba';
     negocio: DatosNegocio;
     telefonos: ReglasTelefonos;
     demo_disponible: boolean;
@@ -305,7 +305,7 @@ function MediosPagoAjustes({
     medios: MedioPagoAjuste[];
     puede: boolean;
     recargos: boolean;
-    base: 'real' | 'demo';
+    base: 'real' | 'demo' | 'prueba';
 }) {
     const nuevo = useForm({ nombre: '' });
     const activos = medios.filter((m) => m.activo).length;
@@ -316,9 +316,9 @@ function MediosPagoAjustes({
             abierta={false}
             resumen={`${activos} activos de ${medios.length}`}
         >
-            {base === 'demo' && (
+            {base !== 'real' && (
                 <p className="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">
-                    Entorno DEMO: estos son los medios de pago y recargos de la base demo. Los de la base real no se modifican.
+                    Estos son los medios de pago y recargos de la base {base === 'demo' ? 'DEMO' : 'PRUEBA'}. Los de la base real no se modifican.
                 </p>
             )}
             <ul className="divide-y divide-gray-100 rounded-lg border border-gray-200">

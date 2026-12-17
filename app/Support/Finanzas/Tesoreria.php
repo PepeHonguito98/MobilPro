@@ -17,6 +17,7 @@ use App\Support\Demo\ModoDemo;
 use App\Support\Esquema\EtapaCCompras;
 use App\Support\Esquema\RetirosMercaderia;
 use App\Support\Impuestos\Desglose;
+use App\Support\Tesoreria\Bolsillo;
 use App\Support\Tesoreria\Compras;
 use App\Support\Tesoreria\Cuentas;
 use App\Support\Tesoreria\Jornadas;
@@ -168,6 +169,9 @@ final class Tesoreria
         if (! in_array($m->tipo, self::MANUALES, true)) {
             throw ValidationException::withMessages(['motivo' => 'Este movimiento se corrige desde su módulo (venta, orden, gasto, proveedor o cuenta corriente).']);
         }
+        if (($bloqueo = Bolsillo::bloqueo($m)) !== null) {
+            throw ValidationException::withMessages(['motivo' => $bloqueo]);
+        }
         if (mb_strlen(trim($motivo)) < 5) {
             throw ValidationException::withMessages(['motivo' => 'Explicá por qué se anula.']);
         }
@@ -268,6 +272,9 @@ final class Tesoreria
             }
             if (mb_strlen(trim($motivo)) < 5) {
                 throw ValidationException::withMessages(['motivo' => 'Explicá por qué se anula.']);
+            }
+            if (HorasPersonal::pagadasCon($g)) {
+                throw ValidationException::withMessages(['motivo' => 'Con este gasto se pagaron horas del personal: el pago se anula desde Personal.']);
             }
             if ($g->movimiento) {
                 Caja::revertir($g->movimiento, 'Anulación del gasto: '.trim($motivo), $u, $g);

@@ -220,15 +220,21 @@ test('con precio fijo al recibir, REPARACIÓN APROBADA no pide otra cotización:
         ->and($c->autorizacion->user_id)->toBe($this->vendedor->id);
 });
 
-test('el técnico carga el diagnóstico pero no el precio (etapa 16B sigue vigente)', function () {
+test('el técnico carga el diagnóstico y el precio, y registra la aprobación del cliente (diciembre de 2026)', function () {
     $o = e17Orden($this->vendedor, ['precio_modalidad' => 'cotizar']);
     p01cComo($this->tecnico)->post(route('panel.ordenes.tomar', $o))->assertSessionHasNoErrors();
     p01cComo($this->tecnico)->post(route('panel.ordenes.diagnostico-precio', $o), ['diagnostico' => 'Batería inflada', 'precio' => '20000'])
-        ->assertSessionHasErrors('precio');
-    p01cComo($this->tecnico)->post(route('panel.ordenes.diagnostico-precio', $o), ['diagnostico' => 'Batería inflada'])->assertSessionHasNoErrors();
-    expect($o->diagnosticos()->sole()->diagnostico)->toBe('Batería inflada')->and($o->cotizaciones()->count())->toBe(0);
-    // Sin permiso de aprobar, la ruta no responde.
-    p01cComo($this->tecnico)->post(route('panel.ordenes.aprobar', $o))->assertForbidden();
+        ->assertSessionHasNoErrors();
+    expect($o->diagnosticos()->sole()->diagnostico)->toBe('Batería inflada')->and((float) $o->cotizaciones()->sole()->getRawOriginal('total'))->toBe(20000.0);
+    p01cComo($this->tecnico)->post(route('panel.ordenes.aprobar', $o), ['medio' => 'telefono'])->assertSessionHasNoErrors();
+    expect($o->cotizaciones()->sole()->estado)->toBe('aprobada');
+
+    // El asistente sigue sin cotizar ni aprobar.
+    $asistente = e17Usuario('asistente');
+    $otra = e17Orden($this->vendedor, ['precio_modalidad' => 'cotizar']);
+    p01cComo($asistente)->post(route('panel.ordenes.diagnostico-precio', $otra), ['diagnostico' => 'Batería inflada', 'precio' => '20000']);
+    p01cComo($asistente)->post(route('panel.ordenes.aprobar', $otra))->assertForbidden();
+    expect($otra->cotizaciones()->count())->toBe(0);
 });
 
 test('el programador trabaja cualquier orden, aunque la tenga otro técnico', function () {

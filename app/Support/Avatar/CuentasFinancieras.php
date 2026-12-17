@@ -9,6 +9,7 @@ use App\Models\CuentaFinanciera;
 use App\Models\MedioPago;
 use App\Support\Clientes\Dinero;
 use App\Support\Demo\Entorno;
+use App\Support\Esquema\PersonalHoras;
 use App\Support\Finanzas\Caja;
 use App\Support\Finanzas\Contabilidad;
 use App\Support\Finanzas\Transferencias;
@@ -112,7 +113,16 @@ final class CuentasFinancieras
             throw ValidationException::withMessages(['destino_id' => "«{$destino->nombre}» ya tiene alguno de los mismos extractos: elegí otra cuenta destino."]);
         }
 
-        return [
+        // Lo mismo con la plata apartada para módulos: deshacerla sería una transferencia de la cuenta a sí misma.
+        $apartados = PersonalHoras::migrada();
+        if ($apartados && DB::table('modulo_apartados')->whereIn('cuenta_origen_id', [$c->id, $destino->id])->whereIn('cuenta_destino_id', [$c->id, $destino->id])->exists()) {
+            throw ValidationException::withMessages(['destino_id' => "Se apartó plata de módulos entre «{$c->nombre}» y «{$destino->nombre}»: elegí otra cuenta destino."]);
+        }
+
+        return ($apartados ? [
+            'apartados de módulos (origen)' => DB::table('modulo_apartados')->where('cuenta_origen_id', $c->id)->update(['cuenta_origen_id' => $destino->id]),
+            'apartados de módulos (destino)' => DB::table('modulo_apartados')->where('cuenta_destino_id', $c->id)->update(['cuenta_destino_id' => $destino->id]),
+        ] : []) + [
             'movimientos de caja' => DB::table('caja_movimientos')->where('cuenta_financiera_id', $c->id)->update(['cuenta_financiera_id' => $destino->id]),
             'acreditaciones (origen)' => DB::table('acreditaciones')->where('cuenta_origen_id', $c->id)->update(['cuenta_origen_id' => $destino->id]),
             'acreditaciones (destino)' => DB::table('acreditaciones')->where('cuenta_destino_id', $c->id)->update(['cuenta_destino_id' => $destino->id]),
@@ -134,9 +144,10 @@ final class CuentasFinancieras
         $propios = DB::table('acreditaciones')->where('cuenta_origen_id', $c->id)->orWhere('cuenta_destino_id', $c->id)->exists()
             || DB::table('extractos')->where('cuenta_financiera_id', $c->id)->exists()
             || DB::table('extracto_lineas')->where('cuenta_financiera_id', $c->id)->exists()
-            || DB::table('cierres_caja')->where('cuenta_financiera_id', $c->id)->exists();
+            || DB::table('cierres_caja')->where('cuenta_financiera_id', $c->id)->exists()
+            || (PersonalHoras::migrada() && DB::table('modulo_apartados')->where('cuenta_origen_id', $c->id)->orWhere('cuenta_destino_id', $c->id)->exists());
         if ($propios) {
-            throw ValidationException::withMessages(['destino_id' => "«{$c->nombre}» tiene acreditaciones, extractos o cierres de caja: elegí a qué cuenta pasarlos."]);
+            throw ValidationException::withMessages(['destino_id' => "«{$c->nombre}» tiene acreditaciones, extractos, cierres de caja o plata apartada para módulos: elegí a qué cuenta pasarlos."]);
         }
 
         return ['movimientos de caja' => DB::table('caja_movimientos')->where('cuenta_financiera_id', $c->id)->update(['cuenta_financiera_id' => null])]

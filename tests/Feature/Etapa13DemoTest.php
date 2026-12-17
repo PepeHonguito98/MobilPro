@@ -147,7 +147,7 @@ test('el modo simulación es por usuario: quien lo activa ve la base demo y el r
     $otro = User::factory()->create();
 
     // Activarlo desde Preferencias.
-    $this->actingAs($this->user)->put(route('panel.ajustes.simulacion'), ['activa' => true])->assertSessionHasNoErrors();
+    $this->actingAs($this->user)->put(route('panel.ajustes.simulacion'), ['alcance' => 'propio', 'entorno' => 'demo'])->assertSessionHasNoErrors();
     expect($this->user->fresh()->enSimulacion())->toBeTrue();
 
     $this->actingAs($this->user)->get(route('panel.clientes.index'))->assertOk()
@@ -162,7 +162,7 @@ test('el modo simulación es por usuario: quien lo activa ve la base demo y el r
 
     // Desactivarlo vuelve a lo real, sin borrar nada.
     auth()->logout();
-    $this->actingAs($this->user)->put(route('panel.ajustes.simulacion'), ['activa' => false]);
+    $this->actingAs($this->user)->put(route('panel.ajustes.simulacion'), ['alcance' => 'propio', 'entorno' => 'produccion']);
     $this->actingAs($this->user)->get(route('panel.clientes.index'))
         ->assertInertia(fn (Assert $p) => $p->where('simulacion.activa', false)->where('clientes.data.0.nombre_completo', 'Cliente Real'));
     expect(ModoDemo::usar(fn () => Cliente::count()))->toBe(1);
@@ -178,12 +178,12 @@ test('en modo simulación las fichas (rutas con {id}) se buscan en la base demo,
         ->assertInertia(fn (Assert $p) => $p->where('simulacion.activa', true)->where('cliente.nombre', 'Solo'));
 
     // Sin simulación, el mismo id no existe.
-    $this->actingAs($this->user)->put(route('panel.ajustes.simulacion'), ['activa' => false]);
+    $this->actingAs($this->user)->put(route('panel.ajustes.simulacion'), ['alcance' => 'propio', 'entorno' => 'produccion']);
     $this->actingAs($this->user)->get(route('panel.clientes.show', $demo->id))->assertNotFound();
 });
 
 test('sin base demo preparada no se puede activar la simulación', function () {
-    $this->actingAs($this->user)->put(route('panel.ajustes.simulacion'), ['activa' => true])->assertSessionHasErrors('activa');
+    $this->actingAs($this->user)->put(route('panel.ajustes.simulacion'), ['alcance' => 'propio', 'entorno' => 'demo'])->assertSessionHasErrors('entorno');
     expect($this->user->fresh()->enSimulacion())->toBeFalse();
 });
 

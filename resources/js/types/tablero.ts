@@ -40,6 +40,9 @@ export type TarjetaOrden = {
     /** P01 v3 (opcionales; se muestran si el servidor los manda): entregada sin reparar y situación de pago. */
     sin_reparacion?: boolean;
     pago?: 'pagada' | 'parcial' | 'deuda' | null;
+    puede_liberar?: boolean;
+    pausa?: import('./operaciones').PausaOrden | null;
+    cliente_informado?: import('./operaciones').ClienteInformado | null;
 };
 
 export type SectoresTaller = Record<'disponibles' | 'en_trabajo' | 'espera' | 'listos' | 'entregados', TarjetaOrden[]>;

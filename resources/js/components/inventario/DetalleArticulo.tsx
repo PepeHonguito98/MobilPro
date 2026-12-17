@@ -15,6 +15,7 @@ import { route } from 'ziggy-js';
 import { Dato } from '@/components/clientes/ui';
 import { usePuede } from '@/lib/permisos';
 import type { ArticuloListado } from '@/types/inventario';
+import BotonEliminarArticulo from '@/components/inventario/EliminarArticulo';
 import { GaleriaArticulo } from '@/components/inventario/FotosArticulo';
 import { FotoFicha } from '@/components/inventario/Unificado';
 import { marcaEnModelo } from '@/lib/nombreEquipo';
@@ -221,6 +222,12 @@ export default function DetalleArticulo({ articulo, volver, onClose, precio, est
                                 >
                                     Cerrar
                                 </button>
+                                <BotonEliminarArticulo
+                                    id={a.id}
+                                    nombre={a.nombre.texto}
+                                    volver={volver}
+                                    className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-red-200 px-4 py-2 text-sm font-medium text-red-700 hover:bg-red-50 sm:mr-auto"
+                                />
                                 {puedeEditar && (
                                     <Link
                                         href={route('panel.inventario.edit', {

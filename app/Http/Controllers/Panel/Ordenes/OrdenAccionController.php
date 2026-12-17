@@ -468,7 +468,8 @@ class OrdenAccionController extends Controller
             'garantia_alcance' => ['nullable', 'string', 'max:2000'],
             'observaciones' => ['nullable', 'string', 'max:2000'],
             'conformidad' => ['accepted'],
-            'excedente' => ['nullable', Rule::in(array_keys(Excedente::DESTINOS))],
+            // Además de vuelto o a cuenta, al entregar se puede corregir el precio de la orden.
+            'excedente' => ['nullable', Rule::in([...array_keys(Excedente::DESTINOS), Excedente::CORREGIR_PRECIO])],
         ], [
             'retirado_por.required' => 'Indicá quién retira el equipo.',
             'conformidad.accepted' => 'Confirmá que el cliente revisó el equipo y está conforme.',

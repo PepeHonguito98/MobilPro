@@ -5,6 +5,7 @@ namespace App\Support\Avatar;
 use App\Models\AvatarIntervencion;
 use App\Models\Socio;
 use App\Support\Demo\Entorno;
+use App\Support\Esquema\PersonalHoras;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -39,6 +40,9 @@ final class Socios
                 }
                 // El modelo prohíbe editar estos registros: excepción del MODO AVATAR, sin tocar importes ni asientos.
                 DB::table('movimientos_socios')->where('socio_id', $s->id)->update(['socio_id' => $destino->id]);
+                if (PersonalHoras::migrada()) {
+                    DB::table('modulo_apartados')->where('socio_id', $s->id)->update(['socio_id' => $destino->id]);
+                }
             }
             try {
                 DB::table('socios')->where('id', $s->id)->delete(); // el modelo prohíbe borrar socios: excepción del MODO AVATAR

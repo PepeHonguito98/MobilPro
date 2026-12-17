@@ -15,7 +15,7 @@ use App\Support\Avatar\MovimientosCaja;
 use App\Support\Avatar\Papelera;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
-use App\Support\Demo\ModoDemo;
+use App\Support\Demo\Entorno;
 use App\Support\Esquema\DivisasDinero;
 use App\Support\Esquema\Etapa1Tesoreria;
 use App\Support\Esquema\EtapaBCaja;
@@ -27,6 +27,7 @@ use App\Support\Finanzas\Indicadores;
 use App\Support\Finanzas\Informes;
 use App\Support\Finanzas\ResumenCaja;
 use App\Support\Finanzas\Tesoreria;
+use App\Support\Tesoreria\Bolsillo;
 use App\Support\Tesoreria\Cuentas;
 use App\Support\Tesoreria\Jornadas;
 use App\Support\Tesoreria\Retiros;
@@ -82,8 +83,10 @@ class CajaController extends Controller
         // Cobros de órdenes eliminadas (papelera) o inexistentes: se marcan para que no pasen por ingresos normales.
         $sinOrden = Huerfanos::ids();
         // Cuentas con su color y saldo actual (tarjetas de arriba y distintivo de cada movimiento).
-        $listaCuentas = $conCuentas ? collect(Cuentas::listar()) : collect();
-        $cuentas = $listaCuentas->keyBy('id');
+        $cuentas = $conCuentas ? collect(Cuentas::listar(conInterna: true))->keyBy('id') : collect();
+        // La interna de los socios nombra sus movimientos, pero en cero no tiene tarjeta.
+        $interna = Bolsillo::id();
+        $listaCuentas = $cuentas->reject(fn (array $c) => $c['id'] === $interna && Dinero::comparar($c['saldo'], '0') === 0)->values();
 
         $pagina = $q->orderByDesc('fecha')->orderByDesc('id')->paginate(40)->withQueryString();
         $estadosAvatar = $avatar ? MovimientosCaja::estados($pagina->getCollection()) : [];
@@ -120,7 +123,7 @@ class CajaController extends Controller
                 ],
                 'venta' => $m->origen_type === $tipoVenta ? ($ventas[(int) $m->origen_id] ?? null) : null,
                 'retiro' => $retiros[$m->id] ?? null,
-                'historico' => (bool) $m->historico, 'sin_orden' => isset($sinOrden[$m->id]), 'anulable' => in_array($m->tipo, Tesoreria::MANUALES, true) && $m->estado() === 'vigente',
+                'historico' => (bool) $m->historico, 'sin_orden' => isset($sinOrden[$m->id]), 'anulable' => in_array($m->tipo, Tesoreria::MANUALES, true) && $m->estado() === 'vigente' && Bolsillo::bloqueo($m) === null,
                 // MODO AVATAR: además, si se puede pasar a otra cuenta del mismo medio (cobros y devoluciones).
                 'avatar' => isset($estadosAvatar[$m->id]) ? $estadosAvatar[$m->id] + [
                     'bloqueo_mover' => $m->estado() === 'vigente' ? CuentasFinancieras::bloqueoMover($m) : 'No está vigente.',
@@ -147,7 +150,7 @@ class CajaController extends Controller
             // Aperturas y cierres de Caja del día en el período (las diferencias ajustadas figuran además como movimientos).
             'jornadas' => Jornadas::registro($filtros['desde'], $filtros['hasta']),
             'ahora' => now(CuentaCorriente::ZONA)->format('Y-m-d\TH:i'),
-            'demo' => ModoDemo::activo(),
+            'demo' => Entorno::dePrueba(),
         ]);
     }
 

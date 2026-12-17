@@ -3,12 +3,14 @@
 namespace App\Support\Ordenes;
 
 use App\Models\OrdenAsignacion;
+use App\Models\OrdenNota;
 use App\Models\OrdenReparacion;
 use App\Models\User;
 use App\Support\Actividad\RegistroActividad;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Demo\ModoDemo;
 use App\Support\Demo\PreparadorDemo;
+use App\Support\Esquema\Etapa22;
 use App\Support\Permisos\Jerarquia;
 use App\Support\Permisos\Permisos;
 use App\Support\Permisos\VistaPreviaRol;
@@ -238,6 +240,61 @@ final class Tecnicos
             .'. Para cambiar el responsable, usá la reasignación.';
     }
 
+    /** ¿Puede dejarla sin técnico? El que la tiene, quien asigna o el superadministrador; nunca una terminada. */
+    public static function puedeLiberar(OrdenReparacion $orden, User $usuario): bool
+    {
+        return $orden->tecnico_id !== null && ! in_array($orden->estado, self::ESTADOS_FINALES, true) && self::disponeDe($orden, $usuario);
+    }
+
+    /** Como puedeLiberar(), pero respeta la vista de trabajo elegida. Solo para armar pantallas. */
+    public static function muestraLiberar(OrdenReparacion $orden, User $usuario): bool
+    {
+        return self::puedeLiberar($orden, $usuario) && ($orden->tecnico_id === $usuario->id || VistaPreviaRol::muestra($usuario, 'ordenes.asignar'));
+    }
+
+    /** ¿Puede pasársela a otro técnico? Las mismas personas que la pueden liberar. */
+    private static function disponeDe(OrdenReparacion $orden, User $usuario): bool
+    {
+        return $orden->tecnico_id === $usuario->id || $usuario->esSuperadmin() || $usuario->can('ordenes.asignar');
+    }
+
+    /**
+     * Pasa la orden a otro técnico: un simple traspaso o contando el trabajo que ya se hizo (queda en las notas y en el
+     * historial de responsables). Quien la recibe tiene que ser de su nivel o menor (Jerarquia).
+     */
+    public static function traspasar(OrdenReparacion $orden, int $nuevoId, User $usuario, ?string $trabajo = null): string
+    {
+        $trabajo = trim((string) $trabajo) !== '' ? trim((string) $trabajo) : null;
+
+        return DB::transaction(function () use ($orden, $nuevoId, $usuario, $trabajo) {
+            $orden = OrdenReparacion::query()->lockForUpdate()->findOrFail($orden->id);
+            if ($orden->tecnico_id === null) {
+                throw ValidationException::withMessages(['tecnico_id' => 'La orden no tiene técnico: se toma o se asigna.']);
+            }
+            if (! self::disponeDe($orden, $usuario)) {
+                throw ValidationException::withMessages(['tecnico_id' => 'Solo podés pasar una orden que tengas vos.']);
+            }
+            if (! in_array($orden->estado, self::ESTADOS_TOMABLES, true)) {
+                throw ValidationException::withMessages(['tecnico_id' => 'La orden ya está terminada: no se pasa a otro técnico.']);
+            }
+            if ($orden->tecnico_id === $nuevoId) {
+                throw ValidationException::withMessages(['tecnico_id' => 'La orden ya la tiene esa persona: elegí otro técnico.']);
+            }
+            $nuevo = self::exigirTecnico($nuevoId);
+            Jerarquia::exigirAsignable($usuario, $nuevo);
+            $anterior = $orden->tecnico_id;
+            $orden->forceFill(['tecnico_id' => $nuevoId])->save();
+            self::historial($orden, 'traspasar', $nuevoId, $anterior, $usuario, $trabajo === null ? null : 'Trabajo realizado: '.$trabajo);
+            if ($trabajo !== null && Etapa22::migrada()) {
+                OrdenNota::create(['orden_id' => $orden->id, 'user_id' => $usuario->id, 'created_at' => now(),
+                    'texto' => mb_substr("Pasó la orden a {$nuevo->name}. Trabajo realizado: {$trabajo}", 0, 2000)]);
+            }
+            RelojOrden::alReasignar($orden, $nuevoId);
+
+            return "Orden {$orden->numero} pasada a {$nuevo->name}.";
+        });
+    }
+
     /**
      * El técnico libera una orden que tiene. P01d: el motivo es opcional; el historial guarda
      * igual usuario, fecha y hora. Quien puede asignar (y el Admin programador) libera cualquiera.
@@ -249,7 +306,7 @@ final class Tecnicos
             if ($orden->tecnico_id === null) {
                 throw ValidationException::withMessages(['orden' => 'La orden no tiene técnico: no hay nada que liberar.']);
             }
-            if ($orden->tecnico_id !== $tecnico->id && ! $tecnico->esSuperadmin() && ! $tecnico->can('ordenes.asignar')) {
+            if (! self::disponeDe($orden, $tecnico)) {
                 throw ValidationException::withMessages(['orden' => 'Solo podés liberar una orden que tengas vos.']);
             }
             $anterior = $orden->tecnico_id;
@@ -305,6 +362,7 @@ final class Tecnicos
             'tomar' => "{$usuario->name} tomó la orden {$orden->numero}",
             'liberar' => "{$usuario->name} liberó la orden {$orden->numero}",
             'quitar' => "Orden {$orden->numero} sin técnico asignado",
+            'traspasar' => "{$usuario->name} pasó la orden {$orden->numero} a {$nombre}",
             default => "Orden {$orden->numero} asignada a {$nombre}",
         }, ['sujeto' => $orden, 'usuario' => $usuario, 'descripcion' => $motivo]);
     }

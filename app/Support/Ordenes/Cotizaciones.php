@@ -167,6 +167,7 @@ final class Cotizaciones
             ]);
             $cotizacion->update(['estado' => $datos['decision']]);
             EventosNegocio::cotizacionDecidida($cotizacion, $orden, $aprobada, $usuario);
+            Pausas::llego($orden, 'cliente', $usuario); // si estaba en pausa esperando esta respuesta
 
             if (! $aprobada) {
                 return;

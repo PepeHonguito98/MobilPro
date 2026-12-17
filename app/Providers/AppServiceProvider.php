@@ -157,16 +157,16 @@ class AppServiceProvider extends ServiceProvider
         Queue::before(function (JobProcessing $e) use (&$anteriores, $colaInicial) {
             $anteriores[] = [DB::getDefaultConnection(), config('queue.default')];
             $entorno = $e->job->payload()['entorno'] ?? null;
-            if ($entorno === Entorno::DEMO) {
-                ModoDemo::entrar();
-            } elseif ($entorno === Entorno::PRODUCCION && ModoDemo::activo()) {
+            if (in_array($entorno, [Entorno::DEMO, Entorno::PRUEBA], true)) {
+                ModoDemo::entrar($entorno);
+            } elseif ($entorno === Entorno::PRODUCCION && Entorno::dePrueba()) {
                 ModoDemo::salir();
                 config(['queue.default' => $colaInicial]);
             }
         });
         $volver = function () use (&$anteriores) {
             if (($anterior = array_pop($anteriores)) !== null) {
-                DB::setDefaultConnection($anterior[0]);
+                ModoDemo::fijarConexion($anterior[0]);
                 config(['queue.default' => $anterior[1]]);
             }
         };

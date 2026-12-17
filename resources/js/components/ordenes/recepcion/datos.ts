@@ -17,6 +17,7 @@ export function datosIniciales(inicial: Inicial, ahora: string, opciones: Opcion
         serie: '',
         identificacion_adicional: '',
         estado_encendido: '',
+        acepta_riesgo_apagado: false,
         observaciones_identificacion: '',
         porta_sim: '',
         chip_memoria: '',

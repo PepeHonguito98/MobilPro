@@ -12,7 +12,7 @@ use App\Models\OrdenSolicitud;
 use App\Models\User;
 use App\Support\Actividad\RegistroActividad;
 use App\Support\Clientes\Dinero;
-use App\Support\Demo\ModoDemo;
+use App\Support\Demo\Entorno;
 use App\Support\Esquema\Correcciones;
 use App\Support\Esquema\Etapa22;
 use App\Support\Permisos\Jerarquia;
@@ -75,7 +75,7 @@ final class DatosProtegidos
     /** Otros campos con historial en orden_cambios (sin protección). */
     public const OTROS = ['tipos_trabajo' => 'Tipos de trabajo', 'fallas' => 'Fallas', 'solicitud' => 'Solicitud', 'nota' => 'Nota',
         // P01 v3: trabajo realizado distinto de lo informado al cliente.
-        'reparacion_trabajo' => 'Trabajo realizado'];
+        'reparacion_trabajo' => 'Trabajo realizado', 'acepta_riesgo_apagado' => 'Acepta riesgos de apagado'];
 
     public static function etiqueta(string $campo): string
     {
@@ -230,7 +230,7 @@ final class DatosProtegidos
 
             return;
         }
-        if (! ModoDemo::activo()) {
+        if (! Entorno::dePrueba()) {
             Auditoria::registrar('orden.cambio', $orden, [$campo => $anterior], [$campo => $nuevo], $motivo, $usuario);
         }
     }

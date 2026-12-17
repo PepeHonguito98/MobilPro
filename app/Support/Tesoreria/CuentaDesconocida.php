@@ -63,12 +63,12 @@ final class CuentaDesconocida
             ->whereIn('c.clave', array_column(self::SISTEMA, 1))->pluck('f.id')->map(fn ($id) => (int) $id)->all();
     }
 
-    /** ¿Es una cuenta del sistema (de cualquier medio)? */
+    /** ¿Es una cuenta del sistema (de cualquier medio, o la interna de lo que ponen los socios)? */
     public static function es(CuentaFinanciera|int|null $cuenta): bool
     {
         $id = $cuenta instanceof CuentaFinanciera ? $cuenta->id : $cuenta;
 
-        return $id !== null && in_array($id, self::ids(), true);
+        return $id !== null && (in_array($id, self::ids(), true) || $id === Bolsillo::id());
     }
 
     /**

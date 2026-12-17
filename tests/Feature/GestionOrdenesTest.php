@@ -190,10 +190,13 @@ test('el vendedor entrega una sola vez y queda registrado quién entregó', func
 
 test('el vendedor no toma, no diagnostica, no repara ni queda como técnico', function () {
     $o = e17Orden($this->admin);
-    foreach ([['panel.ordenes.tomar', []], ['panel.ordenes.liberar', []], ['panel.ordenes.estado', ['estado' => 'en_diagnostico']],
-        ['panel.ordenes.diagnostico', ['diagnostico' => 'Pin dañado']], ['panel.ordenes.lista', []], ['panel.ordenes.cerrar', []], ['panel.ordenes.retomar', []]] as [$ruta, $datos]) {
+    foreach ([['panel.ordenes.tomar', []], ['panel.ordenes.estado', ['estado' => 'en_diagnostico']],
+        ['panel.ordenes.diagnostico', ['diagnostico' => 'Pin dañado']], ['panel.ordenes.lista', []], ['panel.ordenes.cerrar', []]] as [$ruta, $datos]) {
         goPost($this->vendedor, $ruta, $o, $datos)->assertForbidden();
     }
+    // Liberar y retomar llegan al servicio (el vendedor gestiona las órdenes): sin técnico ni pausa no hay nada que hacer.
+    goPost($this->vendedor, 'panel.ordenes.liberar', $o, [])->assertSessionHasErrors('orden');
+    goPost($this->vendedor, 'panel.ordenes.retomar', $o, [])->assertSessionHasErrors('orden');
     goPost($this->vendedor, 'panel.ordenes.diagnostico-precio', $o, ['diagnostico' => 'Pin dañado'])->assertSessionHasErrors('diagnostico');
     auth()->forgetGuards();
     $this->actingAs($this->vendedor)->patch(route('panel.ordenes.datos', $o), ['tecnico_id' => $this->vendedor->id])->assertSessionHasErrors('tecnico_id');

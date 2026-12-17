@@ -8,7 +8,7 @@ use Illuminate\Support\Facades\DB;
 use WeakMap;
 
 /**
- * Barrera del entorno DEMO: mientras se atiende un pedido en DEMO, cualquier escritura en
+ * Barrera de las bases DEMO y PRUEBA: mientras se atiende un pedido en una de ellas, cualquier escritura en
  * la base real se rechaza ANTES de ejecutarse. Solo pasan las tablas técnicas de la cuenta
  * (sesión, caché, presencia) y la auditoría, que viven siempre en la real. Las lecturas
  * siguen permitidas: usuarios, roles y ajustes se leen de ahí.
@@ -76,7 +76,7 @@ final class BarreraReal
         if (! self::$activa || self::permitida($consulta)) {
             return;
         }
-        throw new EscrituraBloqueada('Escritura en la base real bloqueada en el entorno DEMO.');
+        throw new EscrituraBloqueada('Escritura en la base real bloqueada en una base de prueba.');
     }
 
     /** Lectura, o escritura en una tabla técnica. Lo que no se reconoce no se permite. */

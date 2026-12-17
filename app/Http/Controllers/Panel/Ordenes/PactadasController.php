@@ -9,7 +9,7 @@ use App\Models\OrdenSolicitud;
 use App\Models\User;
 use App\Models\UsuarioRol;
 use App\Support\Clientes\CuentaCorriente;
-use App\Support\Demo\ModoDemo;
+use App\Support\Demo\Entorno;
 use App\Support\Ordenes\DatosProtegidos;
 use App\Support\Ordenes\Pactos;
 use App\Support\Ordenes\TableroTaller;
@@ -64,7 +64,7 @@ class PactadasController extends Controller
             'ordenes' => $ordenes->values(),
             'solicitudes' => $solicitudes->values(),
             'opciones' => self::opciones($pactar),
-            'demo' => ModoDemo::activo(),
+            'demo' => Entorno::dePrueba(),
         ]);
     }
 

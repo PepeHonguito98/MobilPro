@@ -18,13 +18,14 @@ import { ModalCuenta, ModalEditarCuenta } from '@/components/finanzas/cuentas/Mo
 import { ModalEditarEntidad, ModalEliminarEntidad, ModalEntidad } from '@/components/finanzas/cuentas/ModalesEntidad';
 import { ModalAcreditar, ModalCierre, ModalTransferir, ModalTraspasoSistema } from '@/components/finanzas/cuentas/ModalesMovimiento';
 import {
+    ModalDevolverSocio,
     ModalEditarSocio,
     ModalEliminarSocio,
     ModalRetiroDesconocida,
     ModalSocio,
     ModalSocioMovimiento,
 } from '@/components/finanzas/cuentas/ModalesSocio';
-import type { Acreditacion, Cierre, Cuenta, Entidad, Medio, MovSocio, Op, SinAsignar, Socio } from '@/components/finanzas/cuentas/tipos';
+import type { Acreditacion, Cierre, Cuenta, DeudaSocio, Entidad, Medio, MovSocio, Op, SinAsignar, Socio } from '@/components/finanzas/cuentas/tipos';
 import { enMoneda } from '@/components/finanzas/Divisa';
 import type { DivisaOpcion } from '@/components/finanzas/Divisa';
 import FlujoEfectivo from '@/components/finanzas/FlujoEfectivo';
@@ -43,6 +44,8 @@ type Props = {
     cuenta_tipos: Op[];
     medios: Medio[];
     socios: Socio[];
+    /** Lo que cada socio puso de su bolsillo y hay que devolverle. */
+    deudas_socios: DeudaSocio[];
     contrapartidas: Op[];
     /** Usuarios activos que todavía no son socios (el socio se elige entre ellos). */
     usuarios_socio: string[];
@@ -81,6 +84,7 @@ export default function Cuentas(p: Props) {
     } | null>(null);
     const [retiro, setRetiro] = useState<Cuenta | null>(null);
     const [traspaso, setTraspaso] = useState(false);
+    const [devolver, setDevolver] = useState<DeudaSocio | null>(null);
     const [eliminarSocio, setEliminarSocio] = useState<Socio | null>(null);
     const [eliminarEntidad, setEliminarEntidad] = useState<Entidad | null>(null);
     const avatarActivo = Boolean(usePage().props.avatar?.activo);
@@ -310,6 +314,31 @@ export default function Cuentas(p: Props) {
                     </ul>
                 </section>
             )}
+
+            {p.deudas_socios.length > 0 && (
+                <section className="mb-4 rounded-2xl border border-gray-200 bg-white">
+                    <h2 className="border-b border-gray-100 px-4 py-3 text-sm font-semibold text-gray-800">Plata de socios a devolver</h2>
+                    <ul className="divide-y divide-gray-100">
+                        {p.deudas_socios.map((d) => (
+                            <li key={d.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-2 text-sm">
+                                <span className="text-gray-800">{d.nombre}</span>
+                                <span className="flex items-center gap-3">
+                                    <strong className="tabular-nums">{moneda(d.importe)}</strong>
+                                    {puede('tesoreria.socios') && Number(d.importe) > 0 && (
+                                        <button type="button" className="text-xs font-medium text-brand-600 hover:underline" onClick={() => setDevolver(d)}>
+                                            Devolver
+                                        </button>
+                                    )}
+                                </span>
+                            </li>
+                        ))}
+                    </ul>
+                    <p className="border-t border-gray-100 px-4 py-2 text-xs text-gray-500">
+                        Lo que pusieron de su bolsillo para módulos u horas del personal y pidieron que se les devuelva.
+                    </p>
+                </section>
+            )}
+            {devolver && <ModalDevolverSocio deuda={devolver} cuentas={opcionesCuentas} onClose={() => setDevolver(null)} />}
 
             <div className="mb-4 grid gap-4 lg:grid-cols-2">
                 <section className="rounded-2xl border border-gray-200 bg-white">

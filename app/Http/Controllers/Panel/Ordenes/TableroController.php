@@ -4,7 +4,7 @@ namespace App\Http\Controllers\Panel\Ordenes;
 
 use App\Http\Controllers\Controller;
 use App\Models\OrdenReparacion;
-use App\Support\Demo\ModoDemo;
+use App\Support\Demo\Entorno;
 use App\Support\Ordenes\SectoresTaller;
 use App\Support\Ordenes\TableroTaller;
 use App\Support\Ordenes\Tecnicos;
@@ -50,7 +50,7 @@ class TableroController extends Controller
             'supervisa' => TableroTaller::muestraSupervision($usuario),
             'tecnicos' => Tecnicos::opciones(),
             'prioridades' => OrdenReparacion::PRIORIDADES,
-            'demo' => ModoDemo::activo(),
+            'demo' => Entorno::dePrueba(),
         ];
 
         if ($vista === 'taller') {

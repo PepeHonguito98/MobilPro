@@ -35,6 +35,7 @@ import { useEffect, useState } from 'react';
 import { route } from 'ziggy-js';
 import { botonPrimario, botonSecundario, Campo, inputClase, inputFiltro, Modal } from '@/components/clientes/ui';
 import CeldaEditable from '@/components/inventario/CeldaEditable';
+import BotonEliminarArticulo from '@/components/inventario/EliminarArticulo';
 import DetalleArticulo from '@/components/inventario/DetalleArticulo';
 import Ganancia from '@/components/inventario/Ganancia';
 import MenuInventario from '@/components/inventario/MenuInventario';
@@ -834,6 +835,9 @@ export default function Index({ articulos, marcas, filtros, columnas, categorias
                                                         Editar
                                                     </Link>
                                                 )}
+                                                <span className="ml-1.5 inline-block">
+                                                    <BotonEliminarArticulo id={a.id} nombre={a.nombre.texto} volver={url} />
+                                                </span>
                                             </td>
                                         </tr>
                                     ))}

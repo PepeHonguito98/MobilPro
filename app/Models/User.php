@@ -103,11 +103,10 @@ class User extends Authenticatable implements MustVerifyEmail
     }
 
     /**
-     * Entorno DEMO elegido por este usuario (se guarda en sus preferencias). Solo cuenta si es
-     * Programador: una preferencia vieja de otra persona no la pasa a la base demo.
+     * ¿Trabaja en la base DEMO? (la eligió para su cuenta o es la de todo el sistema: Entorno).
      */
     public function enSimulacion(): bool
     {
-        return (bool) ($this->preferencias['simulacion'] ?? false) && Entorno::puedeCambiar($this);
+        return Entorno::de($this) === Entorno::DEMO;
     }
 }

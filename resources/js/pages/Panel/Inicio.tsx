@@ -3,7 +3,7 @@
  *
  * Etapa 17C: un panel por rol. El servidor (PanelInicio) decide qué bloques recibe cada
  * persona según su rol y sus capacidades; acá solo se dibujan los bloques que llegan.
- * Técnico y asistente nunca reciben importes.
+ * El asistente nunca recibe importes.
  */
 import { Link, router, usePage } from '@inertiajs/react';
 import { AlertTriangle, FlaskConical, Search } from 'lucide-react';
@@ -74,7 +74,7 @@ export default function Inicio({ fecha, panel, demo, retiros_por_rendir = 0 }: P
                 </p>
                 {demo && (
                     <p className="mt-3 flex items-center gap-2 text-sm text-amber-800">
-                        <FlaskConical className="size-4" aria-hidden /> Estás en el entorno DEMO: los datos son ficticios.
+                        <FlaskConical className="size-4" aria-hidden /> Estás en una base de prueba: lo que cargues acá no queda en el sistema real.
                     </p>
                 )}
                 {/* Etapa 16A: una cuenta sin rol no tiene acceso a nada. */}

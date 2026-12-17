@@ -13,7 +13,7 @@ class OrdenAsignacion extends Model
 
     public const UPDATED_AT = null;
 
-    public const ACCIONES = ['asignar' => 'Asignó', 'tomar' => 'Tomó', 'liberar' => 'Liberó', 'quitar' => 'Quitó la asignación'];
+    public const ACCIONES = ['asignar' => 'Asignó', 'tomar' => 'Tomó', 'liberar' => 'Liberó', 'quitar' => 'Quitó la asignación', 'traspasar' => 'Pasó la orden'];
 
     protected $guarded = ['id'];
 

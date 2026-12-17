@@ -29,6 +29,9 @@ import type { FotoDemo } from '@/components/inventario/Unificado';
 import AdminLayout from '@/layouts/AdminLayout';
 import type { DispositivoOpcion, FotoArticulo, MarcaOpcion, ProveedorDeArticulo, ProveedorOpcion } from '@/types/inventario';
 
+/** Un campo numérico se puede vaciar mientras se escribe: si no, el 0 no se puede borrar. */
+const numeroOVacio = (texto: string): number | '' => (texto === '' ? '' : Number(texto));
+
 type ArticuloForm = {
     id: number;
     marca: MarcaOpcion | null;
@@ -101,10 +104,10 @@ export default function Form({
         marca: articulo?.marca ?? (null as MarcaOpcion | null),
         principal: articulo?.principal ?? (null as DispositivoOpcion | null),
         descripcion: articulo?.descripcion ?? '',
-        precio_venta: articulo?.precio_venta ?? 0,
-        stock: articulo?.stock ?? 0,
-        stock_minimo: articulo?.stock_minimo ?? 0,
-        en_camino: articulo?.en_camino ?? 0,
+        precio_venta: (articulo?.precio_venta ?? 0) as number | '',
+        stock: (articulo?.stock ?? 0) as number | '',
+        stock_minimo: (articulo?.stock_minimo ?? 0) as number | '',
+        en_camino: (articulo?.en_camino ?? 0) as number | '',
         activo: articulo?.activo ?? true,
         con_marco: articulo?.con_marco ?? false,
         color: articulo?.color ?? '', // vacío = negro
@@ -125,6 +128,10 @@ export default function Form({
     // Laravel recibe solo ids: marca, modelo principal y compatibles adicionales.
     transform(({ marca, principal, ...d }) => ({
         ...d,
+        // Vacíos al guardar: valen 0 (el precio no: lo pide el servidor).
+        stock: d.stock === '' ? 0 : d.stock,
+        stock_minimo: d.stock_minimo === '' ? 0 : d.stock_minimo,
+        en_camino: d.en_camino === '' ? 0 : d.en_camino,
         marca_id: marca?.id ?? null,
         dispositivo_principal_id: principal?.id ?? null,
         dispositivos: d.dispositivos.map((x) => x.id).filter((id) => id !== principal?.id),
@@ -319,7 +326,7 @@ export default function Form({
                                 min={0}
                                 step="0.01"
                                 value={data.precio_venta}
-                                onChange={(e) => setData('precio_venta', Number(e.target.value))}
+                                onChange={(e) => setData('precio_venta', numeroOVacio(e.target.value))}
                                 className={inputClase}
                             />
                         </Campo>
@@ -328,7 +335,7 @@ export default function Form({
                                 type="number"
                                 min={0}
                                 value={data.stock}
-                                onChange={(e) => setData('stock', Number(e.target.value))}
+                                onChange={(e) => setData('stock', numeroOVacio(e.target.value))}
                                 className={inputClase}
                             />
                         </Campo>
@@ -337,7 +344,7 @@ export default function Form({
                                 type="number"
                                 min={0}
                                 value={data.stock_minimo}
-                                onChange={(e) => setData('stock_minimo', Number(e.target.value))}
+                                onChange={(e) => setData('stock_minimo', numeroOVacio(e.target.value))}
                                 className={inputClase}
                             />
                         </Campo>
@@ -346,7 +353,7 @@ export default function Form({
                                 type="number"
                                 min={0}
                                 value={data.en_camino}
-                                onChange={(e) => setData('en_camino', Number(e.target.value))}
+                                onChange={(e) => setData('en_camino', numeroOVacio(e.target.value))}
                                 className={inputClase}
                             />
                         </Campo>

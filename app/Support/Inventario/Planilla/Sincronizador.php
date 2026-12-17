@@ -5,7 +5,7 @@ namespace App\Support\Inventario\Planilla;
 use App\Models\Ajuste;
 use App\Models\User;
 use App\Support\Clientes\CuentaCorriente;
-use App\Support\Demo\ModoDemo;
+use App\Support\Demo\Entorno;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use RuntimeException;
@@ -55,7 +55,7 @@ final class Sincronizador
      */
     public function enviar(bool $forzar = false): array
     {
-        if (ModoDemo::activo()) {
+        if (Entorno::dePrueba()) {
             throw new RuntimeException('Las planillas de clientes solo se envían desde la base real, nunca desde la demo.');
         }
         $configurados = array_filter(array_keys(GoogleSheets::DOCUMENTOS), fn (string $d) => GoogleSheets::planillaId($d) !== null);
@@ -180,7 +180,7 @@ final class Sincronizador
     /** Encendida pero sin proceso (se reinició la PC): lo inicia de nuevo, como máximo una vez por minuto. */
     public static function reanudar(): void
     {
-        if (ModoDemo::activo() || ! self::encendida() || LanzadorPlanilla::ocupado() || ! Cache::add(self::REANUDADA, true, 60)) {
+        if (Entorno::dePrueba() || ! self::encendida() || LanzadorPlanilla::ocupado() || ! Cache::add(self::REANUDADA, true, 60)) {
             return;
         }
         self::detenida();
@@ -220,7 +220,7 @@ final class Sincronizador
      */
     public static function resumen(): ?array
     {
-        if (ModoDemo::activo()) {
+        if (Entorno::dePrueba()) {
             return null;
         }
         $documentos = [];

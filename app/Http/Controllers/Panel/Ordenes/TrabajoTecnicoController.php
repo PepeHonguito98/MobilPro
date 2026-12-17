@@ -20,7 +20,7 @@ use Illuminate\Validation\Rule;
 
 /**
  * P01 — Acciones del técnico sobre una orden: cerrar (OK / no reparada), falta repuesto,
- * retomar y checklist opcional. Las reglas están en App\Support\Ordenes\TrabajoTecnico.
+ * y checklist opcional. Las reglas están en App\Support\Ordenes\TrabajoTecnico.
  */
 #[Middleware('auth')]
 #[Middleware('verified')]
@@ -141,13 +141,6 @@ class TrabajoTecnicoController extends Controller
         ], ['material.required' => 'Indicá qué repuesto o material falta.']);
 
         return back()->with('success', TrabajoTecnico::faltaRepuesto($orden, $d['material'], $d['nota'] ?? null, $request->user()));
-    }
-
-    public function retomar(Request $request, OrdenReparacion $orden): RedirectResponse
-    {
-        $d = $request->validate(['nota' => ['nullable', 'string', 'max:2000']]);
-
-        return back()->with('success', TrabajoTecnico::retomar($orden, $d['nota'] ?? null, $request->user()));
     }
 
     public function comprobacion(Request $request, OrdenReparacion $orden): RedirectResponse

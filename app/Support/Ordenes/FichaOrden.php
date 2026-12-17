@@ -13,8 +13,10 @@ use App\Models\OrdenCosto;
 use App\Models\OrdenCotizacion;
 use App\Models\OrdenNota;
 use App\Models\OrdenPago;
+use App\Models\OrdenPausa;
 use App\Models\OrdenPrueba;
 use App\Models\OrdenReparacion;
+use App\Models\OrdenRepuesto;
 use App\Models\TipoTrabajo;
 use App\Models\User;
 use App\Models\UsuarioRol;
@@ -26,9 +28,12 @@ use App\Support\Clientes\Dinero;
 use App\Support\Clientes\Telefonos;
 use App\Support\Esquema\Correcciones;
 use App\Support\Esquema\Etapa22;
+use App\Support\Esquema\MejorasOrdenes;
 use App\Support\Esquema\P01Complemento;
 use App\Support\Esquema\P01v3;
 use App\Support\Finanzas\Costos;
+use App\Support\Finanzas\FondoModulos;
+use App\Support\Finanzas\Margen;
 use App\Support\Finanzas\Transferencias;
 use App\Support\Permisos\DatosEconomicos;
 use App\Support\Permisos\Jerarquia;
@@ -51,17 +56,18 @@ final class FichaOrden
     {
         $orden->load(['cliente.contactos', 'cliente.datosFiscales', 'dispositivo.marca', 'dispositivo.codigos', 'recibidoPor:id,name', 'tecnico:id,name',
             'historial.usuario:id,name', 'checklist', 'accesorios', 'diagnosticos.tecnico:id,name', 'cotizaciones.detalles',
-            'cotizaciones.autorizacion.usuario:id,name', 'cotizaciones.usuario:id,name', 'repuestos.usuario:id,name', ...(P01Complemento::migrada() ? ['repuestos.proveedor:id,nombre'] : []), 'pruebas.usuario:id,name',
+            'cotizaciones.autorizacion.usuario:id,name', 'cotizaciones.usuario:id,name', 'repuestos.usuario:id,name', 'repuestos.articulo', ...(P01Complemento::migrada() ? ['repuestos.proveedor:id,nombre'] : []), 'pruebas.usuario:id,name',
             'adjuntos', 'entrega.entregadoPor:id,name', 'tiposTrabajo:id,nombre,activo,detalle']);
         // Etapa 16B: sin "ordenes.importes" no se envían precio, presupuestos, pagos ni
         // importes de entrega (se quitan acá, no en la pantalla).
         $importes = DatosEconomicos::mostrarImportes($usuario);
         $si = fn ($valor) => $importes ? $valor : null;
         $verCostos = $importes || VistaPreviaRol::muestra($usuario, 'finanzas.costos');
+        $verFondo = VistaPreviaRol::muestra($usuario, 'modulos.apartar');
         $totales = CuentaCorriente::totalesDeOrigen($orden);
         $checklist = $orden->checklist->keyBy('item');
 
-        return self::fila($orden, $importes, $totales) + [
+        return self::fila($orden, $importes, $totales, $usuario) + [
             'cliente_id' => $orden->cliente_id,
             'cliente_dado_de_baja' => $orden->cliente->trashed(),
             'contactos' => $orden->cliente->contactos->map(fn (ClienteContacto $c) => Contactos::paraMostrar($c))->values(),
@@ -162,19 +168,23 @@ final class FichaOrden
             ],
             // Complemento P01: ¿se puede indicar el proveedor del repuesto?
             'proveedor_repuesto' => P01Complemento::migrada(),
-            // Costo de los repuestos registrados (solo «usado»; los en prueba o dados de baja no cuentan). Solo para
+            // Valor de los repuestos registrados, a precio de venta (Costos::deRepuesto; solo «usado»; los en prueba o dados de baja no cuentan). Solo para
             // quien ve importes o costos; "completo" = todos tenían costo.
             'costo_repuestos' => $verCostos ? [
-                'total' => $orden->repuestos->where('estado', 'usado')->reduce(fn ($a, $r) => $r->getRawOriginal('costo_unitario') === null ? $a
-                    : Dinero::sumar($a, Dinero::multiplicar(Dinero::normalizar((string) $r->getRawOriginal('costo_unitario')), (string) $r->cantidad)), '0.00'),
-                'completo' => $orden->repuestos->where('estado', 'usado')->every(fn ($r) => $r->getRawOriginal('costo_unitario') !== null),
+                'total' => $orden->repuestos->where('estado', 'usado')->reduce(fn ($a, $r) => ($valor = self::valorRepuesto($r)) === null ? $a
+                    : Dinero::sumar($a, Dinero::multiplicar($valor, (string) $r->cantidad)), '0.00'),
+                'completo' => $orden->repuestos->where('estado', 'usado')->every(fn ($r) => self::valorRepuesto($r) !== null),
             ] : null,
+            // Aviso de costo y margen de contribución, con el precio vigente de la orden.
+            'margen' => $importes ? Margen::deOrden($orden, $totales) : null,
             'repuestos' => $orden->repuestos->map(fn ($r) => [
                 'id' => $r->id, 'descripcion' => $r->descripcion, 'cantidad' => $r->cantidad, 'estado' => $r->estado,
                 'inventario' => $r->articulo_inventario_id !== null, 'usuario' => $r->usuario?->name,
                 // P01 v3: fuera del inventario (no descontó stock) y su costo (solo para quien ve importes o costos).
                 'externo' => $r->articulo_inventario_id === null,
-                'costo_unitario' => $verCostos && $r->getRawOriginal('costo_unitario') !== null ? Dinero::normalizar((string) $r->getRawOriginal('costo_unitario')) : null,
+                'costo_unitario' => $verCostos ? self::valorRepuesto($r) : null,
+                // Plata apartada para reponer el módulo (FondoModulos); solo para quien lleva esa cuenta.
+                'fondo' => $verFondo ? FondoModulos::situacion($r) : null,
                 'fecha' => $r->created_at->setTimezone(CuentaCorriente::ZONA)->format('d/m/Y H:i'), 'motivo_devolucion' => $r->motivo_devolucion,
                 // Complemento P01: proveedor del repuesto (null si no se indicó o la base no tiene la migración).
                 'proveedor' => $r->getAttribute('proveedor_id') ? $r->proveedor?->nombre : null,
@@ -233,6 +243,14 @@ final class FichaOrden
             // Etapa 22: participantes, datos protegidos, cambios, observaciones internas y fallas.
             'etapa22' => Etapa22::migrada() ? self::etapa22($orden, $usuario, $importes) : null,
             'responsable' => $orden->responsable_id ? User::query()->whereKey($orden->responsable_id)->value('name') : null,
+            // Pausar y retomar la orden, y anotar que el cliente acepta el riesgo de que el equipo no vuelva a encender.
+            'seguimiento' => MejorasOrdenes::migrada() ? [
+                'puede_pausar' => $orden->tecnico_id !== null && Pausas::pausable($orden->estado) && Pausas::abierta($orden) === null && Pausas::puede($orden, $usuario),
+                'puede_retomar' => Pausas::abierta($orden) !== null && Pausas::puede($orden, $usuario),
+                'puede_traspasar' => in_array($orden->estado, Tecnicos::ESTADOS_TOMABLES, true) && Tecnicos::muestraLiberar($orden, $usuario),
+                'motivos' => collect(OrdenPausa::MOTIVOS)->map(fn ($texto, $valor) => ['valor' => $valor, 'texto' => $texto])->values()->all(),
+                'puede_riesgo' => $usuario->can('ordenes.editar') || $usuario->can('ordenes.trabajar'),
+            ] : null,
             'puede_tomar' => $orden->tecnico_id === null && in_array($orden->estado, Tecnicos::ESTADOS_TOMABLES, true)
                 && VistaPreviaRol::muestra($usuario, 'ordenes.tomar') && Tecnicos::puedeTomar($usuario),
             // P01: vista de trabajo del técnico (cierre, espera de repuesto, checklist) y compromiso con el cliente.
@@ -290,8 +308,9 @@ final class FichaOrden
      * Fila del listado (y encabezado de la ficha).
      *
      * @param  array{pagado: string, pendiente: string}|null  $totales  ya calculados (null = se calculan)
+     * @param  ?User  $usuario  quien la mira: decide qué acciones se le ofrecen
      */
-    public static function fila(OrdenReparacion $o, bool $importes = false, ?array $totales = null): array
+    public static function fila(OrdenReparacion $o, bool $importes = false, ?array $totales = null, ?User $usuario = null): array
     {
         $totales = $importes ? ($totales ?? CuentaCorriente::totalesDeOrigen($o)) : ['pendiente' => null, 'pagado' => null];
         $ultima = $o->relationLoaded('cotizaciones') ? $o->cotizaciones->first() : $o->cotizaciones()->first();
@@ -310,6 +329,10 @@ final class FichaOrden
             'estado' => $o->estado,
             'estado_texto' => OrdenReparacion::ESTADOS[$o->estado],
             'tecnico' => $o->tecnico?->name,
+            'puede_liberar' => $usuario !== null && Tecnicos::muestraLiberar($o, $usuario),
+            'pausa' => Pausas::paraMostrar($o),
+            'cliente_informado' => $usuario !== null ? ClienteInformado::paraMostrar($o, $usuario) : null,
+            'acepta_riesgo_apagado' => MejorasOrdenes::migrada() ? (bool) $o->acepta_riesgo_apagado : null,
             'cotizacion' => $ultima ? ['estado' => OrdenCotizacion::ESTADOS[$ultima->estado], 'total' => $importes ? Dinero::normalizar($ultima->getRawOriginal('total')) : null] : null,
             'pendiente' => $totales['pendiente'],
             'pagado' => $totales['pagado'],
@@ -343,6 +366,11 @@ final class FichaOrden
             'garantia_dias' => $e->garantia_dias, 'garantia_alcance' => $e->garantia_alcance,
             'observaciones' => $e->observaciones, 'conformidad' => $e->conformidad,
         ];
+    }
+
+    private static function valorRepuesto(OrdenRepuesto $r): ?string
+    {
+        return Costos::deRepuesto($r->articulo_inventario_id, $r->getRawOriginal('precio_unitario'), $r->getRawOriginal('costo_unitario'));
     }
 
     /** P01 v2: fecha de entrega y medios de cobro (sin tocar los registros: solo se leen). */

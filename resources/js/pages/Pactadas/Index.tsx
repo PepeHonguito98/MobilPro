@@ -51,9 +51,9 @@ export default function Index({ vista, vistas, ordenes, solicitudes, opciones, d
                             {ordenes.map((o) => {
                                 const e = ESTADO_PACTO[(o.estado_pacto ?? 'sin_pactar') as EstadoPacto];
                                 return (
-                                    <li key={o.id} className="grid gap-1 px-4 py-3 sm:grid-cols-[6rem_1fr_auto] sm:items-center sm:gap-4">
+                                    <li key={o.id} className="group relative grid gap-1 px-4 py-3 hover:bg-gray-50 sm:grid-cols-[6rem_1fr_auto] sm:items-center sm:gap-4">
                                         <div className="flex items-center gap-2 sm:block">
-                                            <Link href={route('panel.ordenes.show', o.id) + '#pacto'} className="font-mono text-sm font-semibold text-gray-800 hover:text-brand-600 hover:underline">
+                                            <Link href={route('panel.ordenes.show', o.id) + '#pacto'} className="font-mono text-sm font-semibold text-gray-800 group-hover:text-brand-600 group-hover:underline after:absolute after:inset-0">
                                                 {o.numero}
                                             </Link>
                                             {o.posicion !== null && <span className="block text-xs text-gray-500">Posición {o.posicion}</span>}

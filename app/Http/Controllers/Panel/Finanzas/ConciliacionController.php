@@ -8,7 +8,7 @@ use App\Models\CuentaFinanciera;
 use App\Models\Extracto;
 use App\Models\ExtractoLinea;
 use App\Support\Clientes\Dinero;
-use App\Support\Demo\ModoDemo;
+use App\Support\Demo\Entorno;
 use App\Support\Esquema\Etapa1Tesoreria;
 use App\Support\Tesoreria\Conciliacion;
 use App\Support\Tesoreria\Cuentas;
@@ -62,7 +62,7 @@ class ConciliacionController extends Controller
             'vista_previa' => session('vista_previa'),
             'formatos_fecha' => collect(Extractos::FORMATOS_FECHA)->map(fn ($t, $v) => ['valor' => $v, 'texto' => $t])->values(),
             'delimitadores' => collect(Extractos::DELIMITADORES)->map(fn ($t, $v) => ['valor' => (string) $v, 'texto' => $t])->values(),
-            'demo' => ModoDemo::activo(),
+            'demo' => Entorno::dePrueba(),
         ]);
     }
 

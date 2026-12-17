@@ -9,6 +9,7 @@ import { PackageCheck } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { route } from 'ziggy-js';
 import { Campo, Modal, botonPrimario, botonSecundario, inputClase } from '@/components/clientes/ui';
+import AvisoMargen from '@/components/finanzas/AvisoMargen';
 import LineasPago, { textoCuenta } from '@/components/finanzas/LineasPago';
 import { faltaLlegada, ListaTransferencias, textoLlegada } from '@/components/finanzas/LlegadaTransferencia';
 import ExcedentePago, { excedenteValido, textoExcedente } from '@/components/operaciones/ExcedentePago';
@@ -369,6 +370,7 @@ export function Entrega({ orden, opciones }: { orden: OrdenDetalle; opciones: Op
                     </Dato>
                     <Dato label="Conformidad del cliente">{e.conformidad ? 'Sí' : 'No registrada'}</Dato>
                     <Dato label="Observaciones">{e.observaciones}</Dato>
+                    <AvisoMargen margen={orden.margen?.vigente} className="sm:col-span-2" />
                 </dl>
             ) : (
                 <p className="text-sm text-gray-500">
@@ -414,7 +416,9 @@ export function BotonEntrega({ orden, opciones, className = '' }: { orden: Orden
 export function ModalEntrega({ orden, opciones, onClose }: { orden: OrdenDetalle; opciones: OpcionesOrden; onClose: () => void }) {
     const pendiente = centavos((orden.totales ?? SIN_TOTALES).pendiente);
     // Etapa 16A: quien entrega sin "ordenes.cobrar" (asistente) no cobra en la entrega.
-    const cobra = usePuede()('ordenes.cobrar');
+    const puede = usePuede();
+    const cobra = puede('ordenes.cobrar');
+    const apruebaPrecio = puede('cotizaciones.aprobar');
     const { data, setData, post, processing, errors } = useForm({
         retirado_por: orden.cliente_snapshot?.nombre ?? orden.cliente,
         retirado_documento: '',
@@ -440,7 +444,10 @@ export function ModalEntrega({ orden, opciones, onClose }: { orden: OrdenDetalle
     const cobrado = data.pagos.reduce((s, p) => s + Math.round(aNumero(p.importe) * 100), 0);
     const sobraEntrega = cobra && orden.totales !== null && pendiente > 0 ? Math.max(0, cobrado - pendiente) : 0;
     const efectivoEntrega = data.pagos.filter((p) => p.medio === 'efectivo').reduce((s, p) => s + Math.round(aNumero(p.importe) * 100), 0);
-    const excedenteOk = sobraEntrega === 0 || excedenteValido(data.excedente, sobraEntrega, efectivoEntrega, true);
+    // Corrección de costo: con el precio ya aprobado, permiso para cotizar y sin un reingreso por garantía abierto.
+    const resumenPagos = orden.pagos_resumen;
+    const corregible = apruebaPrecio && resumenPagos?.total != null && Number(resumenPagos.cargado_base) > 0 && !orden.reingreso?.abierto;
+    const excedenteOk = sobraEntrega === 0 || excedenteValido(data.excedente, sobraEntrega, efectivoEntrega, true, corregible);
     const enviar = (ev: FormEvent) => {
         ev.preventDefault();
         post(route('panel.ordenes.entrega', orden.id), { preserveScroll: true, onSuccess: onClose });
@@ -535,6 +542,7 @@ export function ModalEntrega({ orden, opciones, onClose }: { orden: OrdenDetalle
                                     excedente={sobraEntrega}
                                     efectivo={efectivoEntrega}
                                     conCliente
+                                    precioCorregido={corregible ? centavos(resumenPagos?.total ?? '0') + sobraEntrega : null}
                                     valor={data.excedente}
                                     onChange={(v) => setData('excedente', v)}
                                     error={err.excedente}
@@ -545,6 +553,7 @@ export function ModalEntrega({ orden, opciones, onClose }: { orden: OrdenDetalle
                         <p className="mt-1 text-xs text-gray-500">Si queda saldo, sigue como deuda en la cuenta corriente.</p>
                     </div>
                 )}
+                <AvisoMargen margen={orden.margen?.vigente} />
                 <Campo label="Observaciones" error={err.observaciones}>
                     <textarea value={data.observaciones} onChange={(e) => setData('observaciones', e.target.value)} rows={2} className={areaClase} />
                 </Campo>

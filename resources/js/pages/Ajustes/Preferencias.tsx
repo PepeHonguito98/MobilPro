@@ -1,23 +1,22 @@
 /**
  * Preferencias (/panel/ajustes/preferencias): modo simple / avanzado, sonido y, para el
- * Programador, el entorno de trabajo (PRODUCCIÓN o DEMO) y el MODO AVATAR.
+ * Programador, la base de datos (PRODUCCIÓN, DEMO o PRUEBA) y el MODO AVATAR.
  */
 import { usePage } from '@inertiajs/react';
 import { AvisoExito } from '@/components/clientes/ui';
 import { InterruptorLocal } from '@/components/ajustes/LocalCerrado';
 import { InterruptorAvatar } from '@/components/avatar/Avatar';
-import { SelectorEntorno } from '@/components/entorno/Entorno';
+import { type Bases, SelectorEntorno } from '@/components/entorno/Entorno';
 import PreferenciasSonido from '@/components/notificaciones/PreferenciasSonido';
 import BotonesFlotantes from '@/components/ui/BotonesFlotantes';
 import Seccion from '@/components/ui/Seccion';
 import AdminLayout from '@/layouts/AdminLayout';
 import { DETALLE_AVANZADO, InterruptorModo, RESUMEN_MODO, useModo } from '@/lib/modo';
 
-type Props = {
-    modo_simulacion: { activa: boolean; disponible: boolean; migraciones_pendientes: number };
-};
+/** bases: solo para el Programador. */
+type Props = { bases: Bases | null };
 
-export default function Preferencias({ modo_simulacion }: Props) {
+export default function Preferencias({ bases }: Props) {
     const { entorno, avatar, vista_rol, local } = usePage().props;
     const modo = useModo();
 
@@ -61,9 +60,9 @@ export default function Preferencias({ modo_simulacion }: Props) {
                     </Seccion>
                 )}
 
-                {entorno?.puede_cambiar && (
-                    <Seccion titulo="Entorno de trabajo" resumen={entorno.clave === 'demo' ? 'DEMO' : 'PRODUCCIÓN'}>
-                        <SelectorEntorno disponible={modo_simulacion.disponible} migracionesPendientes={modo_simulacion.migraciones_pendientes} />
+                {bases && (
+                    <Seccion titulo="Base de datos" resumen={bases.opciones.find((o) => o.clave === entorno.clave)?.nombre}>
+                        <SelectorEntorno bases={bases} />
                     </Seccion>
                 )}
 

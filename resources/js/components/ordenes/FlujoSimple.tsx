@@ -19,6 +19,7 @@ import { useState } from 'react';
 import { route } from 'ziggy-js';
 import { botonPrimario, botonSecundario, inputClase } from '@/components/clientes/ui';
 import BuscadorProducto from '@/components/operaciones/BuscadorProducto';
+import AvisoMargen, { margenAlEscribir } from '@/components/finanzas/AvisoMargen';
 import SelectorProveedor from '@/components/ordenes/SelectorProveedor';
 import type { ProveedorElegido } from '@/components/ordenes/SelectorProveedor';
 import { ErroresForm, Tarjeta } from '@/components/ordenes/comun';
@@ -27,6 +28,7 @@ import MensajeCliente, { mensajeDeReferencia } from '@/components/ordenes/Mensaj
 import { irAAncla, sinRequisitos } from '@/components/Requisitos';
 import { usePuede } from '@/lib/permisos';
 import { moneda } from '@/types/clientes';
+import { centavos, importeDesdeEntrada } from '@/types/operaciones';
 import type { OrdenDetalle, TrabajoTecnicoOrden } from '@/types/operaciones';
 
 const ABIERTAS = ['borrador', 'enviada', 'pendiente'];
@@ -121,6 +123,7 @@ export function DiagnosticoPrecio({ orden, p01 }: { orden: OrdenDetalle; p01: Tr
                                 </span>
                             </label>
                         )}
+                        {cotiza && <AvisoMargen margen={margenAlEscribir(centavos(importeDesdeEntrada(importeNumerico(data.precio)) ?? '0'), orden.margen)} />}
                         {confirmable && (
                             <label className="flex items-start gap-2 text-sm text-gray-700">
                                 <input

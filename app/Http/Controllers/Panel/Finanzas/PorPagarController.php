@@ -9,7 +9,7 @@ use App\Models\MedioPago;
 use App\Models\Proveedor;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
-use App\Support\Demo\ModoDemo;
+use App\Support\Demo\Entorno;
 use App\Support\Esquema\Etapa2Compras;
 use App\Support\Finanzas\CuentasPorPagar;
 use App\Support\Finanzas\Divisas;
@@ -54,7 +54,7 @@ class PorPagarController extends Controller
             'cuenta_habitual' => Etapa2Compras::conDivisa(),
             'periodicidades' => collect(GastoRecurrente::PERIODICIDADES)->map(fn ($t, $v) => ['valor' => $v, 'texto' => $t])->values(),
             'hoy' => now(CuentaCorriente::ZONA)->format('Y-m-d'),
-            'demo' => ModoDemo::activo(),
+            'demo' => Entorno::dePrueba(),
         ]);
     }
 

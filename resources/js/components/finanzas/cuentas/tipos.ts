@@ -42,6 +42,9 @@ export type Cuenta = {
 export type Socio = { id: number; nombre: string; activo: boolean;
     movimientos?: number };
 
+/** Lo que el negocio le debe a un socio por plata que puso de su bolsillo. */
+export type DeudaSocio = { id: number; nombre: string; importe: string };
+
 export type Medio = { clave: string; texto: string; cuenta_id: number | null };
 
 export type Acreditacion = {

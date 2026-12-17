@@ -8,7 +8,7 @@ use App\Models\OrdenReparacion;
 use App\Support\Avatar\Papelera;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
-use App\Support\Demo\ModoDemo;
+use App\Support\Demo\Entorno;
 use App\Support\Finanzas\Indicadores;
 use App\Support\Inventario\Stock;
 use Illuminate\Http\Request;
@@ -42,7 +42,7 @@ class AnalisisController extends Controller
 
         return Inertia::render('Analisis/Index', [
             'filtros' => ['desde' => $desde->format('Y-m-d'), 'hasta' => $hasta->format('Y-m-d')],
-            'demo' => ModoDemo::activo(),
+            'demo' => Entorno::dePrueba(),
             'ventas' => $this->ventas($ini, $fin),
             // Etapa 17A: presupuestado, cotizado, aprobado, realizado, facturado y dinero
             // efectivamente cobrado/devuelto/revertido, con definiciones separadas.

@@ -124,6 +124,8 @@ final class FlujoOrden
             if (! in_array($nuevo, Tecnicos::ESTADOS_TOMABLES, true)) {
                 Cronometro::cerrarDeOrden($orden);
             }
+            Pausas::alCambiarEstado($orden, $nuevo, $usuario);
+            ClienteInformado::alCambiarEstado($orden, $nuevo);
             // Correcciones funcionales: el reloj automático se detiene en las esperas y se reanuda al volver al trabajo.
             RelojOrden::alCambiarEstado($orden, $nuevo);
             EventosNegocio::estadoCambiado($orden, $actual, $nuevo, $usuario);
@@ -139,6 +141,7 @@ final class FlujoOrden
         $cambio = $orden->historial()->create(['estado_anterior' => $anterior, 'estado_nuevo' => 'entregado', 'user_id' => $usuario->id, 'observacion' => $observacion]);
         CredencialesEquipo::eliminarAlCerrar($orden, $usuario, 'entregado');
         Cronometro::cerrarDeOrden($orden);
+        Pausas::alCambiarEstado($orden, 'entregado', $usuario);
         RelojOrden::alCambiarEstado($orden, 'entregado');
         EventosNegocio::estadoCambiado($orden, $anterior, 'entregado', $usuario);
         Notificaciones::alCambiarEstado($orden, $anterior, $cambio, $usuario); // Tarea 23

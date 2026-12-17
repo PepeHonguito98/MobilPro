@@ -221,7 +221,7 @@ final class UsuariosVirtuales
     /** @param  list<string>  $capacidades */
     public static function rolPermite(string $rol, array $capacidades): bool
     {
-        $delRol = Permisos::ROLES[$rol][2] ?? [];
+        $delRol = Permisos::delRolVirtual($rol);
 
         return $delRol === '*' || array_diff($capacidades, $delRol) === [];
     }

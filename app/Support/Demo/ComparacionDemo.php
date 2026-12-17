@@ -23,11 +23,11 @@ final class ComparacionDemo
         'acreditaciones', 'asientos', 'asiento_lineas', 'caja_movimientos', 'cierres_caja', 'comprobante_desgloses', 'conciliacion_historial',
         'contabilidad_inicio', 'costos_historial', 'extractos', 'extracto_lineas', 'gastos', 'gastos_recurrentes', 'jornadas_caja',
         'jornada_caja_eventos', 'jornada_caja_medios', 'movimientos_socios', 'periodos_contables', 'proveedor_imputaciones', 'proveedor_movimientos',
-        'retiros_caja', 'retiro_rendiciones', 'transferencias_confirmacion',
+        'retiros_caja', 'retiro_rendiciones', 'transferencias_confirmacion', 'modulo_apartados',
         // Personal y sueldos: datos verdaderos de los empleados.
-        'personal', 'costos_laborales',
+        'personal', 'costos_laborales', 'personal_horas',
         // Stock.
-        'inventario_movimientos', 'recuentos_stock', 'recuento_stock_items',
+        'inventario_movimientos', 'recuentos_stock', 'recuento_stock_items', 'faltantes',
         // Actividad, avisos e intervenciones.
         'actividades', 'actividad_lecturas', 'avatar_intervenciones', 'chat_mensajes', 'notificaciones', 'datos_demo',
         // Viven siempre en la real.
@@ -57,10 +57,10 @@ final class ComparacionDemo
     }
 
     /** @return list<string> */
-    public static function migracionesPendientes(): array
+    public static function migracionesPendientes(string $conexion = ModoDemo::CONEXION): array
     {
         return self::real()->table('migrations')->orderBy('migration')->pluck('migration')
-            ->diff(self::demo()->table('migrations')->pluck('migration'))->values()->all();
+            ->diff(DB::connection($conexion)->table('migrations')->pluck('migration'))->values()->all();
     }
 
     /** Tablas y columnas de la real que la demo no tiene («tabla» o «tabla.columna»). @return list<string> */

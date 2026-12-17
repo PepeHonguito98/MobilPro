@@ -4,7 +4,7 @@ namespace App\Http\Controllers\Panel\Finanzas;
 
 use App\Http\Controllers\Controller;
 use App\Support\Clientes\CuentaCorriente;
-use App\Support\Demo\ModoDemo;
+use App\Support\Demo\Entorno;
 use App\Support\Esquema\Etapa1Tesoreria;
 use App\Support\Estadisticas\Periodo;
 use App\Support\Finanzas\Balances;
@@ -40,7 +40,7 @@ class BalancesController extends Controller
             'seleccion' => $cuentas,
             'filtros_tendencia' => ['desde' => $desde->format('Y-m-d'), 'hasta' => $hastaTendencia->format('Y-m-d')],
             'ultimo_cierre' => $cierre ? ['numero' => $cierre->numero, 'fecha' => $cierre->fecha->format('d/m/Y')] : null,
-            'demo' => ModoDemo::activo(),
+            'demo' => Entorno::dePrueba(),
         ]);
     }
 

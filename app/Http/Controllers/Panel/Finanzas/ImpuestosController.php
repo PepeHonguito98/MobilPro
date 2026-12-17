@@ -3,7 +3,7 @@
 namespace App\Http\Controllers\Panel\Finanzas;
 
 use App\Http\Controllers\Controller;
-use App\Support\Demo\ModoDemo;
+use App\Support\Demo\Entorno;
 use App\Support\Estadisticas\Periodo;
 use App\Support\Impuestos\LibroImpuestos;
 use Illuminate\Http\Request;
@@ -24,7 +24,7 @@ class ImpuestosController extends Controller
         return Inertia::render('Finanzas/Impuestos', [
             'filtros' => ['desde' => $desde->format('Y-m-d'), 'hasta' => $hasta->format('Y-m-d')],
             'libro' => LibroImpuestos::resumen($desde->format('Y-m-d'), $hasta->format('Y-m-d')),
-            'demo' => ModoDemo::activo(),
+            'demo' => Entorno::dePrueba(),
         ]);
     }
 

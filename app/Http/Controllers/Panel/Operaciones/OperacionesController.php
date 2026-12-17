@@ -6,7 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Actividad;
 use App\Support\Actividad\CentroOperaciones;
 use App\Support\Actividad\Presencia;
-use App\Support\Demo\ModoDemo;
+use App\Support\Demo\Entorno;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Attributes\Controllers\Middleware;
@@ -31,7 +31,7 @@ class OperacionesController extends Controller
             'presencia' => Presencia::lista($usuario),
             'actores' => CentroOperaciones::actoresSimulacion(),
             'contadores' => CentroOperaciones::contadores($usuario),
-            'demo' => ModoDemo::activo(),
+            'demo' => Entorno::dePrueba(),
             'niveles' => collect(Actividad::NIVELES)->map(fn ($t, $v) => ['valor' => $v, 'texto' => $t])->values(),
             'modulos' => collect(Actividad::MODULOS)->map(fn ($t, $v) => ['valor' => $v, 'texto' => $t])->values(),
             'latido_ms' => Presencia::LATIDO_MS,

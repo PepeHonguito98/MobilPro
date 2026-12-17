@@ -95,6 +95,8 @@ class OrdenRequest extends FormRequest
             };
         }
 
+        $datos['acepta_riesgo_apagado'] = $this->boolean('acepta_riesgo_apagado');
+
         // P01c: «¿Enciende?», el acceso y el tipo de equipo pasan a «Opciones avanzadas».
         // Sin respuesta quedan como «No probado» / «No proporcionado» (los valores de siempre
         // en la base) y el tipo sale del modelo elegido; la recepción no pide datos técnicos.
@@ -177,6 +179,7 @@ class OrdenRequest extends FormRequest
             'porta_sim' => ['nullable', 'boolean'],
             'chip_memoria' => ['nullable', 'boolean'],
             'funda' => ['nullable', 'boolean'],
+            'acepta_riesgo_apagado' => ['boolean'],
             'observaciones_identificacion' => ['nullable', 'string', 'max:2000'],
             'desbloqueo' => ['required', Rule::in(array_keys(OrdenReparacion::METODOS_ACCESO))],
             'credencial_valor' => ['nullable', 'string', 'max:128'],

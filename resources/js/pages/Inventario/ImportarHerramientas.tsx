@@ -98,7 +98,7 @@ export default function ImportarHerramientas(p: Props) {
                     </>
                 ) : (
                     <>
-                        <strong>Base de demostración</strong> ({p.nombre_base}): lo que se importe acá no afecta al negocio real.
+                        <strong>Base de prueba</strong> ({p.nombre_base}): lo que se importe acá no afecta al negocio real.
                     </>
                 )}
             </p>
@@ -157,7 +157,7 @@ export default function ImportarHerramientas(p: Props) {
                             <label className="flex max-w-md items-start gap-2 text-sm text-gray-700">
                                 <input type="checkbox" checked={confirmo} onChange={(e) => setConfirmo(e.target.checked)} className="mt-1" />
                                 <span>
-                                    Revisé la vista previa y confirmo crear {p.previa.resumen.crear} artículo/s en la base <strong>{p.base === 'real' ? 'REAL' : 'de demostración'}</strong>, con stock 0.
+                                    Revisé la vista previa y confirmo crear {p.previa.resumen.crear} artículo/s en la base <strong>{p.base === 'real' ? 'REAL' : 'de prueba'}</strong>, con stock 0.
                                 </span>
                             </label>
                             <button type="button" className={botonPrimario} disabled={!p.previa.puede_confirmar || !confirmo || enviando} onClick={confirmar}>

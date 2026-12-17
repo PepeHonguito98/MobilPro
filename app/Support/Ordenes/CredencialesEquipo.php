@@ -16,8 +16,8 @@ use Illuminate\Validation\ValidationException;
  * - El técnico necesita el dato ORIGINAL para probar el equipo, así que un hash no
  *   sirve. Se guarda cifrado con la APP_KEY (cast "encrypted": AES-256 + MAC).
  * - Solo se guarda con el consentimiento del cliente.
- * - Verlo exige el permiso "ver_credenciales" y volver a ingresar la propia
- *   contraseña (vale 15 minutos). Cada intento queda registrado, sin el dato.
+ * - Lo ve todo el que ve la orden, sin volver a escribir su contraseña (decisión del
+ *   propietario, diciembre de 2026). Cada apertura queda registrada, sin el dato.
  * - Nunca sale en props de Inertia, comprobantes, listados ni registros: solo en la
  *   respuesta puntual de "ver" (sin caché).
  * - Se borra al entregar, cancelar o cerrar sin reparación, y se puede borrar antes.
@@ -28,8 +28,6 @@ use Illuminate\Validation\ValidationException;
 final class CredencialesEquipo
 {
     public const METODOS_CON_DATO = ['pin', 'patron', 'contrasena'];
-
-    public const MINUTOS_CONFIRMACION = 15;
 
     public const ESTADOS_CIERRE = ['entregado', 'cancelado', 'sin_reparacion'];
 
@@ -119,46 +117,29 @@ final class CredencialesEquipo
             ]);
             $orden->forceFill(['desbloqueo' => $metodo])->save();
             self::anotar($orden, $usuario, 'registrar', $ip);
+            Pausas::llego($orden, 'desbloqueo', $usuario); // si estaba en pausa esperando este dato
 
             return $credencial;
         });
     }
 
     /**
-     * P01: el PATRÓN lo consulta todo usuario operativo de la orden (recibe, edita o trabaja) sin
-     * volver a escribir su contraseña: el técnico lo necesita a cada rato para probar el equipo.
-     * PIN y contraseña siguen exigiendo «credenciales.ver» y la confirmación de 15 minutos.
-     * Cada acceso queda registrado igual, y el dato sigue sin salir en comprobantes ni mensajes.
+     * PIN, patrón y contraseña los ve todo el que ve la orden: se necesitan a cada rato para probar
+     * el equipo. El dato sigue sin salir en comprobantes, listados ni mensajes.
      */
-    public static function puedeVer(User $usuario, ?string $metodo): bool
+    public static function puedeVer(User $usuario): bool
     {
-        if ($usuario->can('credenciales.ver')) {
-            return true;
-        }
-
-        return $metodo === 'patron' && ($usuario->can('ordenes.trabajar') || $usuario->can('ordenes.crear') || $usuario->can('ordenes.editar'));
+        return $usuario->can('ordenes.ver');
     }
 
-    public static function requiereConfirmacion(?string $metodo): bool
+    /** Quien recibe equipos y quien los repara (el cliente suele pasar el dato después). */
+    public static function puedeRegistrar(User $usuario): bool
     {
-        return $metodo !== 'patron';
-    }
-
-    /** P01: el técnico también puede registrar un patrón (por ejemplo, si el cliente lo pasa después). */
-    public static function puedeRegistrar(User $usuario, string $metodo): bool
-    {
-        return $usuario->can('credenciales.registrar') || ($metodo === 'patron' && $usuario->can('ordenes.trabajar'));
-    }
-
-    /** ¿Confirmó su contraseña hace menos de 15 minutos? */
-    public static function confirmacionVigente(?int $momento): bool
-    {
-        return $momento !== null && $momento >= now()->subMinutes(self::MINUTOS_CONFIRMACION)->getTimestamp();
+        return $usuario->can('credenciales.registrar') || $usuario->can('ordenes.trabajar');
     }
 
     /**
-     * Devuelve el dato descifrado. El control de permiso y contraseña lo hace el
-     * controlador; acá se registra el acceso.
+     * Devuelve el dato descifrado. El control de permiso lo hace el controlador; acá se registra el acceso.
      *
      * @return array{metodo: string, valor: string}
      */
@@ -220,9 +201,7 @@ final class CredencialesEquipo
             'registrada_el' => $c->created_at?->timezone('America/Argentina/Buenos_Aires')->format('d/m/Y H:i'),
             'eliminada_el' => $c->eliminada_at?->timezone('America/Argentina/Buenos_Aires')->format('d/m/Y H:i'),
             'motivo_eliminacion' => $c->motivo_eliminacion,
-            'puede_ver' => self::puedeVer($usuario, $c->metodo),
-            'sin_confirmacion' => ! self::requiereConfirmacion($c->metodo),
-            'puede_registrar_patron' => self::puedeRegistrar($usuario, 'patron'),
+            'puede_ver' => self::puedeVer($usuario),
             'accesos' => OrdenCredencialAcceso::query()->where('orden_id', $orden->id)->with('usuario:id,name')->orderByDesc('id')->limit(10)->get()
                 ->map(fn (OrdenCredencialAcceso $a) => [
                     'accion' => OrdenCredencialAcceso::ACCIONES[$a->accion] ?? $a->accion,

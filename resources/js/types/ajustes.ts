@@ -72,10 +72,12 @@ export type AparienciaAjustes = Apariencia & {
 };
 
 export type EstadoSimulacion = {
-    /** Este pedido trabaja sobre la base de demostración. */
+    /** Este pedido trabaja sobre la base de demostración o la de prueba. */
     activa: boolean;
-    /** El usuario activó la simulación (en Ajustes se ven siempre los datos reales). */
+    /** Es la base elegida (en Ajustes se ven siempre los datos reales). */
     solicitada: boolean;
+    /** Fecha de la copia, si se trabaja en PRUEBA. */
+    copia: string | null;
 };
 
 export type Permiso = 'ver_credenciales' | 'administrar' | 'finanzas';

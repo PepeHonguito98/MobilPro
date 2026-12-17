@@ -17,6 +17,7 @@ import { useState } from 'react';
 import { route } from 'ziggy-js';
 import { AvisoExito, botonPrimario, inputClase } from '@/components/clientes/ui';
 import BuscadorOrdenes from '@/components/ordenes/BuscadorOrdenes';
+import { AvisoPausa, BotonLiberar, ClienteInformadoControl } from '@/components/ordenes/Seguimiento';
 import FiltrosPanel from '@/components/ui/Filtros';
 import Paginacion from '@/components/ui/Paginacion';
 import VistaRegistros, { SelectorVista, useModoVista } from '@/components/ui/VistaRegistros';
@@ -362,6 +363,9 @@ function TablaOrdenes({ ordenes }: { ordenes: OrdenFila[] }) {
                         <th className="px-4 py-3">Falla</th>
                         <th className="px-4 py-3 text-right">Precio</th>
                         <th className="px-4 py-3 text-right">Antigüedad</th>
+                        <th className="px-4 py-3">
+                            <span className="sr-only">Acciones</span>
+                        </th>
                     </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100 text-sm text-gray-700">
@@ -369,9 +373,13 @@ function TablaOrdenes({ ordenes }: { ordenes: OrdenFila[] }) {
                         const situacion = o.estado === 'entregado' ? situacionEntrega(o) : null;
                         const precio = o.cotizacion?.total ? moneda(o.cotizacion.total) : (o.precio ?? null);
                         return (
-                            <tr key={o.id} className={`hover:bg-gray-50 ${o.atrasada ? 'bg-red-50/40' : ''}`}>
+                            <tr key={o.id} className={`group relative hover:bg-gray-50 [&_button]:relative [&_button]:z-10 ${o.atrasada ? 'bg-red-50/40' : ''}`}>
                                 <td className="px-4 py-2.5 font-mono font-semibold whitespace-nowrap">
-                                    <Link href={route('panel.ordenes.show', o.id)} className="text-gray-900 hover:text-brand-600 hover:underline">
+                                    {/* El enlace cubre toda la fila; los botones quedan por encima. */}
+                                    <Link
+                                        href={route('panel.ordenes.show', o.id)}
+                                        className="text-gray-900 group-hover:text-brand-600 group-hover:underline after:absolute after:inset-0"
+                                    >
                                         {o.numero}
                                     </Link>
                                 </td>
@@ -382,6 +390,11 @@ function TablaOrdenes({ ordenes }: { ordenes: OrdenFila[] }) {
                                         >
                                             {o.estado_texto}
                                         </span>
+                                        {o.pausa && (
+                                            <span className="rounded-md bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-950">
+                                                En pausa: {o.pausa.texto}
+                                            </span>
+                                        )}
                                         {situacion && (
                                             <span className={`rounded-md px-2 py-0.5 text-xs font-bold ${situacion.clase}`}>{situacion.texto}</span>
                                         )}
@@ -394,6 +407,10 @@ function TablaOrdenes({ ordenes }: { ordenes: OrdenFila[] }) {
                                     {o.pendiente !== null ? (precio ?? '—') : ''}
                                 </td>
                                 <td className="px-4 py-2.5 text-right whitespace-nowrap text-gray-500">{o.antiguedad}</td>
+                                <td className="px-4 py-2.5">
+                                    {o.puede_liberar && <BotonLiberar orden={o} compacto />}
+                                    <ClienteInformadoControl orden={o} dato={o.cliente_informado} compacto />
+                                </td>
                             </tr>
                         );
                     })}
@@ -441,11 +458,11 @@ function TarjetaOrden({ o }: { o: OrdenFila }) {
           : o.atrasada
             ? 'border-red-200 bg-red-50/40'
             : 'border-gray-200 bg-white';
+    // Los botones van fuera del enlace que abre la orden.
+    const acciones = o.puede_liberar || o.cliente_informado;
     return (
-        <Link
-            href={route('panel.ordenes.show', o.id)}
-            className={`flex h-full flex-col gap-2 rounded-xl border p-4 transition-shadow hover:shadow-theme-md ${fondo}`}
-        >
+        <div className={`flex h-full flex-col rounded-xl border transition-shadow hover:shadow-theme-md ${fondo}`}>
+        <Link href={route('panel.ordenes.show', o.id)} className="flex grow flex-col gap-2 p-4">
             <div className="flex flex-wrap items-center gap-1.5">
                 {entregada ? (
                     <>
@@ -464,6 +481,8 @@ function TarjetaOrden({ o }: { o: OrdenFila }) {
                 {situacion && <span className={`rounded-md px-2 py-1 text-xs font-bold ${situacion.clase}`}>{situacion.texto}</span>}
                 <span className="ml-auto text-xs text-gray-500">{o.antiguedad}</span>
             </div>
+
+            {o.pausa && <AvisoPausa pausa={o.pausa} />}
 
             <p className="font-mono text-base font-bold text-gray-900">{o.numero}</p>
             <div className="-mt-1 min-w-0">
@@ -530,5 +549,12 @@ function TarjetaOrden({ o }: { o: OrdenFila }) {
                 </div>
             )}
         </Link>
+            {acciones && (
+                <div className="flex flex-wrap items-center gap-2 px-4 pb-4">
+                    {o.puede_liberar && <BotonLiberar orden={o} compacto />}
+                    <ClienteInformadoControl orden={o} dato={o.cliente_informado} compacto />
+                </div>
+            )}
+        </div>
     );
 }

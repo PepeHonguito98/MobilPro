@@ -24,6 +24,7 @@ use App\Support\Clientes\Dinero;
 use App\Support\Clientes\Excedente;
 use App\Support\Esquema\Etapa22;
 use App\Support\Esquema\P01Complemento;
+use App\Support\Finanzas\Margen;
 use App\Support\Finanzas\Transferencias;
 use App\Support\Impuestos\Desglose;
 use App\Support\Permisos\VistaPreviaRol;
@@ -202,6 +203,27 @@ class VentaController extends Controller
         return redirect()->route('panel.ventas.show', $venta)->with('success', "Venta {$venta->numero} confirmada.".($soloOtros ? '' : ' El stock se descontó.'));
     }
 
+    /** Aviso de costo de la venta que se está armando (JSON). Solo lee: no impide vender ni guarda el costo. */
+    public function margen(Request $request): JsonResponse
+    {
+        $dinero = fn ($v) => $v === null || $v === '' ? null : (Dinero::desdeEntrada((string) $v) ?? $v);
+        $request->merge([
+            'descuento' => $dinero($request->input('descuento')) ?? '0.00',
+            'lineas' => collect((array) $request->input('lineas', []))->map(fn ($l) => is_array($l) ? array_merge($l, ['precio' => $dinero($l['precio'] ?? null)]) : $l)->all(),
+        ]);
+        $datos = $request->validate([
+            'lineas' => ['required', 'array', 'min:1', 'max:60'],
+            'lineas.*.tipo' => ['required', Rule::in(['articulo', 'equipo', RegistroVentas::LINEA_OTRO])],
+            'lineas.*.id' => ['exclude_if:lineas.*.tipo,'.RegistroVentas::LINEA_OTRO, 'required', 'integer', 'min:1'],
+            'lineas.*.descripcion' => ['nullable', 'string', 'max:255'],
+            'lineas.*.cantidad' => ['required', 'integer', 'min:1', 'max:999'],
+            'lineas.*.precio' => ['nullable', 'regex:/^\d{1,12}\.\d{2}$/'],
+            'descuento' => ['required', 'regex:/^\d{1,12}\.\d{2}$/'],
+        ] + Desglose::REGLAS);
+
+        return response()->json(['margen' => Margen::deVentaNueva($datos, $request->user())]);
+    }
+
     /**
      * Búsqueda de ventas (JSON) por número, cliente o producto, para ir a la venta desde otras pantallas (Caja).
      * Sin el historial completo, solo las que el usuario puede abrir (las del día y las pendientes). Con el MODO AVATAR
@@ -240,6 +262,8 @@ class VentaController extends Controller
                 'descuento' => Dinero::normalizar($venta->getRawOriginal('descuento')),
                 // Etapa 3A: desglose neto / impuesto / total, si se registró (vacío = no discriminado).
                 'desglose' => Desglose::deComprobante($venta),
+                // Aviso de costo: los montos solo con «inventario.costos».
+                'margen' => Margen::deVenta($venta, $request->user()),
                 'descuento_motivo' => $venta->descuento_motivo,
                 'descuento_autorizado_por' => $venta->descuento_autorizado_por,
                 'observaciones' => $venta->observaciones,

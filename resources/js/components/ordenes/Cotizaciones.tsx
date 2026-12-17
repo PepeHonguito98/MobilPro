@@ -10,6 +10,7 @@ import { useState } from 'react';
 import { route } from 'ziggy-js';
 import { usePuede } from '@/lib/permisos';
 import { Campo, Modal, botonPrimario, botonSecundario, inputClase } from '@/components/clientes/ui';
+import AvisoMargen, { margenAlEscribir } from '@/components/finanzas/AvisoMargen';
 import { ErroresForm, Select, Tarjeta, areaClase } from '@/components/ordenes/comun';
 import { moneda } from '@/types/clientes';
 import { centavos, desdeCentavos, importeDesdeEntrada } from '@/types/operaciones';
@@ -465,6 +466,7 @@ function EditorCotizacion({
                         </p>
                     </>
                 )}
+                <AvisoMargen margen={margenAlEscribir(completa ? total : centavos(importeDesdeEntrada(linea0.precio_unitario) ?? '0'), orden.margen)} />
                 <ErroresForm errores={{ lineas: err.lineas }} />
                 <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
                     <button type="button" onClick={onClose} className={botonSecundario}>

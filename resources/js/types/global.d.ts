@@ -18,8 +18,8 @@ declare module '@inertiajs/core' {
             // Etapa 13 (HandleInertiaRequests::share)
             apariencia: Apariencia;
             simulacion: EstadoSimulacion;
-            // Entorno de trabajo elegido (solo el Programador puede cambiarlo).
-            entorno: { clave: 'produccion' | 'demo'; puede_cambiar: boolean };
+            // Base en la que se trabaja (solo el Programador puede cambiarla).
+            entorno: { clave: 'produccion' | 'demo' | 'prueba'; puede_cambiar: boolean };
             // Local cerrado: solo para socios y programadores (null para el resto).
             local: { cerrado: boolean; por: string | null; desde: string | null } | null;
             // MODO AVATAR (exclusivo del Programador); activo = encendido y con la base actualizada.

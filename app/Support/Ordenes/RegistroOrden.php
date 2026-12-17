@@ -12,6 +12,7 @@ use App\Support\Actividad\EventosNegocio;
 use App\Support\Catalogo\IdentidadEquipo;
 use App\Support\Clientes\Dinero;
 use App\Support\Esquema\Correcciones;
+use App\Support\Esquema\MejorasOrdenes;
 use App\Support\Notificaciones\Notificaciones;
 use App\Support\Numerador;
 use Illuminate\Support\Facades\DB;
@@ -35,6 +36,8 @@ final class RegistroOrden
         'codigo_tecnico', 'porta_sim', 'chip_memoria', 'funda', 'precio_modalidad', 'precio_desde', 'precio_hasta',
         // Correcciones funcionales
         'como_se_dano',
+        // Mejoras de órdenes
+        'acepta_riesgo_apagado',
     ];
 
     public const SIN_CATEGORIA = 'El cliente no tiene tipo (minorista o mayorista): definilo en su ficha. El número de la orden depende de eso.';
@@ -76,8 +79,8 @@ final class RegistroOrden
             // Variante de conectividad: la del catálogo (nunca la que mande el navegador).
             $variante = $dispositivo ? IdentidadEquipo::variante($dispositivo) : null;
 
-            // Sin la migración de correcciones funcionales la columna no existe todavía.
-            $campos = Correcciones::migrada() ? self::CAMPOS : array_diff(self::CAMPOS, ['como_se_dano']);
+            // Columnas de migraciones que esta base puede no tener todavía.
+            $campos = array_diff(self::CAMPOS, Correcciones::migrada() ? [] : ['como_se_dano'], MejorasOrdenes::migrada() ? [] : ['acepta_riesgo_apagado']);
             $orden = new OrdenReparacion(collect($datos)->only($campos)->all());
             // P01: «A cotizar» = sin precio informado (la modalidad queda vacía, como antes de cargarlo).
             if ($orden->precio_modalidad === OrdenReparacion::PRECIO_A_COTIZAR) {

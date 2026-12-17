@@ -12,6 +12,7 @@ use App\Models\User;
 use App\Support\Ajustes\Apariencia;
 use App\Support\Ajustes\Negocio;
 use App\Support\Ajustes\Telefonia;
+use App\Support\Demo\Entorno;
 use App\Support\Demo\ModoDemo;
 use App\Support\Esquema\Correcciones;
 use App\Support\Esquema\Etapa22;
@@ -75,7 +76,7 @@ class AjustesController extends Controller
                     // Correcciones funcionales: recargo del medio (se suma al cobrar una orden).
                     'recargo_porcentaje' => Correcciones::migrada($con) ? (string) ($m->recargo_porcentaje ?? '0') : null])->values(),
             'recargos_disponibles' => Correcciones::migrada($con),
-            'medios_base' => $con === ModoDemo::CONEXION ? 'demo' : 'real',
+            'medios_base' => ($e = Entorno::de($usuario)) === Entorno::PRODUCCION ? 'real' : $e,
             // Etapa 15: Ajustes avanzados → datos y horarios del negocio.
             'negocio' => Negocio::leer(),
             // Correcciones funcionales: reglas para normalizar teléfonos y armar enlaces de WhatsApp.
@@ -282,7 +283,9 @@ class AjustesController extends Controller
      */
     private static function enBaseOperativa(?User $usuario, callable $accion): mixed
     {
-        return self::conexionMedios($usuario) === ModoDemo::CONEXION ? ModoDemo::usar($accion) : $accion();
+        $entorno = Entorno::de($usuario);
+
+        return $entorno === Entorno::PRODUCCION ? $accion() : ModoDemo::usar($accion, $entorno);
     }
 
     /** Etapa 17A: agrega un medio de pago. La clave se genera del nombre y no cambia nunca. */
@@ -328,11 +331,12 @@ class AjustesController extends Controller
     }
 
     /**
-     * Conexión de los medios de pago: la base demo si la persona trabaja en simulación (la
-     * simulación usa su propia configuración y no toca los recargos reales); si no, la real.
+     * Conexión de los medios de pago: la de la base en la que trabaja la persona (DEMO y PRUEBA usan
+     * su propia configuración y no tocan los recargos reales).
      */
     private static function conexionMedios(?User $usuario): string
     {
-        return $usuario?->enSimulacion() && ModoDemo::disponible() ? ModoDemo::CONEXION : ModoDemo::conexionReal();
+        // Con la base elegida caída no se llega hasta acá (AplicarModoSimulacion).
+        return Entorno::conexion(Entorno::de($usuario));
     }
 }

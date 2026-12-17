@@ -5,10 +5,13 @@ namespace App\Support\Finanzas;
 use App\Models\CostoLaboral;
 use App\Models\Gasto;
 use App\Models\Personal;
+use App\Models\PersonalHora;
 use App\Models\User;
 use App\Support\Actividad\RegistroActividad;
 use App\Support\Clientes\Dinero;
 use App\Support\Esquema\Etapa4Nomina;
+use App\Support\Esquema\PersonalHoras;
+use App\Support\Tesoreria\Bolsillo;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -21,17 +24,66 @@ use Illuminate\Validation\ValidationException;
  */
 final class CostoLaboralGestion
 {
-    public static function crearPersona(string $nombre, ?string $puesto, ?int $userId, User $u): Personal
+    public const TIPOS = ['empleado' => 'Empleado', 'socio' => 'Socio'];
+
+    /** @param  array{tipo?: ?string, precio_hora?: mixed, sueldo_mensual?: mixed}  $sueldo */
+    public static function crearPersona(string $nombre, ?string $puesto, ?int $userId, User $u, array $sueldo = []): Personal
     {
         self::exigir();
         $d = validator(['nombre' => $nombre, 'puesto' => $puesto, 'user_id' => $userId], [
             'nombre' => ['required', 'string', 'min:2', 'max:120', Rule::unique('personal', 'nombre')], 'puesto' => ['nullable', 'string', 'max:80'],
             'user_id' => ['nullable', 'integer', Rule::exists('users', 'id'), Rule::unique('personal', 'user_id')],
         ], ['nombre.unique' => 'Ya existe una persona con ese nombre.', 'user_id.unique' => 'Ese usuario ya tiene su ficha.'])->validate();
-        $p = Personal::create(['nombre' => trim($d['nombre']), 'puesto' => $d['puesto'] ?? null, 'user_id' => $d['user_id'] ?? null, 'activo' => true]);
+        $p = Personal::create(['nombre' => trim($d['nombre']), 'puesto' => $d['puesto'] ?? null, 'user_id' => $d['user_id'] ?? null, 'activo' => true] + self::sueldo($sueldo));
         RegistroActividad::registrar('sistema', 'personal_creado', 'info', "Ficha de personal «{$p->nombre}» creada", ['usuario' => $u, 'solo_admin' => true]);
 
         return $p;
+    }
+
+    /**
+     * Corrige la ficha: nombre, puesto, usuario, si es empleado o socio y su precio por hora o sueldo. Las horas ya
+     * cargadas conservan su precio.
+     *
+     * @param  array{nombre?: mixed, puesto?: mixed, user_id?: mixed, tipo?: ?string, precio_hora?: mixed, sueldo_mensual?: mixed}  $d
+     */
+    public static function actualizarPersona(Personal $p, array $d, User $u): Personal
+    {
+        self::exigir();
+        $v = validator($d, [
+            'nombre' => ['required', 'string', 'min:2', 'max:120', Rule::unique('personal', 'nombre')->ignore($p->id)], 'puesto' => ['nullable', 'string', 'max:80'],
+            'user_id' => ['nullable', 'integer', Rule::exists('users', 'id'), Rule::unique('personal', 'user_id')->ignore($p->id)],
+        ], ['nombre.unique' => 'Ya existe una persona con ese nombre.', 'user_id.unique' => 'Ese usuario ya tiene su ficha.'])->validate();
+        $p->update(['nombre' => trim($v['nombre']), 'puesto' => $v['puesto'] ?? null, 'user_id' => $v['user_id'] ?? null] + self::sueldo($d));
+        RegistroActividad::registrar('sistema', 'personal_modificado', 'info', "Ficha de personal «{$p->nombre}» modificada", ['usuario' => $u, 'solo_admin' => true]);
+
+        return $p;
+    }
+
+    /**
+     * Precio por hora (empleado) o sueldo mensual (socio); vacío = sin cargar. Nada en una base sin la migración.
+     *
+     * @return array{tipo?: string, precio_hora?: ?string, sueldo_mensual?: ?string}
+     */
+    private static function sueldo(array $d): array
+    {
+        if (! PersonalHoras::migrada()) {
+            return [];
+        }
+        $tipo = (string) ($d['tipo'] ?? 'empleado');
+        if (! isset(self::TIPOS[$tipo])) {
+            throw ValidationException::withMessages(['tipo' => 'Elegí si es empleado o socio.']);
+        }
+        $campo = $tipo === 'socio' ? 'sueldo_mensual' : 'precio_hora';
+        $valor = null;
+        if (($d[$campo] ?? null) !== null && trim((string) $d[$campo]) !== '') {
+            $valor = Dinero::desdeEntrada($d[$campo]);
+            if ($valor === null || ! Dinero::esPositivo($valor)) {
+                throw ValidationException::withMessages([$campo => 'Escribí un importe mayor que cero.']);
+            }
+        }
+
+        // Un empleado que pasa a socio (o al revés) deja el valor que ya no usa.
+        return ['tipo' => $tipo, 'precio_hora' => $tipo === 'socio' ? null : $valor, 'sueldo_mensual' => $tipo === 'socio' ? $valor : null];
     }
 
     public static function activar(Personal $p, bool $activo): void
@@ -41,16 +93,17 @@ final class CostoLaboralGestion
 
     /**
      * @param  array{personal_id: int, periodo: string, concepto: string, importe: string, categoria_id: int, medio: string, fecha?: mixed, observaciones?: ?string,
-     *     cuenta_financiera_id?: int|string|null, importe_moneda?: ?string, cotizacion?: ?string}  $d
+     *     cuenta_financiera_id?: int|string|null, importe_moneda?: ?string, cotizacion?: ?string, bolsillo_movimiento_id?: ?int}  $d
+     * @param  bool  $inactiva  admite una persona desactivada (se le pagan las horas que hizo)
      */
-    public static function registrar(array $d, User $u): CostoLaboral
+    public static function registrar(array $d, User $u, bool $inactiva = false): CostoLaboral
     {
         self::exigir();
         $v = validator($d, [
             'personal_id' => ['required', 'integer'], 'periodo' => ['required', 'date_format:Y-m'], 'concepto' => ['required', 'string', 'min:3', 'max:80'],
             'observaciones' => ['nullable', 'string', 'max:500'],
         ], ['periodo.date_format' => 'El período es AAAA-MM.'])->validate();
-        $persona = Personal::query()->where('activo', true)->find((int) $v['personal_id']);
+        $persona = Personal::query()->when(! $inactiva, fn ($q) => $q->where('activo', true))->find((int) $v['personal_id']);
         if ($persona === null) {
             throw ValidationException::withMessages(['personal_id' => 'Elegí una persona activa.']);
         }
@@ -62,7 +115,8 @@ final class CostoLaboralGestion
                 'cuenta_financiera_id' => $d['cuenta_financiera_id'] ?? null, 'importe_moneda' => $d['importe_moneda'] ?? null, 'cotizacion' => $d['cotizacion'] ?? null], null, $u);
 
             return CostoLaboral::create(['personal_id' => $persona->id, 'periodo' => $v['periodo'], 'concepto' => trim($v['concepto']), 'importe' => Dinero::normalizar((string) $gasto->getRawOriginal('importe')),
-                'gasto_id' => $gasto->id, 'observaciones' => $v['observaciones'] ?? null, 'user_id' => $u->id]);
+                'gasto_id' => $gasto->id, 'observaciones' => $v['observaciones'] ?? null, 'user_id' => $u->id]
+                + (($d['bolsillo_movimiento_id'] ?? null) === null ? [] : ['bolsillo_movimiento_id' => $d['bolsillo_movimiento_id']]));
         });
     }
 
@@ -73,10 +127,18 @@ final class CostoLaboralGestion
             if ($c->anulado_at !== null) {
                 throw ValidationException::withMessages(['motivo' => 'Este costo ya está anulado.']);
             }
+            // Primero el costo: el gasto de unas horas pagadas solo se anula si su costo ya lo está.
+            $c->update(['anulado_at' => now(), 'anulacion_motivo' => mb_substr(trim($motivo), 0, 255)]);
             if ($c->gasto_id !== null && ($g = Gasto::query()->find($c->gasto_id)) && $g->anulado_at === null) {
                 Tesoreria::anularGasto($g, $motivo, $u);
             }
-            $c->update(['anulado_at' => now(), 'anulacion_motivo' => mb_substr(trim($motivo), 0, 255)]);
+            if (PersonalHoras::migrada()) {
+                // La plata que puso un socio también se revierte, y las horas vuelven a estar sin pagar.
+                if ($c->bolsillo_movimiento_id !== null) {
+                    Bolsillo::revertir((int) $c->bolsillo_movimiento_id, 'Anulación del pago de personal: '.trim($motivo), $u);
+                }
+                PersonalHora::query()->where('costo_laboral_id', $c->id)->update(['costo_laboral_id' => null]);
+            }
         });
     }
 

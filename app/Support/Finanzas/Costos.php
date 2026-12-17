@@ -19,12 +19,28 @@ use Illuminate\Validation\ValidationException;
  * - Al vender o usar un repuesto se guarda el costo unitario de ese momento en la línea
  *   (venta_detalles / orden_repuestos). Las operaciones anteriores a la etapa 19 no tienen
  *   costo guardado: se informan como «sin costo registrado» (no se estiman).
+ * - Repuesto de una orden: en la orden y en la rentabilidad cuenta por su precio de venta (decisión del propietario,
+ *   diciembre de 2026; ver deRepuesto). Los asientos siguen con el costo de compra (ContabilizadorOrdenes).
  * - El costo de USDT por proveedor (inventario) es una referencia de compra en otra moneda:
  *   no se convierte a pesos automáticamente (no hay un tipo de cambio registrado).
  */
 final class Costos
 {
     public const TIPOS = ['articulo' => 'Módulo o repuesto', 'equipo' => 'Equipo'];
+
+    /** deRepuesto() en SQL, sobre orden_repuestos. */
+    public const SQL_REPUESTO = 'CASE WHEN orden_repuestos.articulo_inventario_id IS NOT NULL THEN COALESCE(orden_repuestos.precio_unitario, orden_repuestos.costo_unitario) ELSE orden_repuestos.costo_unitario END';
+
+    /**
+     * Lo que cuenta cada unidad de un repuesto en su orden: del inventario, el precio de venta que tenía al usarlo (y sin
+     * él, su costo); comprado afuera, lo que costó. Null = no hay importe registrado.
+     */
+    public static function deRepuesto(int|string|null $articuloId, int|float|string|null $precio, int|float|string|null $costo): ?string
+    {
+        $valor = $articuloId !== null ? ($precio ?? $costo) : $costo;
+
+        return $valor === null ? null : Dinero::normalizar((string) $valor);
+    }
 
     public static function actual(string $tipo, int $id): ?string
     {
@@ -121,12 +137,27 @@ final class Costos
     public static function margenOrden(int $ordenId): array
     {
         $ingreso = Dinero::normalizar((string) (DB::table('orden_entregas')->where('orden_id', $ordenId)->value('importe_final') ?? '0'));
-        [$repuestos, $completo] = self::costoLineas(DB::table('orden_repuestos')->where('orden_id', $ordenId)->where('estado', 'usado')
-            ->get(['cantidad', 'costo_unitario'])->map(fn ($l) => [(int) $l->cantidad, $l->costo_unitario]));
-        $otros = Dinero::normalizar((string) (DB::table('orden_costos')->where('orden_id', $ordenId)->sum('importe') ?: '0'));
-        $costo = Dinero::sumar($repuestos, $otros);
+        ['costo' => $costo, 'faltan' => $faltan] = self::deOrden($ordenId);
 
-        return ['ingreso' => $ingreso, 'costo' => $costo, 'margen' => Dinero::restar($ingreso, $costo), 'completo' => $completo];
+        return ['ingreso' => $ingreso, 'costo' => $costo, 'margen' => Dinero::restar($ingreso, $costo), 'completo' => $faltan === []];
+    }
+
+    /**
+     * Costo de una reparación: repuestos usados + insumos/trabajos asignados.
+     *
+     * @return array{costo: string, faltan: list<string>, registrado: bool} faltan = repuestos sin importe; registrado = hay algún costo
+     */
+    public static function deOrden(int $ordenId): array
+    {
+        $usados = DB::table('orden_repuestos')->where('orden_id', $ordenId)->where('estado', 'usado')->where('cantidad', '>', 0)->orderBy('id')
+            ->get(['descripcion', 'cantidad', 'articulo_inventario_id', 'precio_unitario', 'costo_unitario'])
+            ->map(fn ($l) => [(int) $l->cantidad, self::deRepuesto($l->articulo_inventario_id, $l->precio_unitario, $l->costo_unitario), $l->descripcion]);
+        [$repuestos] = self::costoLineas($usados);
+        $otros = Dinero::normalizar((string) (DB::table('orden_costos')->where('orden_id', $ordenId)->sum('importe') ?: '0'));
+        $faltan = $usados->filter(fn ($l) => $l[1] === null)->map(fn ($l) => (string) $l[2])->values()->all();
+
+        return ['costo' => Dinero::sumar($repuestos, $otros), 'faltan' => $faltan,
+            'registrado' => count($faltan) < $usados->count() || Dinero::comparar($otros, '0') !== 0];
     }
 
     /** @return array{0: string, 1: bool} costo total y si todas las líneas tenían costo */

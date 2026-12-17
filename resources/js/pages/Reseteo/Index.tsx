@@ -15,7 +15,7 @@ import AdminLayout from '@/layouts/AdminLayout';
 
 type Tabla = { tabla: string; cantidad: number };
 type Conjunto = { clave: string; nombre: string; borra: string; arrastra: string[]; tablas: Tabla[] };
-type Entorno = { tipo: 'demo' | 'real'; nombre: string; base: string; app_env: string; permitido: boolean; bloqueo: string | null };
+type Entorno = { tipo: 'demo' | 'prueba' | 'real'; nombre: string; base: string; app_env: string; permitido: boolean; bloqueo: string | null };
 type Resultado = { base: string; conjuntos: string[]; borrados: Record<string, number>; stock: number } | null;
 
 type Props = {

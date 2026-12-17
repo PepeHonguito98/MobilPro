@@ -69,18 +69,20 @@ test('la matriz de roles es la acordada y deniega por defecto', function () {
         // Solo consulta fuera del taller (16B: incluye ordenes.importes e inventario.precios). Excepciones:
         // etapa 18 (pacta), etapa 22 (supervisa, asigna, trabaja, corrige datos y resuelve solicitudes) y caja etapa B
         // (retira, abre y cierra la caja del día y supervisa cierres y retiros), retiros propios desde «Cuenta desconocida»
-        // divisas (crea y carga su valor en pesos) y recuentos de stock.
+        // divisas (crea y carga su valor en pesos), recuentos de stock, eliminar artículos, faltantes, plata apartada de módulos y
+        // personal (sueldos, horas trabajadas y su pago).
         ->and(collect($socio)->reject(fn ($c) => in_array($c, ['ordenes.pactar', 'ordenes.editar', 'ordenes.trabajar', 'ordenes.tomar',
-            'ordenes.asignar', 'ordenes.supervisar', 'solicitudes.resolver', 'caja.retirar', 'caja.cerrar', 'caja.supervisar', 'tesoreria.retiro_desconocida', 'divisas.editar', 'inventario.recuento', 'inventario.valores'], true))->every(fn ($c) => Permisos::CAPACIDADES[$c][1] === 'ver'))->toBeTrue()
+            'ordenes.asignar', 'ordenes.supervisar', 'solicitudes.resolver', 'caja.retirar', 'caja.cerrar', 'caja.supervisar', 'tesoreria.retiro_desconocida', 'divisas.editar', 'inventario.recuento', 'inventario.valores',
+            'inventario.eliminar', 'faltantes.gestionar', 'modulos.apartar', 'personal.gestionar'], true))->every(fn ($c) => Permisos::CAPACIDADES[$c][1] === 'ver'))->toBeTrue()
         ->and($socio)->not->toContain('ventas.crear', 'cuentas.cobrar', 'ordenes.cobrar', 'ordenes.asignar_superior');
 
     $vendedor = Permisos::ROLES['vendedor'][2];
     expect($vendedor)->toContain('ventas.crear', 'clientes.crear', 'ordenes.crear', 'inventario.ver')
-        ->not->toContain('inventario.editar', 'ajustes.negocio', 'ajustes.sistema', 'ventas.anular', 'cuentas.anular', 'usuarios.administrar');
+        ->not->toContain('inventario.editar', 'inventario.eliminar', 'modulos.apartar', 'ajustes.negocio', 'ajustes.sistema', 'ventas.anular', 'cuentas.anular', 'usuarios.administrar');
 
     $tecnico = Permisos::ROLES['tecnico'][2];
-    expect($tecnico)->toContain('ordenes.ver', 'ordenes.trabajar')
-        ->not->toContain('ventas.ver', 'ventas.crear', 'ordenes.cobrar', 'cuentas.ver', 'usuarios.administrar', 'clientes.ver');
+    expect($tecnico)->toContain('ordenes.ver', 'ordenes.trabajar', 'ordenes.importes', 'cotizaciones.crear', 'cotizaciones.aprobar')
+        ->not->toContain('inventario.precios', 'ordenes.entregar', 'inventario.eliminar', 'modulos.apartar', 'faltantes.gestionar', 'ventas.ver', 'ventas.crear', 'ordenes.cobrar', 'cuentas.ver', 'usuarios.administrar', 'clientes.ver');
 
     $asistente = Permisos::ROLES['asistente'][2];
     expect($asistente)->toContain('clientes.crear', 'ordenes.crear', 'ordenes.entregar')
@@ -136,7 +138,7 @@ test('las acciones de escritura también se deniegan en el backend', function ()
     expect(e16Estado($socio, 'post', route('panel.clientes.store'), ['nombre' => 'X']))->toBe(403)
         ->and(e16Estado($socio, 'delete', route('panel.clientes.destroy', $this->cliente)))->toBe(403)
         ->and(e16Estado($socio, 'put', route('panel.ajustes.colores'), []))->toBe(403)
-        ->and(e16Estado($socio, 'put', route('panel.ajustes.simulacion'), ['activa' => true]))->toBe(403);
+        ->and(e16Estado($socio, 'put', route('panel.ajustes.simulacion'), ['alcance' => 'propio', 'entorno' => 'demo']))->toBe(403);
     expect(Cliente::count())->toBe(1);
 });
 
@@ -180,6 +182,8 @@ test('cada ruta del panel exige una capacidad, salvo una lista corta y revisada'
         'panel.avatar.divisas.eliminar', 'panel.avatar.divisas.valores.eliminar',
         // Recuentos de stock: deshacer un conteo o eliminar un recuento. Ver RecuentoStockTest.
         'panel.avatar.recuentos.conteos.deshacer', 'panel.avatar.recuentos.eliminar', 'panel.avatar.proveedores.eliminar',
+        // Personal (personas, horas y costos) e importe de un módulo por reponer. Ver PersonalHorasTest.
+        'panel.avatar.personal.eliminar', 'panel.avatar.personal.horas.editar', 'panel.avatar.personal.horas.eliminar', 'panel.avatar.personal.costos.editar', 'panel.avatar.modulos.importe',
         // Confirmar una transferencia: ventas.cobrar u ordenes.cobrar según su origen (en el controlador). Ver TransferenciasLlegadaTest.
         'panel.transferencias.confirmar',
     ];

@@ -6,7 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\CuentaContable;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
-use App\Support\Demo\ModoDemo;
+use App\Support\Demo\Entorno;
 use App\Support\Esquema\Etapa0Contable;
 use App\Support\Finanzas\Apertura;
 use App\Support\Finanzas\Contabilidad;
@@ -42,7 +42,7 @@ class AperturaController extends Controller
             'cuentas_financieras' => $inicio === null || $apertura !== null ? [] : collect(Cuentas::listar(true))->filter(fn ($c) => $c['moneda'] === 'ARS')->map(fn ($c) => ['valor' => (string) $c['id'], 'texto' => "{$c['nombre']} ({$c['medio_texto']})"])->values(),
             'cuentas' => $inicio === null || $apertura !== null ? [] : CuentaContable::query()->where('imputable', true)->where('activa', true)->where('codigo', 'not like', '1.1%')
                 ->orderBy('codigo')->get(['id', 'codigo', 'nombre'])->map(fn ($c) => ['valor' => (string) $c->id, 'texto' => "{$c->codigo} · {$c->nombre}"])->values(),
-            'demo' => ModoDemo::activo(),
+            'demo' => Entorno::dePrueba(),
         ]);
     }
 

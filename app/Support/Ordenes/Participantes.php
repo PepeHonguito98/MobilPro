@@ -41,7 +41,7 @@ final class Participantes
                 $agregar($h->user_id, 'estado', 'Cambió el estado a «'.(OrdenReparacion::ESTADOS[$h->estado_nuevo] ?? $h->estado_nuevo).'»', $utc($h->created_at));
             }
         }
-        $acciones = ['asignar' => 'Asignó la orden', 'tomar' => 'Tomó la orden', 'liberar' => 'Liberó la orden', 'quitar' => 'Quitó el técnico'];
+        $acciones = ['asignar' => 'Asignó la orden', 'tomar' => 'Tomó la orden', 'liberar' => 'Liberó la orden', 'quitar' => 'Quitó el técnico', 'traspasar' => 'Pasó la orden a otro técnico'];
         foreach (DB::table('orden_asignaciones')->where('orden_id', $id)->get(['user_id', 'accion', 'created_at']) as $a) {
             $agregar($a->user_id, 'asignacion', $acciones[$a->accion] ?? $a->accion, $utc($a->created_at));
         }

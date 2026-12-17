@@ -16,6 +16,7 @@ use App\Support\Demo\Entorno;
 use App\Support\Finanzas\Caja;
 use App\Support\Finanzas\Tesoreria;
 use App\Support\Ordenes\PagosOrden;
+use App\Support\Tesoreria\Bolsillo;
 use App\Support\Ventas\RegistroVentas;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -44,6 +45,7 @@ final class MovimientosCaja
             in_array($m->tipo, ['retiro_personal', 'rendicion_fondos'], true) => 'Los retiros del personal se anulan desde Caja del día (así el retiro y su rendición quedan parejos).',
             $m->tipo === 'apertura' => 'El saldo inicial es parte del asiento de apertura: se corrige con un asiento en Contabilidad.',
             in_array($m->tipo, [...Caja::COBROS, ...Caja::DEVOLUCIONES], true) && $m->cliente_movimiento_id === null => 'Este movimiento no tiene cuenta corriente: se corrige desde su venta u orden (anulación o devolución).',
+            ($socio = Bolsillo::bloqueo($m)) !== null => $socio,
             $m->tipo === 'gasto' && self::gasto($m) === null => 'No se encontró el gasto de este movimiento.',
             ($baja = self::clienteDeBaja($m)) !== null => "El cliente {$baja} está dado de baja y su cuenta corriente no admite movimientos: restauralo en Clientes para eliminar este cobro.",
             default => null,

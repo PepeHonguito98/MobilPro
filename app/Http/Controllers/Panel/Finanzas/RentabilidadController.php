@@ -3,7 +3,7 @@
 namespace App\Http\Controllers\Panel\Finanzas;
 
 use App\Http\Controllers\Controller;
-use App\Support\Demo\ModoDemo;
+use App\Support\Demo\Entorno;
 use App\Support\Estadisticas\Periodo;
 use App\Support\Finanzas\Indicadores;
 use App\Support\Finanzas\Rentabilidad;
@@ -28,7 +28,7 @@ class RentabilidadController extends Controller
             'filtros' => ['desde' => $d, 'hasta' => $h],
             'panel' => Rentabilidad::panel($d, $h),
             'rentabilidad' => Rentabilidad::resumen($ini, $fin),
-            'demo' => ModoDemo::activo(),
+            'demo' => Entorno::dePrueba(),
         ]);
     }
 }

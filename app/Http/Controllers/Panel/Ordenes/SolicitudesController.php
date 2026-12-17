@@ -4,7 +4,7 @@ namespace App\Http\Controllers\Panel\Ordenes;
 
 use App\Http\Controllers\Controller;
 use App\Models\OrdenSolicitud;
-use App\Support\Demo\ModoDemo;
+use App\Support\Demo\Entorno;
 use App\Support\Esquema\Etapa22;
 use App\Support\Permisos\VistaPreviaRol;
 use Illuminate\Http\Request;
@@ -52,7 +52,7 @@ class SolicitudesController extends Controller
             'ambitos' => $migrada ? self::AMBITOS : [],
             'conteos' => $conteos,
             'todas' => $todas,
-            'demo' => ModoDemo::activo(),
+            'demo' => Entorno::dePrueba(),
         ]);
     }
 

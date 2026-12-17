@@ -118,28 +118,27 @@ test('la contraseña se guarda tal cual (espacios incluidos)', function () {
     expect($o->credencial->valor)->toBe(' Clave Con Espacios ');
 });
 
-test('ver la credencial exige permiso y contraseña, y cada acceso queda registrado', function () {
+test('ver la credencial exige ver la orden, no pide contraseña, y cada acceso queda registrado', function () {
     $o = e13Crear(['desbloqueo' => 'pin', 'credencial_valor' => '482915', 'credencial_consentimiento' => true]);
     $url = route('panel.ordenes.credencial.ver', $o);
 
-    // Sin permiso: 403 y queda registrado el intento.
-    $otro = User::factory()->create(['password' => 'otra-clave-123']);
-    UsuarioRol::create(['user_id' => $otro->id, 'rol' => 'vendedor']); // etapa 16A: un rol sin "credenciales.ver"
-    $this->actingAs($otro)->postJson($url, ['password' => 'otra-clave-123'])->assertForbidden();
+    // Sin rol (no ve la orden): 403 y queda registrado el intento.
+    $this->sinRolImplicito();
+    $otro = User::factory()->create();
+    $this->actingAs($otro)->postJson($url)->assertForbidden();
     auth()->logout();
 
-    $this->actingAs($this->user)->postJson($url)->assertStatus(423)->assertJsonPath('requiere_password', true);
-    $this->actingAs($this->user)->postJson($url, ['password' => 'incorrecta'])->assertStatus(422);
-    $r = $this->actingAs($this->user)->postJson($url, ['password' => 'clave-segura-123'])->assertOk()
+    // Decisión del propietario (diciembre de 2026): lo ve todo el que ve la orden, sin confirmar la contraseña.
+    $vendedor = User::factory()->create();
+    UsuarioRol::create(['user_id' => $vendedor->id, 'rol' => 'vendedor']);
+    $r = $this->actingAs($vendedor)->postJson($url)->assertOk()
         ->assertJsonPath('credencial_valor', '482915')->assertJsonPath('metodo', 'pin');
     expect($r->headers->get('Cache-Control'))->toContain('no-store');
-    // Dentro de los 15 minutos no vuelve a pedir la contraseña.
-    $this->actingAs($this->user)->postJson($url)->assertOk();
-    $this->travel(16)->minutes();
-    $this->actingAs($this->user)->postJson($url)->assertStatus(423);
+    $this->actingAs($vendedor)->postJson($url)->assertOk();
 
     expect(OrdenCredencialAcceso::where('orden_id', $o->id)->orderBy('id')->pluck('accion')->all())
-        ->toBe(['registrar', 'denegado', 'denegado', 'ver', 'ver']);
+        ->toBe(['registrar', 'denegado', 'ver', 'ver'])
+        ->and(OrdenCredencialAcceso::where('orden_id', $o->id)->where('accion', 'ver')->pluck('user_id')->unique()->all())->toBe([$vendedor->id]);
 });
 
 test('la credencial se borra a mano o sola al entregar, cancelar o cerrar sin reparación', function () {

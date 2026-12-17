@@ -19,7 +19,7 @@ use Illuminate\Support\Str;
  *    o directas y cambios de módulo autorizados. Al tomarla, la orden pasa a «En trabajo».
  * A2. En trabajo (P01b): las mismas, ya con un técnico (en diagnóstico, presupuesto, reparación).
  * B. En espera: presupuestos enviados sin respuesta (no autorizadas) y reparaciones AUTORIZADAS
- *    que esperan un repuesto (esas se pueden tomar: quien la toma consigue el material).
+ *    que esperan un repuesto, y las órdenes en pausa con su motivo (Pausas). Las autorizadas (esas se pueden tomar: quien la toma consigue el material).
  * C. Listos: reparación finalizada (falta control de calidad), listos para retirar, no reparados
  *    y cancelados sin entregar.
  * D. Entregados hoy (con enlace al historial completo en el listado de órdenes).
@@ -40,12 +40,12 @@ final class SectoresTaller
 
     public const FILTROS = ['todas', 'sin_asignar', 'mias', 'otros', 'intervencion'];
 
-    public static function sector(string $estado, ?string $cotizacion, ?int $tecnicoId = null): string
+    public static function sector(string $estado, ?string $cotizacion, ?int $tecnicoId = null, bool $pausada = false): string
     {
         return match (true) {
             $estado === 'entregado' => 'entregados',
             in_array($estado, ['en_control_calidad', 'listo_para_retirar', 'sin_reparacion', 'cancelado'], true) => 'listos',
-            $estado === 'esperando_repuesto' => 'espera',
+            $estado === 'esperando_repuesto', $pausada => 'espera',
             $estado === 'esperando_aprobacion' && $cotizacion !== 'aprobada' => 'espera',
             $tecnicoId !== null => 'en_trabajo',
             default => 'disponibles',
@@ -121,8 +121,8 @@ final class SectoresTaller
 
         $sectores = ['disponibles' => [], 'en_trabajo' => [], 'espera' => [], 'listos' => [], 'entregados' => []];
         foreach ($filas as $o) {
-            $sector = self::sector($o->estado, $o->cotizacion_estado ?? null, $o->tecnico_id);
-            $sectores[$sector][] = self::tarjeta($o, $usuario) + ['material' => $materiales[$o->id] ?? null];
+            $tarjeta = self::tarjeta($o, $usuario);
+            $sectores[$tarjeta['sector']][] = $tarjeta + ['material' => $materiales[$o->id] ?? null];
         }
         $sectores['entregados'] = self::entregadosHoy($usuario, $filtro, $tecnico);
 
@@ -135,7 +135,7 @@ final class SectoresTaller
         $cot = $o->cotizacion_estado ?? null;
 
         return TableroTaller::tarjeta($o, $usuario) + [
-            'sector' => self::sector($o->estado, $cot, $o->tecnico_id),
+            'sector' => self::sector($o->estado, $cot, $o->tecnico_id, Pausas::abierta($o) !== null),
             'etiqueta' => self::etiqueta($o, $cot),
             'urgencia' => self::urgencia($o),
             'autorizada' => $o->autorizacion_previa_importe !== null || $cot === 'aprobada'

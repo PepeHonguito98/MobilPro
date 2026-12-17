@@ -296,14 +296,15 @@ final class Cuentas
     }
 
     /** @return list<array{id: int, nombre: string, tipo: string, medio: string, saldo: string, activa: bool, alias: ?string, cbu: ?string, titular: ?string}> */
-    public static function listar(bool $soloActivas = false): array
+    public static function listar(bool $soloActivas = false, bool $conInterna = false): array
     {
         if (! Etapa1Tesoreria::migrada()) {
             return [];
         }
 
         $conMovimientos = DB::table('caja_movimientos')->whereNotNull('cuenta_financiera_id')->distinct()->pluck('cuenta_financiera_id')->flip();
-        $delSistema = CuentaDesconocida::ids();
+        $interna = Bolsillo::id();
+        $delSistema = [...CuentaDesconocida::ids(), ...($interna === null ? [] : [$interna])];
         $saldos = self::saldos();
 
         return CuentaFinanciera::query()->with(['entidad:id,nombre', 'cuentaContable'])->when($soloActivas, fn ($q) => $q->where('activa', true))
@@ -318,7 +319,9 @@ final class Cuentas
                 'saldo_pesos_libro' => self::enDivisa($c) ? Caja::saldoDivisa($c->id)[1] : null,
                 // Con movimientos, su moneda ya no se cambia.
                 'con_movimientos' => isset($conMovimientos[$c->id]),
-            ])->values()->all();
+            ])
+            // «Bolsillo de socios» es de paso y queda en cero: no se ofrece ni se lista, salvo que se pida (nombres de la caja).
+            ->reject(fn (array $c) => ! $conInterna && $c['id'] === $interna && Dinero::comparar($c['saldo'], '0') === 0)->values()->all();
     }
 
     /**
@@ -332,6 +335,20 @@ final class Cuentas
         return collect(self::listar(true))->reject(fn (array $c) => $c['sistema'])
             ->map(fn (array $c) => ['valor' => (string) $c['id'], 'texto' => $c['nombre'], 'medio' => $c['medio'], 'moneda' => $c['moneda'], 'saldo' => $c['saldo']])
             ->values()->all();
+    }
+
+    /**
+     * Cuentas activas en pesos, con su saldo: incluye las del sistema (donde queda el efectivo sin cuenta propia) y no la
+     * interna de lo que ponen los socios. Para apartar la plata de módulos, pagar horas y devolverle a un socio.
+     *
+     * @return list<array{valor: string, texto: string, saldo: string}>
+     */
+    public static function enPesos(): array
+    {
+        $interna = Bolsillo::id();
+
+        return collect(self::listar(true))->filter(fn (array $c) => $c['moneda'] === Divisas::PRINCIPAL && $c['id'] !== $interna)
+            ->map(fn (array $c) => ['valor' => (string) $c['id'], 'texto' => $c['nombre'], 'saldo' => $c['saldo']])->values()->all();
     }
 
     /**
@@ -349,10 +366,11 @@ final class Cuentas
         }
         $porDefecto = DB::table('medio_cuenta')->pluck('cuenta_financiera_id', 'medio')->map(fn ($id) => (int) $id);
         $delSistema = CuentaDesconocida::ids();
+        $interna = Bolsillo::id();
 
         // Divisas, etapa A: los cobros de ventas y órdenes todavía van en pesos (las cuentas en divisa no se ofrecen).
         return CuentaFinanciera::query()->where('activa', true)->orderBy('orden')->orderBy('nombre')->get()
-            ->reject(fn (CuentaFinanciera $c) => self::enDivisa($c))
+            ->reject(fn (CuentaFinanciera $c) => self::enDivisa($c) || $c->id === $interna)
             ->map(fn (CuentaFinanciera $c) => ['id' => $c->id, 'nombre' => $c->nombre, 'medio' => $c->medio, 'por_defecto' => ($porDefecto[$c->medio] ?? null) === $c->id, 'sistema' => in_array($c->id, $delSistema, true),
                 'alias' => $c->getAttributes()['alias'] ?? null, 'cbu' => $c->getAttributes()['cbu'] ?? null, 'titular' => $c->getAttributes()['titular'] ?? null])
             ->values()->all();

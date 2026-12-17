@@ -49,7 +49,7 @@ export function InterruptorLocal() {
                     : 'Al cerrarlo, solo socios y programadores pueden usar el sistema. Los demás ven un cartel y vuelven solos cuando lo abras.'}
             </p>
             {errors.cerrado && <p className="text-red-700">{errors.cerrado}</p>}
-            {entorno?.clave === 'demo' ? (
+            {entorno && entorno.clave !== 'produccion' ? (
                 <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-amber-800">Para cambiarlo, volvé a PRODUCCIÓN: rige para todo el negocio.</p>
             ) : (
                 <button type="button" disabled={processing} onClick={cambiar} className={local.cerrado ? botonPrimario : botonPeligro}>

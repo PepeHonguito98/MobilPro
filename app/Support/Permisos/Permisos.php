@@ -68,7 +68,8 @@ final class Permisos
         'cotizaciones.crear' => ['Órdenes', 'crear', 'Preparar, enviar y versionar cotizaciones'],
         'cotizaciones.aprobar' => ['Órdenes', 'aprobar', 'Registrar la aprobación o el rechazo del cliente'],
         'credenciales.registrar' => ['Órdenes', 'crear', 'Registrar o quitar el desbloqueo de un equipo (sin verlo)'],
-        'credenciales.ver' => ['Órdenes', 'ver', 'Ver credenciales de desbloqueo (con contraseña y registro de acceso)'],
+        // El desbloqueo lo ve todo el que ve la orden (CredencialesEquipo::puedeVer): queda por los permisos ya otorgados.
+        'credenciales.ver' => ['Órdenes', 'ver', 'Ver credenciales de desbloqueo (hoy las ve todo el que ve la orden)'],
 
         'ventas.ver' => ['Ventas', 'ver', 'Ver ventas'],
         // Caja, etapa D: sin esta capacidad solo se ven las ventas del día y las que tienen pago pendiente.
@@ -86,6 +87,8 @@ final class Permisos
         'inventario.costos' => ['Inventario', 'ver', 'Ver el costo y la ganancia de los módulos'],
         'inventario.recuento' => ['Inventario', 'editar', 'Abrir, contar y cerrar recuentos de stock por categoría'],
         'inventario.valores' => ['Inventario', 'editar', 'Cambiar precio de venta y costo desde la tabla y el recuento'],
+        'inventario.eliminar' => ['Inventario', 'eliminar', 'Eliminar artículos (si tienen uso quedan dados de baja)'],
+        'faltantes.gestionar' => ['Inventario', 'editar', 'Marcar faltantes como pedidos, recibidos o descartados'],
         'equipos.ver' => ['Inventario', 'ver', 'Ver equipos a la venta'],
         'equipos.editar' => ['Inventario', 'editar', 'Crear y editar equipos a la venta'],
         'catalogo.ver' => ['Catálogo', 'ver', 'Ver y buscar el catálogo de dispositivos'],
@@ -102,6 +105,8 @@ final class Permisos
         'finanzas.ver' => ['Finanzas', 'ver', 'Ver caja, gastos, costos, cuentas de proveedores e informes'],
         'finanzas.registrar' => ['Finanzas', 'crear', 'Registrar gastos, movimientos de caja, compras y pagos a proveedores'],
         'finanzas.anular' => ['Finanzas', 'anular', 'Anular gastos y movimientos, revertir movimientos de proveedores'],
+        'modulos.apartar' => ['Finanzas', 'editar', 'Apartar la plata de los módulos usados en órdenes (mueve dinero entre cuentas) y marcar su reposición'],
+        'personal.gestionar' => ['Finanzas', 'editar', 'Personal: sueldos y precio por hora, cargar horas trabajadas y pagarlas'],
         'finanzas.costos' => ['Finanzas', 'editar', 'Registrar costos de módulos, equipos y reparaciones'],
         // Etapa 1: tesorería. Las operaciones del día (transferir, acreditar, cerrar caja) usan finanzas.registrar.
         'tesoreria.cuentas' => ['Finanzas', 'administrar', 'Entidades, cuentas financieras, medios por defecto y socios'],
@@ -135,7 +140,7 @@ final class Permisos
             'catalogo.ver', 'proveedores.ver', 'actividad.ver', 'analisis.ver', 'finanzas.ver', 'contabilidad.ver',
             'ordenes.editar', 'ordenes.trabajar', 'ordenes.tomar', 'ordenes.asignar', 'ordenes.supervisar', 'solicitudes.resolver',
             'caja.retirar', 'caja.cerrar', 'caja.supervisar', 'tesoreria.retiro_desconocida', 'divisas.ver', 'divisas.editar',
-            'inventario.costos', 'inventario.recuento', 'inventario.valores',
+            'inventario.costos', 'inventario.recuento', 'inventario.valores', 'inventario.eliminar', 'faltantes.gestionar', 'modulos.apartar', 'personal.gestionar',
         ]],
         'vendedor' => ['Vendedor', 'Ventas, clientes, recepción de órdenes y cotizaciones.', [
             'clientes.ver', 'clientes.crear', 'clientes.editar', 'cuentas.ver', 'cuentas.cobrar',
@@ -143,10 +148,12 @@ final class Permisos
             'ordenes.control_calidad', 'cotizaciones.crear', 'cotizaciones.aprobar', 'credenciales.registrar',
             'ventas.ver', 'ventas.crear', 'ventas.cobrar',
             'inventario.ver', 'inventario.precios', 'equipos.ver', 'catalogo.ver', 'catalogo.crear',
-            'caja.retirar', 'caja.cerrar',
+            'caja.retirar', 'caja.cerrar', 'faltantes.gestionar',
         ]],
-        'tecnico' => ['Técnico', 'Diagnóstico, reparación, repuestos y pruebas.', [
-            'ordenes.ver', 'ordenes.trabajar', 'ordenes.tomar', 'ordenes.control_calidad', 'ordenes.solicitar_cambio', 'inventario.ver', 'equipos.ver', 'catalogo.ver',
+        // Decisión del propietario (diciembre de 2026): el técnico ve los importes de la orden, cotiza y registra la
+        // respuesta del cliente. No cobra, no entrega y no ve precios del inventario.
+        'tecnico' => ['Técnico', 'Diagnóstico, cotización, reparación, repuestos y pruebas.', [
+            'ordenes.ver', 'ordenes.importes', 'cotizaciones.crear', 'cotizaciones.aprobar', 'ordenes.trabajar', 'ordenes.tomar', 'ordenes.control_calidad', 'ordenes.solicitar_cambio', 'inventario.ver', 'equipos.ver', 'catalogo.ver',
         ]],
         'asistente' => ['Asistente', 'Recepción de equipos, clientes y entregas (sin cobros); toma órdenes disponibles.', [
             'clientes.ver', 'clientes.crear', 'clientes.editar',
@@ -162,6 +169,20 @@ final class Permisos
         // Etapa 19: para delegar la carga de gastos, caja y proveedores sin dar administración.
         'finanzas' => ['finanzas.ver', 'finanzas.registrar'],
     ];
+
+    /**
+     * Lo que el técnico sumó en diciembre de 2026 y los empleados virtuales de la demo no tienen: en el simulador la
+     * cotización la sigue haciendo recepción o venta.
+     */
+    private const NO_VIRTUALES = ['tecnico' => ['ordenes.importes', 'cotizaciones.crear', 'cotizaciones.aprobar']];
+
+    /** Capacidades de un rol para un empleado virtual de la demo. @return list<string>|'*' */
+    public static function delRolVirtual(string $rol): array|string
+    {
+        $delRol = self::ROLES[$rol][2] ?? [];
+
+        return $delRol === '*' ? '*' : array_values(array_diff($delRol, self::NO_VIRTUALES[$rol] ?? []));
+    }
 
     /** Rol efectivo de un usuario (o null si no tiene uno válido). */
     public static function rol(User $usuario): ?string
@@ -270,7 +291,7 @@ final class Permisos
         $capacidades = [];
         if ($activo && $rol !== null) {
             $delRol = self::ROLES[$rol][2];
-            $capacidades = $delRol === '*' ? array_keys(self::CAPACIDADES) : $delRol;
+            $capacidades = $delRol === '*' ? array_keys(self::CAPACIDADES) : array_diff($delRol, $demo ? self::NO_VIRTUALES[$rol] ?? [] : []);
             foreach ($individuales() as $p) {
                 $capacidades = array_merge($capacidades, self::INDIVIDUALES[$p] ?? []);
             }

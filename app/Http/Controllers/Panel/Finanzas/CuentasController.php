@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Panel\Finanzas;
 
 use App\Http\Controllers\Controller;
+use App\Models\CajaMovimiento;
 use App\Models\CuentaContable;
 use App\Models\CuentaFinanciera;
 use App\Models\EntidadFinanciera;
@@ -14,7 +15,7 @@ use App\Support\Avatar\ModoAvatar;
 use App\Support\Avatar\Socios as SociosAvatar;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
-use App\Support\Demo\ModoDemo;
+use App\Support\Demo\Entorno;
 use App\Support\Esquema\DivisasDinero;
 use App\Support\Esquema\Etapa1Tesoreria;
 use App\Support\Finanzas\Divisas;
@@ -22,6 +23,7 @@ use App\Support\Finanzas\Informes;
 use App\Support\Finanzas\SeleccionCuentas;
 use App\Support\Finanzas\Tesoreria;
 use App\Support\Tesoreria\Acreditaciones;
+use App\Support\Tesoreria\Bolsillo;
 use App\Support\Tesoreria\Cierres;
 use App\Support\Tesoreria\CuentaDesconocida;
 use App\Support\Tesoreria\Cuentas;
@@ -66,12 +68,14 @@ class CuentasController extends Controller
             'socios' => $migrada ? Socio::query()->orderByDesc('activo')->orderBy('nombre')->get()
                 ->map(fn ($s) => ['id' => $s->id, 'nombre' => $s->nombre, 'activo' => $s->activo] + ($avatar ? ['movimientos' => SociosAvatar::movimientos($s)] : []))->values() : [],
             'contrapartidas' => $migrada ? Socios::contrapartidas() : [],
+            // Lo que cada socio puso de su bolsillo y hay que devolverle.
+            'deudas_socios' => collect(Bolsillo::deudas())->map(fn (string $importe, int $id) => ['id' => $id, 'nombre' => (string) Socio::query()->whereKey($id)->value('nombre'), 'importe' => $importe])->values(),
             'usuarios_socio' => $migrada ? self::usuariosParaSocio() : [],
             'cuentas_cargo' => $opciones(CuentaContable::query()->where('imputable', true)->where('activa', true)->whereIn('tipo', ['egreso', 'activo', 'pasivo'])
                 ->where('codigo', 'not like', '1.1%')->orderBy('codigo')->get(['id', 'codigo', 'nombre'])->map(fn ($c) => ['id' => $c->id, 'texto' => "{$c->codigo} · {$c->nombre}"]), 'id', 'texto'),
             'recientes' => $migrada ? $this->recientes() : ['acreditaciones' => [], 'socios' => [], 'cierres' => []],
             'ahora' => now(CuentaCorriente::ZONA)->format('Y-m-d\TH:i'),
-            'demo' => ModoDemo::activo(),
+            'demo' => Entorno::dePrueba(),
             // Tarjeta «Flujo de efectivo»: dinero que entró y salió (mismo criterio que Informes).
             'flujo' => $migrada ? Informes::flujoComparado($periodo, now(CuentaCorriente::ZONA), SeleccionCuentas::filtro($request->user())) : null,
             // Cuentas marcadas o no para los gráficos (Cuentas, Balances e Informes), con su color.
@@ -115,7 +119,7 @@ class CuentasController extends Controller
                 ->get(['c.id', 'c.fecha', 'c.importe', 'ms.tipo', 's.nombre as socio', 'cc.codigo', 'cc.nombre as cuenta', 'c.cuenta_financiera_id'])->map(fn ($m) => [
                     'id' => $m->id, 'fecha' => substr((string) $m->fecha, 0, 16), 'tipo' => $m->tipo, 'socio' => $m->socio, 'importe' => Dinero::normalizar((string) $m->importe),
                     'contrapartida' => "{$m->codigo} · {$m->cuenta}", 'cuenta' => $nombres[$m->cuenta_financiera_id] ?? '',
-                    'anulable' => ! DB::table('caja_movimientos')->where('revierte_id', $m->id)->exists(),
+                    'anulable' => ! DB::table('caja_movimientos')->where('revierte_id', $m->id)->exists() && Bolsillo::bloqueo(CajaMovimiento::query()->findOrFail($m->id)) === null,
                 ])->all(),
             'cierres' => DB::table('cierres_caja')->orderByDesc('id')->limit(15)->get()->map(fn ($c) => [
                 'id' => $c->id, 'fecha' => substr((string) $c->fecha, 0, 16), 'cuenta' => $nombres[$c->cuenta_financiera_id] ?? '', 'sistema' => Dinero::normalizar((string) $c->saldo_sistema),
@@ -252,6 +256,17 @@ class CuentasController extends Controller
         Socios::mover($d, $request->user());
 
         return back()->with('success', $d['tipo'] === 'aporte' ? 'Aporte registrado.' : 'Retiro registrado.');
+    }
+
+    /** Devuelve a un socio lo que puso de su bolsillo y el negocio le debe. */
+    public function socioDevolver(Request $request): RedirectResponse
+    {
+        $d = $request->validate([
+            'socio_id' => ['required', 'integer'], 'cuenta_financiera_id' => ['required', 'integer'], 'importe' => ['required', 'string', 'max:20'], 'observaciones' => ['nullable', 'string', 'max:500'],
+        ], ['cuenta_financiera_id.required' => 'Elegí de qué cuenta sale.', 'importe.required' => 'Escribí el importe.']);
+        Bolsillo::devolver((int) $d['socio_id'], (int) $d['cuenta_financiera_id'], Dinero::desdeEntrada($d['importe']) ?? '0.00', $d['observaciones'] ?? null, $request->user());
+
+        return back()->with('success', 'Devolución registrada.');
     }
 
     public function cierre(Request $request, CuentaFinanciera $cuenta): RedirectResponse

@@ -8,9 +8,10 @@
  */
 import { Link, useForm } from '@inertiajs/react';
 import { Trash2 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { route } from 'ziggy-js';
 import { Campo, Modal, botonPrimario, botonSecundario, inputClase } from '@/components/clientes/ui';
+import AvisoMargen from '@/components/finanzas/AvisoMargen';
 import DesgloseImpuesto, { SIN_IMPUESTO, calcularDesglose, eleccionIncompleta } from '@/components/finanzas/DesgloseImpuesto';
 import type { AlicuotaOpcion, EleccionImpuesto } from '@/components/finanzas/DesgloseImpuesto';
 import BuscadorCliente from '@/components/operaciones/BuscadorCliente';
@@ -21,7 +22,8 @@ import Seccion from '@/components/ui/Seccion';
 import AdminLayout from '@/layouts/AdminLayout';
 import { moneda } from '@/types/clientes';
 import { centavos, desdeCentavos, importeDesdeEntrada } from '@/types/operaciones';
-import type { ClienteElegido, ProductoOpcion } from '@/types/operaciones';
+import type { AvisoDeMargen, ClienteElegido, ProductoOpcion } from '@/types/operaciones';
+import { enviarJson } from '@/lib/http';
 import { soloImporte } from '@/lib/importe';
 import { cuentaElegida, DatosTransferencia, opcionesCuenta, textoCuenta } from '@/components/finanzas/LineasPago';
 import { faltaLlegada, LlegadaTransferencia, MEDIO_TRANSFERENCIA, textoLlegada } from '@/components/finanzas/LlegadaTransferencia';
@@ -175,6 +177,38 @@ export default function Create({ medios, cuentas_cobro = [], pide_llegada = fals
 
     const erroresLineas = Object.entries(err).filter(([k]) => k.startsWith('lineas'));
     const sinPrecio = items.some((i) => i.producto.precio === null && !importeDesdeEntrada(i.precio));
+
+    // Aviso de costo: lo calcula el servidor, así el costo no llega a quien no lo puede ver. Si falla, la venta sigue igual.
+    const [margen, setMargen] = useState<AvisoDeMargen | null>(null);
+    const consultaMargen =
+        items.length === 0 || sinPrecio || desc > subtotal || eleccionIncompleta(impuesto)
+            ? null
+            : JSON.stringify({
+                  lineas: items.map((i) => ({
+                      tipo: i.producto.tipo,
+                      id: i.producto.id,
+                      descripcion: i.producto.nombre,
+                      cantidad: i.cantidad,
+                      precio: i.producto.precio === null ? importeDesdeEntrada(i.precio) : null,
+                  })),
+                  descuento: desdeCentavos(desc),
+                  alicuota_id: impuesto.alicuota_id === '' ? null : Number(impuesto.alicuota_id),
+                  importe_modo: impuesto.alicuota_id === '' ? null : impuesto.importe_modo,
+              });
+    useEffect(() => {
+        setMargen(null);
+        if (consultaMargen === null) return;
+        let vigente = true;
+        const t = setTimeout(() => {
+            enviarJson<{ margen: AvisoDeMargen | null }>(route('panel.ventas.margen'), 'POST', JSON.parse(consultaMargen))
+                .then((r) => vigente && setMargen(r.ok ? r.datos.margen : null))
+                .catch(() => undefined);
+        }, 300);
+        return () => {
+            vigente = false;
+            clearTimeout(t);
+        };
+    }, [consultaMargen]);
 
     return (
         <AdminLayout title="Nueva venta">
@@ -412,6 +446,8 @@ export default function Create({ medios, cuentas_cobro = [], pide_llegada = fals
                             <span>{moneda(desdeCentavos(total))}</span>
                         </p>
 
+                        <AvisoMargen margen={margen} />
+
                         <fieldset className="space-y-2">
                             <legend className="text-sm font-medium text-gray-700">Pago</legend>
                             {pagos.map((p, n) => (
@@ -584,6 +620,7 @@ export default function Create({ medios, cuentas_cobro = [], pide_llegada = fals
                         <span>Total</span>
                         <span>{moneda(desdeCentavos(total))}</span>
                     </p>
+                    <AvisoMargen margen={margen} />
                     <p>Cliente: {cliente?.nombre ?? 'Sin cliente'}</p>
                     <p>
                         Pago:{' '}

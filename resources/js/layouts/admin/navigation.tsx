@@ -25,6 +25,8 @@ import {
     History,
     Kanban,
     Package,
+    PackageX,
+    PiggyBank,
     Settings,
     ShoppingBag,
     ShoppingCart,
@@ -182,6 +184,14 @@ export const navGrupos: NavGrupo[] = [
                 inertia: true,
                 proximamente: true,
             },
+            {
+                // Lo que hay que pedirle a cada proveedor.
+                label: "Faltantes",
+                route: "panel.faltantes",
+                icon: <PackageX className="size-6" />,
+                inertia: true,
+                capacidad: "inventario.ver",
+            },
         ],
     },
     {
@@ -247,6 +257,14 @@ export const navGrupos: NavGrupo[] = [
                     "panel.finanzas.gastos",
                     "panel.finanzas.costos",
                 ],
+            },
+            {
+                // Plata que se aparta por cada módulo usado en una orden, para reponerlo.
+                label: "Módulos por reponer",
+                route: "panel.modulos",
+                icon: <PiggyBank className="size-6" />,
+                inertia: true,
+                capacidad: "modulos.apartar",
             },
             {
                 label: "Proveedores",

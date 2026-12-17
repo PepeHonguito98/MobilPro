@@ -8,7 +8,7 @@ use Illuminate\Support\Facades\DB;
 /**
  * Rentabilidad (plan maestro económico, etapa 6), solo lectura: margen de las reparaciones entregadas por
  * orden, técnico y cliente, y de las ventas por cliente. Mismo criterio que {@see Informes::margenes}:
- * ingreso menos el costo registrado de repuestos usados y costos de la orden. Lo que no tiene costo registrado se
+ * ingreso menos los repuestos usados (por su precio de venta, Costos::deRepuesto) y los costos de la orden. Lo que no tiene costo registrado se
  * informa y no se estima. No incluye gastos generales ni costo laboral: son del resultado de gestión.
  */
 final class Rentabilidad
@@ -23,7 +23,7 @@ final class Rentabilidad
             ->get(['e.orden_id', 'e.importe_final', 'o.numero', 'o.cliente_id', DB::raw('COALESCE(o.reparacion_tecnico_id, o.tecnico_id) as tecnico_id')]);
         $ids = $entregas->pluck('orden_id')->all();
         $repuestos = DB::table('orden_repuestos')->whereIn('orden_id', $ids)->where('estado', 'usado')->where('cantidad', '>', 0)
-            ->selectRaw('orden_id, SUM(CASE WHEN costo_unitario IS NOT NULL THEN costo_unitario * cantidad ELSE 0 END) AS costo, SUM(CASE WHEN costo_unitario IS NULL THEN 1 ELSE 0 END) AS sin')
+            ->selectRaw('orden_id, SUM(COALESCE('.Costos::SQL_REPUESTO.', 0) * cantidad) AS costo, SUM(CASE WHEN '.Costos::SQL_REPUESTO.' IS NULL THEN 1 ELSE 0 END) AS sin')
             ->groupBy('orden_id')->get()->keyBy('orden_id');
         $otros = DB::table('orden_costos')->whereIn('orden_id', $ids)->selectRaw('orden_id, SUM(importe) AS costo')->groupBy('orden_id')->pluck('costo', 'orden_id');
         $clientes = DB::table('clientes')->pluck('nombre', 'id');

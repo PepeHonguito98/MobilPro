@@ -1,12 +1,12 @@
 /**
  * P01 — Trabajo del técnico en la ficha de la orden: cabecera con lo esencial (cliente, equipo,
  * falla, técnico, estado, fecha prometida) y las acciones del día a día: tomar, «ORDEN LISTA»
- * (lleva al formulario de la pestaña Trabajo, P01c), «Falta repuesto» y «Retomar». Más el checklist técnico opcional, que no
+ * (lleva al formulario de la pestaña Trabajo, P01c), pausar, retomar, pasar a otro técnico y liberar (Seguimiento.tsx). Más el checklist técnico opcional, que no
  * bloquea el cierre. Las reglas (autorización del cliente, responsable, transiciones) las valida
  * el servidor (App\Support\Ordenes\TrabajoTecnico); acá solo se muestran los formularios.
  */
 import { Link, router, useForm, usePage } from '@inertiajs/react';
-import { CheckCircle2, MessageCircle, PackageCheck, PackageX, Play, Wrench } from 'lucide-react';
+import { CheckCircle2, MessageCircle, PackageCheck, PackageX, Wrench } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useState } from 'react';
 import { route } from 'ziggy-js';
@@ -16,6 +16,15 @@ import { BotonTomar } from '@/components/ordenes/Correcciones';
 import { AccesoCabecera } from '@/components/ordenes/CredencialOrden';
 import { BotonEntrega } from '@/components/ordenes/PagosEntrega';
 import { AvisoReingreso, BotonReingreso, HistorialReingresos } from '@/components/ordenes/Reingresos';
+import {
+    AvisoPausa,
+    BotonLiberar,
+    BotonPausar,
+    BotonRetomar,
+    BotonTraspasar,
+    ClienteInformadoControl,
+    RiesgoApagado,
+} from '@/components/ordenes/Seguimiento';
 import { Urgencia } from '@/components/ordenes/TarjetaOrden';
 import { irAAncla } from '@/components/Requisitos';
 import { enlaceChat } from '@/components/ordenes/recepcion/ImagenWhatsApp';
@@ -59,7 +68,6 @@ export function CabeceraTrabajo({
     cambiarDatos?: ReactNode;
 }) {
     const [falta, setFalta] = useState(false);
-    const [retomando, setRetomando] = useState(false);
     const errores = usePage().props.errors as Record<string, string | undefined>;
     // P01d: con «Otro», el detalle escrito ES el trabajo (no «Otro (…)»).
     // P01 v2: la descripción de la falla es lo principal (en la recepción la completan los tipos de trabajo).
@@ -118,6 +126,11 @@ export function CabeceraTrabajo({
                 )}
                 {orden.estado !== 'entregado' && <Urgencia urgencia={p01.urgencia} />}
             </div>
+            {orden.pausa && (
+                <div className="mt-3">
+                    <AvisoPausa pausa={orden.pausa} />
+                </div>
+            )}
             <h2 id="trabajo-titulo" className="mt-3 font-mono text-2xl font-bold tracking-tight text-gray-900">
                 {orden.numero}
                 {orden.categoria && (
@@ -196,6 +209,7 @@ export function CabeceraTrabajo({
                                 {r.texto} {r.valor === true ? 'Sí' : r.valor === false ? 'No' : 'Sin dato'}
                             </span>
                         ))}
+                        <RiesgoApagado orden={orden} />
                     </dd>
                 </div>
                 <div className="sm:col-span-2 lg:col-span-3">
@@ -227,16 +241,16 @@ export function CabeceraTrabajo({
                         <CheckCircle2 className="size-4" aria-hidden /> ORDEN LISTA
                     </button>
                 )}
-                {p01.puede_retomar && (
-                    <button type="button" onClick={() => setRetomando(true)} className={botonPrimario}>
-                        <Play className="size-4" aria-hidden /> Retomar reparación
-                    </button>
-                )}
-                {p01.puede_falta_repuesto && (
+                {(p01.puede_retomar || orden.seguimiento?.puede_retomar) && <BotonRetomar orden={orden} enPausa={Boolean(orden.pausa)} />}
+                <BotonPausar orden={orden} />
+                {!orden.seguimiento && p01.puede_falta_repuesto && (
                     <button type="button" onClick={() => setFalta(true)} className={botonSecundario}>
                         <PackageX className="size-4" aria-hidden /> Falta repuesto
                     </button>
                 )}
+                <BotonTraspasar orden={orden} tecnicos={opciones.tecnicos} />
+                {orden.puede_liberar && <BotonLiberar orden={orden} />}
+                <ClienteInformadoControl orden={orden} dato={orden.cliente_informado} />
                 {onCambiarEstado && (
                     <button type="button" onClick={onCambiarEstado} className={botonSecundario}>
                         <Wrench className="size-4" aria-hidden /> {orden.estado === 'abandonada' ? 'Recuperar orden' : 'Cambiar estado'}
@@ -249,7 +263,7 @@ export function CabeceraTrabajo({
                 </p>
             )}
             {/* P01b: si «Tomar orden» u otra acción falla (por ejemplo, otro la tomó antes), se dice acá. */}
-            {(errores.orden || errores.estado) && !falta && !retomando && (
+            {(errores.orden || errores.estado) && (
                 <p role="alert" className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
                     {errores.orden ?? errores.estado}
                 </p>
@@ -260,7 +274,6 @@ export function CabeceraTrabajo({
                 </p>
             )}
             {falta && <ModalFaltaRepuesto orden={orden} onClose={() => setFalta(false)} />}
-            {retomando && <ModalRetomar orden={orden} onClose={() => setRetomando(false)} />}
         </section>
     );
 }
@@ -398,6 +411,7 @@ function Entregada({ orden }: { orden: OrdenDetalle }) {
     );
 }
 
+/** Solo mientras la base no tiene pausas (migración mejoras_ordenes): después lo reemplaza «Pausar orden». */
 function ModalFaltaRepuesto({ orden, onClose }: { orden: OrdenDetalle; onClose: () => void }) {
     const { data, setData, post, processing, errors } = useForm({ material: '', nota: '' });
     return (
@@ -431,43 +445,6 @@ function ModalFaltaRepuesto({ orden, onClose }: { orden: OrdenDetalle; onClose: 
                     </button>
                     <button type="submit" disabled={processing || data.material.trim().length < 2} className={botonPrimario}>
                         Registrar faltante
-                    </button>
-                </div>
-            </form>
-        </Modal>
-    );
-}
-
-function ModalRetomar({ orden, onClose }: { orden: OrdenDetalle; onClose: () => void }) {
-    const { data, setData, post, processing, errors } = useForm({ nota: '' });
-    return (
-        <Modal abierto titulo="Retomar la reparación" onClose={onClose}>
-            <form
-                onSubmit={(e) => {
-                    e.preventDefault();
-                    post(route('panel.ordenes.retomar', orden.id), { preserveScroll: true, onSuccess: onClose });
-                }}
-                className="space-y-4"
-            >
-                <p className="text-sm text-gray-600">La orden vuelve a «En reparación».</p>
-                <Campo label="Nota (opcional)">
-                    <textarea
-                        value={data.nota}
-                        onChange={(e) => setData('nota', e.target.value)}
-                        rows={2}
-                        maxLength={2000}
-                        placeholder="Por ejemplo: llegó el repuesto"
-                        className={inputClase}
-                        autoFocus
-                    />
-                </Campo>
-                <Errores errores={errors as Record<string, string | undefined>} />
-                <div className="flex justify-end gap-2">
-                    <button type="button" onClick={onClose} className={botonSecundario}>
-                        Cancelar
-                    </button>
-                    <button type="submit" disabled={processing} className={botonPrimario}>
-                        Retomar
                     </button>
                 </div>
             </form>

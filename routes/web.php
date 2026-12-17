@@ -35,6 +35,7 @@ use App\Http\Controllers\Panel\Finanzas\GastoController;
 use App\Http\Controllers\Panel\Finanzas\ImpuestosController;
 use App\Http\Controllers\Panel\Finanzas\InformeController;
 use App\Http\Controllers\Panel\Finanzas\JornadaController;
+use App\Http\Controllers\Panel\Finanzas\ModulosController;
 use App\Http\Controllers\Panel\Finanzas\NominaController;
 use App\Http\Controllers\Panel\Finanzas\PorPagarController;
 use App\Http\Controllers\Panel\Finanzas\ProveedorCuentaController;
@@ -42,6 +43,7 @@ use App\Http\Controllers\Panel\Finanzas\RentabilidadController;
 use App\Http\Controllers\Panel\Finanzas\TransferenciaController;
 use App\Http\Controllers\Panel\Inventario\ArticuloInventarioController;
 use App\Http\Controllers\Panel\Inventario\ColumnasInventarioController;
+use App\Http\Controllers\Panel\Inventario\FaltanteController;
 use App\Http\Controllers\Panel\Inventario\FotoArticuloController;
 use App\Http\Controllers\Panel\Inventario\ImportacionHerramientasController;
 use App\Http\Controllers\Panel\Inventario\InventarioController;
@@ -59,6 +61,7 @@ use App\Http\Controllers\Panel\Ordenes\OrdenAccionController;
 use App\Http\Controllers\Panel\Ordenes\OrdenControlController;
 use App\Http\Controllers\Panel\Ordenes\OrdenController;
 use App\Http\Controllers\Panel\Ordenes\OrdenCredencialController;
+use App\Http\Controllers\Panel\Ordenes\OrdenSeguimientoController;
 use App\Http\Controllers\Panel\Ordenes\PactadasController;
 use App\Http\Controllers\Panel\Ordenes\SolicitudesController;
 use App\Http\Controllers\Panel\Ordenes\TableroController;
@@ -190,6 +193,16 @@ Route::put('/panel/preferencias/columnas-inventario', [ColumnasInventarioControl
 Route::put('/panel/preferencias/dispositivos', [PreferenciasDispositivosController::class, 'update'])->can('catalogo.ver')->name('panel.preferencias.dispositivos');
 Route::put('/panel/preferencias/equipos', [PreferenciasEquiposController::class, 'update'])->can('equipos.ver')->name('panel.preferencias.equipos');
 
+// Eliminar un artículo: sin uso se borra; con uso queda dado de baja (la confirmación lo dice antes).
+Route::get('/panel/inventario/{articulo}/eliminar', [ArticuloInventarioController::class, 'antesDeEliminar'])->whereNumber('articulo')->can('inventario.eliminar')->name('panel.inventario.eliminar');
+Route::delete('/panel/inventario/{articulo}', [ArticuloInventarioController::class, 'destroy'])->whereNumber('articulo')->can('inventario.eliminar')->name('panel.inventario.destroy');
+// Faltantes para pedir al proveedor.
+Route::get('/panel/faltantes', [FaltanteController::class, 'index'])->can('inventario.ver')->name('panel.faltantes');
+Route::post('/panel/faltantes', [FaltanteController::class, 'store'])->can('inventario.ver')->name('panel.faltantes.store');
+Route::post('/panel/faltantes/marcar', [FaltanteController::class, 'marcar'])->can('faltantes.gestionar')->name('panel.faltantes.marcar');
+Route::patch('/panel/faltantes/{faltante}', [FaltanteController::class, 'update'])->whereNumber('faltante')->can('faltantes.gestionar')->name('panel.faltantes.update');
+Route::delete('/panel/faltantes/{faltante}', [FaltanteController::class, 'destroy'])->whereNumber('faltante')->can('faltantes.gestionar')->name('panel.faltantes.destroy');
+
 // Equipos para la venta (inventario comercial, independiente de los módulos).
 Route::get('/panel/equipos', [EquipoVentaController::class, 'index'])->can('equipos.ver')->name('panel.equipos.index');
 Route::get('/panel/equipos/nuevo', [EquipoVentaController::class, 'create'])->can('equipos.editar')->name('panel.equipos.create');
@@ -264,10 +277,10 @@ Route::post('/panel/ordenes', [OrdenController::class, 'store'])->can('ordenes.c
 // Etapa 15: vista previa (valida y reserva el número) y volver a corregir (lo libera).
 Route::post('/panel/ordenes/vista-previa', [OrdenController::class, 'vistaPrevia'])->middleware('throttle:60,1')->can('ordenes.crear')->name('panel.ordenes.vista-previa');
 Route::post('/panel/ordenes/vista-previa/liberar', [OrdenController::class, 'liberarReserva'])->middleware('throttle:60,1')->can('ordenes.crear')->name('panel.ordenes.vista-previa.liberar');
-// Etapa 17B: tablero del taller, disponibles y «mis órdenes»; tomar y liberar (solo técnicos).
+// Etapa 17B: tablero del taller, disponibles y «mis órdenes»; tomar y liberar (quién libera lo decide Tecnicos::liberar).
 Route::get('/panel/tablero', [TableroController::class, 'index'])->can('ordenes.ver')->name('panel.tablero');
 Route::post('/panel/ordenes/{orden}/tomar', [TableroController::class, 'tomar'])->can('ordenes.tomar')->name('panel.ordenes.tomar');
-Route::post('/panel/ordenes/{orden}/liberar', [TableroController::class, 'liberar'])->can('ordenes.tomar')->name('panel.ordenes.liberar');
+Route::post('/panel/ordenes/{orden}/liberar', [TableroController::class, 'liberar'])->can('ordenes.ver')->name('panel.ordenes.liberar');
 // Etapa 18: órdenes pactadas y solicitudes de cambio.
 Route::get('/panel/pactadas', [PactadasController::class, 'index'])->can('ordenes.ver')->name('panel.pactadas');
 Route::put('/panel/ordenes/{orden}/pacto', [PactadasController::class, 'update'])->can('ordenes.pactar')->name('panel.ordenes.pacto');
@@ -320,9 +333,9 @@ Route::post('/panel/ordenes/{orden}/devolucion-dinero', [OrdenAccionController::
 Route::post('/panel/ordenes/{orden}/entrega', [OrdenAccionController::class, 'entrega'])->can('ordenes.entregar')->name('panel.ordenes.entrega');
 // Reingreso por garantía: reabre la misma orden entregada (lo hace quien recibe equipos).
 Route::post('/panel/ordenes/{orden}/reingreso', [OrdenAccionController::class, 'reingreso'])->can('ordenes.crear')->name('panel.ordenes.reingreso');
-// P01: el permiso se controla en el controlador (el técnico puede registrar un patrón).
+// El permiso se controla en el controlador: cada intento rechazado también queda registrado.
 Route::post('/panel/ordenes/{orden}/credencial', [OrdenCredencialController::class, 'registrar'])->can('ordenes.ver')->name('panel.ordenes.credencial.store');
-Route::post('/panel/ordenes/{orden}/credencial/ver', [OrdenCredencialController::class, 'ver'])->middleware('throttle:10,1')->name('panel.ordenes.credencial.ver');
+Route::post('/panel/ordenes/{orden}/credencial/ver', [OrdenCredencialController::class, 'ver'])->middleware('throttle:60,1')->name('panel.ordenes.credencial.ver');
 Route::delete('/panel/ordenes/{orden}/credencial', [OrdenCredencialController::class, 'eliminar'])->can('credenciales.registrar')->name('panel.ordenes.credencial.destroy');
 // P01: trabajo del técnico (cerrar, falta repuesto, retomar, checklist opcional) y estadísticas del taller.
 Route::post('/panel/ordenes/{orden}/cerrar', [TrabajoTecnicoController::class, 'cerrar'])->can('ordenes.trabajar')->name('panel.ordenes.cerrar');
@@ -333,15 +346,28 @@ Route::post('/panel/ordenes/{orden}/mensajes-cliente', [MensajeClienteController
 Route::post('/panel/ordenes/{orden}/mensajes-cliente/{mensaje}/enviado', [MensajeClienteController::class, 'enviado'])->whereNumber('mensaje')->can('ordenes.ver')->name('panel.ordenes.mensajes-cliente.enviado');
 Route::post('/panel/ordenes/{orden}/aprobar', [TrabajoTecnicoController::class, 'aprobar'])->can('cotizaciones.aprobar')->name('panel.ordenes.aprobar');
 Route::post('/panel/ordenes/{orden}/falta-repuesto', [TrabajoTecnicoController::class, 'faltaRepuesto'])->can('ordenes.trabajar')->name('panel.ordenes.falta-repuesto');
-Route::post('/panel/ordenes/{orden}/retomar', [TrabajoTecnicoController::class, 'retomar'])->can('ordenes.trabajar')->name('panel.ordenes.retomar');
+Route::post('/panel/ordenes/{orden}/retomar', [OrdenSeguimientoController::class, 'retomar'])->can('ordenes.ver')->name('panel.ordenes.retomar');
+// Pausa, pase a otro técnico, riesgo de apagado y aviso al cliente: quién puede en cada orden lo controla el servicio.
+Route::post('/panel/ordenes/{orden}/pausar', [OrdenSeguimientoController::class, 'pausar'])->can('ordenes.ver')->name('panel.ordenes.pausar');
+Route::post('/panel/ordenes/{orden}/traspasar', [OrdenSeguimientoController::class, 'traspasar'])->can('ordenes.ver')->name('panel.ordenes.traspasar');
+Route::patch('/panel/ordenes/{orden}/riesgo-apagado', [OrdenSeguimientoController::class, 'riesgoApagado'])->can('ordenes.ver')->name('panel.ordenes.riesgo-apagado');
+Route::patch('/panel/ordenes/{orden}/cliente-informado', [OrdenSeguimientoController::class, 'clienteInformado'])->can('ordenes.ver')->name('panel.ordenes.cliente-informado');
 Route::post('/panel/ordenes/{orden}/checklist-tecnico', [TrabajoTecnicoController::class, 'comprobacion'])->can('ordenes.trabajar')->name('panel.ordenes.checklist-tecnico.store');
 Route::patch('/panel/ordenes/{orden}/checklist-tecnico/{item}', [TrabajoTecnicoController::class, 'marcar'])->whereNumber('item')->can('ordenes.trabajar')->name('panel.ordenes.checklist-tecnico.marcar');
 Route::get('/panel/taller/estadisticas', [TrabajoTecnicoController::class, 'estadisticas'])->can('ordenes.ver')->name('panel.taller.estadisticas');
+
+// Módulos usados en órdenes: plata por apartar (mueve dinero entre cuentas) y reposición (solo una marca).
+Route::get('/panel/modulos', [ModulosController::class, 'index'])->can('modulos.apartar')->name('panel.modulos');
+Route::post('/panel/modulos/apartar', [ModulosController::class, 'apartar'])->can('modulos.apartar')->name('panel.modulos.apartar');
+Route::post('/panel/modulos/reponer', [ModulosController::class, 'reponer'])->can('modulos.apartar')->name('panel.modulos.reponer');
+Route::post('/panel/modulos/deshacer', [ModulosController::class, 'deshacer'])->can('modulos.apartar')->name('panel.modulos.deshacer');
 
 // Ventas: no se borran; se anulan (con motivo) o se devuelven en parte.
 Route::get('/panel/ventas', [VentaController::class, 'index'])->can('ventas.ver')->name('panel.ventas.index');
 Route::get('/panel/ventas/nueva', [VentaController::class, 'create'])->can('ventas.crear')->name('panel.ventas.create');
 Route::post('/panel/ventas', [VentaController::class, 'store'])->can('ventas.crear')->name('panel.ventas.store');
+// Aviso de costo mientras se arma la venta (JSON, solo lee).
+Route::post('/panel/ventas/margen', [VentaController::class, 'margen'])->can('ventas.crear')->name('panel.ventas.margen');
 Route::get('/panel/ventas/{venta}', [VentaController::class, 'show'])->can('ventas.ver')->name('panel.ventas.show');
 // Buscar ventas (JSON) desde otras pantallas, p. ej. la Caja.
 Route::get('/panel/buscar/ventas', [VentaController::class, 'buscar'])->can('ventas.ver')->name('panel.buscar.ventas');
@@ -396,6 +422,11 @@ Route::prefix('/panel/avatar')->name('panel.avatar.')->whereIn('modulo', ['orden
     // Cuentas financieras: eliminar (sin uso), cambiar tipo y medio (sin uso) y desactivar con saldo.
     Route::delete('/cuentas/{cuenta}', [AvatarController::class, 'cuentaEliminar'])->whereNumber('cuenta')->name('cuentas.eliminar');
     Route::delete('/socios/{socio}', [AvatarController::class, 'socioEliminar'])->whereNumber('socio')->name('socios.eliminar');
+    Route::delete('/personal/{persona}', [AvatarController::class, 'personaEliminar'])->whereNumber('persona')->name('personal.eliminar');
+    Route::put('/personal/horas/{hora}', [AvatarController::class, 'horasEditar'])->whereNumber('hora')->name('personal.horas.editar');
+    Route::delete('/personal/horas/{hora}', [AvatarController::class, 'horasEliminar'])->whereNumber('hora')->name('personal.horas.eliminar');
+    Route::put('/personal/costos/{costo}', [AvatarController::class, 'costoEditar'])->whereNumber('costo')->name('personal.costos.editar');
+    Route::put('/modulos/{repuesto}', [AvatarController::class, 'moduloImporte'])->whereNumber('repuesto')->name('modulos.importe');
     Route::delete('/entidades/{entidad}', [AvatarController::class, 'entidadEliminar'])->whereNumber('entidad')->name('entidades.eliminar');
     Route::delete('/recuentos/conteos/{conteo}', [AvatarController::class, 'conteoDeshacer'])->whereNumber('conteo')->name('recuentos.conteos.deshacer');
     Route::delete('/recuentos/{recuento}', [AvatarController::class, 'recuentoEliminar'])->whereNumber('recuento')->name('recuentos.eliminar');
@@ -419,6 +450,7 @@ Route::prefix('/panel/avatar')->name('panel.avatar.')->whereIn('modulo', ['orden
     Route::post('/gastos/{gasto}/recuperar', [AvatarController::class, 'gastoRecuperar'])->whereNumber('gasto')->name('gasto.recuperar');
 });
 Route::put('/panel/ajustes/simulacion', [PreferenciasController::class, 'simulacion'])->can('simulacion.usar')->name('panel.ajustes.simulacion');
+Route::post('/panel/ajustes/simulacion/copia', [PreferenciasController::class, 'copiar'])->can('simulacion.usar')->middleware('throttle:5,1')->name('panel.ajustes.simulacion.copia');
 Route::get('/panel/marca/logo/{tipo}', [MarcaController::class, 'logo'])->name('panel.marca.logo');
 Route::get('/panel/simulacion', [SimulacionController::class, 'estado'])->can('simulacion.usar')->name('panel.simulacion.estado');
 Route::post('/panel/simulacion/control', [SimulacionController::class, 'control'])->can('simulacion.usar')->name('panel.simulacion.control');
@@ -538,9 +570,14 @@ Route::put('/panel/finanzas/gastos-recurrentes/{gasto}/activo', [PorPagarControl
 Route::post('/panel/finanzas/gastos-recurrentes/{gasto}/registrar', [PorPagarController::class, 'registrar'])->whereNumber('gasto')->can('finanzas.registrar')->name('panel.finanzas.recurrentes.registrar');
 Route::get('/panel/finanzas/impuestos', [ImpuestosController::class, 'index'])->can('finanzas.ver')->name('panel.finanzas.impuestos');
 Route::get('/panel/finanzas/impuestos/exportar', [ImpuestosController::class, 'exportar'])->can('finanzas.ver')->name('panel.finanzas.impuestos.exportar');
-Route::get('/panel/finanzas/personal', [NominaController::class, 'index'])->can('finanzas.costos')->name('panel.finanzas.nomina');
-Route::post('/panel/finanzas/personal', [NominaController::class, 'personaStore'])->can('finanzas.costos')->name('panel.finanzas.nomina.persona');
-Route::put('/panel/finanzas/personal/{persona}/activo', [NominaController::class, 'personaActivo'])->whereNumber('persona')->can('finanzas.costos')->name('panel.finanzas.nomina.activo');
+Route::get('/panel/finanzas/personal', [NominaController::class, 'index'])->can('personal.gestionar')->name('panel.finanzas.nomina');
+Route::post('/panel/finanzas/personal', [NominaController::class, 'personaStore'])->can('personal.gestionar')->name('panel.finanzas.nomina.persona');
+Route::put('/panel/finanzas/personal/{persona}', [NominaController::class, 'personaUpdate'])->whereNumber('persona')->can('personal.gestionar')->name('panel.finanzas.nomina.persona.update');
+Route::put('/panel/finanzas/personal/{persona}/activo', [NominaController::class, 'personaActivo'])->whereNumber('persona')->can('personal.gestionar')->name('panel.finanzas.nomina.activo');
+Route::post('/panel/finanzas/personal/horas', [NominaController::class, 'horasStore'])->can('personal.gestionar')->name('panel.finanzas.nomina.horas.store');
+Route::post('/panel/finanzas/personal/horas/pagar', [NominaController::class, 'horasPagar'])->can('personal.gestionar')->name('panel.finanzas.nomina.horas.pagar');
+Route::put('/panel/finanzas/personal/horas/{hora}', [NominaController::class, 'horasUpdate'])->whereNumber('hora')->can('personal.gestionar')->name('panel.finanzas.nomina.horas.update');
+Route::delete('/panel/finanzas/personal/horas/{hora}', [NominaController::class, 'horasAnular'])->whereNumber('hora')->can('personal.gestionar')->name('panel.finanzas.nomina.horas.anular');
 Route::post('/panel/finanzas/costos-laborales', [NominaController::class, 'costoStore'])->can('finanzas.registrar')->can('finanzas.costos')->name('panel.finanzas.nomina.costo');
 Route::post('/panel/finanzas/costos-laborales/{costo}/anular', [NominaController::class, 'costoAnular'])->whereNumber('costo')->can('finanzas.anular')->can('finanzas.costos')->name('panel.finanzas.nomina.anular');
 Route::get('/panel/finanzas/balances', [BalancesController::class, 'index'])->can('contabilidad.ver')->name('panel.finanzas.balances');
@@ -558,6 +595,7 @@ Route::put('/panel/finanzas/cuentas-medios', [CuentasController::class, 'medioAs
 Route::post('/panel/finanzas/socios', [CuentasController::class, 'socioStore'])->can('tesoreria.cuentas')->name('panel.finanzas.socios.store');
 Route::put('/panel/finanzas/socios/{socio}', [CuentasController::class, 'socioUpdate'])->whereNumber('socio')->can('tesoreria.cuentas')->name('panel.finanzas.socios.update');
 Route::post('/panel/finanzas/socios/movimientos', [CuentasController::class, 'socioMovimiento'])->can('tesoreria.socios')->name('panel.finanzas.socios.movimiento');
+Route::post('/panel/finanzas/socios/devoluciones', [CuentasController::class, 'socioDevolver'])->can('tesoreria.socios')->name('panel.finanzas.socios.devolver');
 Route::post('/panel/finanzas/cuentas-sistema/traspaso', [CuentasController::class, 'traspasoSistema'])->can('tesoreria.cuentas')->name('panel.finanzas.cuentas_sistema.traspaso');
 Route::post('/panel/finanzas/cuenta-desconocida/retiros', [CuentasController::class, 'retiroDesconocida'])->can('tesoreria.retiro_desconocida')->name('panel.finanzas.cuenta_desconocida.retiro');
 Route::post('/panel/finanzas/transferencias', [CuentasController::class, 'transferir'])->can('finanzas.registrar')->name('panel.finanzas.transferencias.store');

@@ -4,7 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\RetiroCaja;
 use App\Support\Clientes\CuentaCorriente;
-use App\Support\Demo\ModoDemo;
+use App\Support\Demo\Entorno;
 use App\Support\Esquema\EtapaBCaja;
 use App\Support\Panel\PanelInicio;
 use Illuminate\Http\Request;
@@ -27,7 +27,7 @@ class PanelController extends Controller
             // Ej.: "Martes 1 de diciembre de 2026"
             'fecha' => Str::ucfirst(now(CuentaCorriente::ZONA)->translatedFormat('l j \d\e F \d\e Y')),
             'panel' => PanelInicio::para($request->user()),
-            'demo' => ModoDemo::activo(),
+            'demo' => Entorno::dePrueba(),
             // Retiros de caja a nombre del usuario sin rendir: aviso para cargar lo que compró.
             'retiros_por_rendir' => EtapaBCaja::migrada() ? RetiroCaja::query()->where('user_id', $request->user()->id)
                 ->whereNull('rendido_at')->whereNull('anulado_at')->count() : 0,

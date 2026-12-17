@@ -5,6 +5,7 @@ namespace App\Support\Actividad;
 use App\Models\Actividad;
 use App\Models\SimulacionEvento;
 use App\Models\User;
+use App\Support\Demo\Entorno;
 use App\Support\Demo\ModoDemo;
 use App\Support\Simulacion\Motor\SupervisorMotor;
 use App\Support\Simulacion\Simulador;
@@ -86,7 +87,7 @@ final class CentroOperaciones
             'alertas_sin_leer' => $alertas,
             'ultimo_id' => (int) self::visibles($usuario)->max('id'),
             'conectados' => collect(Presencia::lista($usuario))->where('estado', '!=', 'desconectado')->count(),
-            'demo' => ModoDemo::activo(),
+            'demo' => Entorno::dePrueba(),
         ];
     }
 

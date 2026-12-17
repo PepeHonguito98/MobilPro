@@ -132,8 +132,8 @@ test('quien no tiene «ordenes.tomar» no toma (vendedor)', function () {
 test('cotización simple: una descripción y un precio alcanzan; el total es el precio', function () {
     $o = e17Orden($this->vendedor);
     p01bComo($this->tecnico)->post(route('panel.ordenes.tomar', $o))->assertSessionHasNoErrors();
-    // El técnico no cotiza (no maneja precios: etapa 16B); lo hace la administración.
-    p01bComo($this->tecnico)->post(route('panel.ordenes.cotizaciones.store', $o), [
+    // El asistente no cotiza (no maneja precios: etapa 16B).
+    p01bComo(e17Usuario('asistente'))->post(route('panel.ordenes.cotizaciones.store', $o), [
         'lineas' => [['tipo' => 'servicio', 'descripcion' => 'Cambio de módulo', 'cantidad' => '1', 'precio_unitario' => '85000']],
         'descuento' => '0', 'sena' => '0', 'fecha' => now(CuentaCorriente::ZONA)->format('Y-m-d'),
     ])->assertForbidden();

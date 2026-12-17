@@ -2,20 +2,18 @@
  * Ficha de la orden (etapa 13): acceso al dispositivo y tipos de trabajo.
  *
  * PanelCredencial
- * - La página nunca recibe el PIN/patrón/contraseña: solo si hay uno y quién lo cargó.
- * - "Ver" pide el dato aparte (POST JSON sin caché) y solo con el permiso
- *   "ver_credenciales" + la contraseña del usuario (vale 15 minutos). Cada intento queda
- *   registrado. El dato se muestra un rato y se borra de la memoria al cerrar.
+ * - La página nunca recibe el PIN, patrón o contraseña: solo si hay uno y quién lo cargó. El dato se ve en la cabecera
+ *   (AccesoCabecera), que lo pide aparte (POST JSON sin caché); cada consulta queda registrada.
  * - "Eliminar ahora" lo borra antes de tiempo; al entregar o cerrar la orden se borra solo.
  *
  * EditorTipos: cambia los tipos de trabajo de la orden.
  */
 import { router, useForm } from '@inertiajs/react';
-import { Eye, ShieldCheck, Trash2 } from 'lucide-react';
+import { ShieldCheck, Trash2 } from 'lucide-react';
 import type { FormEvent } from 'react';
 import { useEffect, useState } from 'react';
 import { route } from 'ziggy-js';
-import { Campo, Modal, ModalConfirmar, botonPrimario, botonSecundario, inputClase } from '@/components/clientes/ui';
+import { Modal, ModalConfirmar, botonPrimario, botonSecundario, inputClase } from '@/components/clientes/ui';
 import AccesoDispositivo from '@/components/ordenes/AccesoDispositivo';
 import PatronDesbloqueo from '@/components/ordenes/PatronDesbloqueo';
 import TiposTrabajo from '@/components/ordenes/TiposTrabajo';
@@ -25,17 +23,13 @@ import { usePuede } from '@/lib/permisos';
 import type { OpcionesOrden, OrdenDetalle } from '@/types/operaciones';
 
 const CERRADAS = ['entregado', 'cancelado', 'sin_reparacion'];
-const SEGUNDOS_VISIBLE = 60;
 
 export function PanelCredencial({ orden, opciones }: { orden: OrdenDetalle; opciones: OpcionesOrden }) {
     const c = orden.credencial;
     const cerrada = CERRADAS.includes(orden.estado);
-    // Etapa 16A: registrar o quitar exige "credenciales.registrar"; ver, "credenciales.ver" (puede_ver).
     const puede = usePuede();
-    const registra = puede('credenciales.registrar');
-    // P01: el técnico registra un patrón (solo patrón) sin el permiso de credenciales.
-    const soloPatron = !registra && (c?.puede_registrar_patron ?? puede('ordenes.trabajar'));
-    const [viendo, setViendo] = useState(false);
+    const elimina = puede('credenciales.registrar');
+    const registra = elimina || puede('ordenes.trabajar');
     const [eliminando, setEliminando] = useState(false);
     const [cargando, setCargando] = useState(false);
 
@@ -45,21 +39,14 @@ export function PanelCredencial({ orden, opciones }: { orden: OrdenDetalle; opci
             titulo="Acceso al dispositivo"
             acciones={
                 c?.disponible ? (
-                    <>
-                        {c.puede_ver && (
-                            <button type="button" onClick={() => setViendo(true)} className={botonSecundario}>
-                                <Eye className="size-4" /> Ver
-                            </button>
-                        )}
-                        {registra && (
-                            <button type="button" onClick={() => setEliminando(true)} className={botonSecundario}>
-                                <Trash2 className="size-4" /> Eliminar ahora
-                            </button>
-                        )}
-                    </>
+                    elimina && (
+                        <button type="button" onClick={() => setEliminando(true)} className={botonSecundario}>
+                            <Trash2 className="size-4" /> Eliminar ahora
+                        </button>
+                    )
                 ) : (
                     !cerrada &&
-                    (registra || soloPatron) &&
+                    registra &&
                     !cargando && (
                         <button type="button" onClick={() => setCargando(true)} className={botonSecundario}>
                             Registrar desbloqueo
@@ -99,19 +86,13 @@ export function PanelCredencial({ orden, opciones }: { orden: OrdenDetalle; opci
                     </>
                 )}
             </dl>
-            {c?.disponible && !c.puede_ver && (
-                <p className="mt-3 text-xs text-gray-500">No tenés permiso para ver credenciales. Pedíselo a un administrador.</p>
-            )}
             {c?.disponible && (
                 <p className="mt-3 text-xs text-gray-500">
-                    Se borra sola al entregar, cancelar o cerrar la orden sin reparación. No sale en comprobantes.
+                    Está a la vista arriba, en la cabecera de la orden. Se borra sola al entregar, cancelar o cerrar la orden sin reparación. No sale en comprobantes.
                 </p>
             )}
 
-            {c?.disponible && c.sin_confirmacion && c.puede_ver && (
-                <p className="mt-1 text-xs text-gray-500">El patrón se ve sin volver a escribir la contraseña; cada vista queda registrada.</p>
-            )}
-            {cargando && <RegistrarCredencial orden={orden} opciones={opciones} soloPatron={soloPatron} onListo={() => setCargando(false)} />}
+            {cargando && <RegistrarCredencial orden={orden} opciones={opciones} onListo={() => setCargando(false)} />}
 
             {c && c.accesos.length > 0 && (
                 <details className="mt-3">
@@ -128,8 +109,6 @@ export function PanelCredencial({ orden, opciones }: { orden: OrdenDetalle; opci
                     </ul>
                 </details>
             )}
-
-            {viendo && <VerCredencial orden={orden} onClose={() => setViendo(false)} />}
 
             <ModalConfirmar
                 abierto={eliminando}
@@ -150,16 +129,14 @@ export function PanelCredencial({ orden, opciones }: { orden: OrdenDetalle; opci
 function RegistrarCredencial({
     orden,
     opciones,
-    soloPatron = false,
     onListo,
 }: {
     orden: OrdenDetalle;
     opciones: OpcionesOrden;
-    soloPatron?: boolean;
     onListo: () => void;
 }) {
-    const conDato = opciones.desbloqueo.filter((o) => (soloPatron ? ['patron'] : ['pin', 'patron', 'contrasena']).includes(o.valor));
-    const inicial = conDato.some((o) => o.valor === orden.desbloqueo_metodo) ? orden.desbloqueo_metodo : soloPatron ? 'patron' : 'pin';
+    const conDato = opciones.desbloqueo.filter((o) => ['pin', 'patron', 'contrasena'].includes(o.valor));
+    const inicial = conDato.some((o) => o.valor === orden.desbloqueo_metodo) ? orden.desbloqueo_metodo : 'pin';
     const { data, setData, post, processing, errors, reset } = useForm({ metodo: inicial, credencial_valor: '', credencial_consentimiento: false });
 
     const enviar = (e: FormEvent) => {
@@ -195,116 +172,6 @@ function RegistrarCredencial({
                 </button>
             </div>
         </form>
-    );
-}
-
-function VerCredencial({ orden, onClose }: { orden: OrdenDetalle; onClose: () => void }) {
-    const [pidePassword, setPidePassword] = useState(false);
-    const [password, setPassword] = useState('');
-    const [error, setError] = useState<string | null>(null);
-    const [dato, setDato] = useState<{ metodo: string; valor: string } | null>(null);
-    const [restante, setRestante] = useState(SEGUNDOS_VISIBLE);
-    const [procesando, setProcesando] = useState(false);
-
-    const pedir = async (conPassword?: string) => {
-        setProcesando(true);
-        setError(null);
-        try {
-            const r = await enviarJson<{ metodo: string; credencial_valor: string; requiere_password?: boolean }>(
-                route('panel.ordenes.credencial.ver', orden.id),
-                'POST',
-                conPassword ? { password: conPassword } : {},
-            );
-            if (r.ok) {
-                setDato({ metodo: r.datos.metodo, valor: r.datos.credencial_valor });
-                setPidePassword(false);
-            } else if (r.status === 423) {
-                setPidePassword(true);
-            } else {
-                setPidePassword(r.datos.requiere_password === true);
-                setError(r.datos.message ?? 'No se pudo mostrar la credencial.');
-            }
-        } catch {
-            setError('No se pudo conectar con el servidor.');
-        } finally {
-            setPassword('');
-            setProcesando(false);
-        }
-    };
-
-    // Al abrir: si la contraseña se confirmó hace poco, no la vuelve a pedir.
-    useEffect(() => {
-        void pedir();
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, []);
-
-    // El dato se oculta solo pasado un minuto.
-    useEffect(() => {
-        if (!dato) {
-            return;
-        }
-        if (restante <= 0) {
-            onClose();
-            return;
-        }
-        const t = window.setTimeout(() => setRestante((n) => n - 1), 1000);
-        return () => window.clearTimeout(t);
-    }, [dato, restante, onClose]);
-
-    return (
-        <Modal abierto titulo={`Desbloqueo · ${orden.numero}`} onClose={onClose}>
-            <div className="space-y-4 text-sm">
-                {pidePassword && !dato && (
-                    <form
-                        onSubmit={(e) => {
-                            e.preventDefault();
-                            void pedir(password);
-                        }}
-                        className="space-y-3"
-                    >
-                        <p className="text-gray-700">Por seguridad, confirmá tu contraseña. La consulta queda registrada.</p>
-                        <Campo label="Tu contraseña" error={error ?? undefined}>
-                            <input
-                                type="password"
-                                autoComplete="current-password"
-                                autoFocus
-                                value={password}
-                                onChange={(e) => setPassword(e.target.value)}
-                                className={inputClase}
-                            />
-                        </Campo>
-                        <div className="flex justify-end gap-2">
-                            <button type="button" onClick={onClose} className={botonSecundario}>
-                                Cancelar
-                            </button>
-                            <button type="submit" disabled={procesando || password === ''} className={botonPrimario}>
-                                Confirmar
-                            </button>
-                        </div>
-                    </form>
-                )}
-                {!pidePassword && !dato && (error ? <p className="text-red-600">{error}</p> : <p className="text-gray-500">Verificando…</p>)}
-                {dato && (
-                    <div className="space-y-3">
-                        {dato.metodo === 'patron' ? (
-                            <div className="flex justify-center">
-                                <PatronDesbloqueo valor={dato.valor} soloLectura tamaño={220} />
-                            </div>
-                        ) : (
-                            <p className="rounded-lg bg-gray-100 px-4 py-3 text-center font-mono text-xl tracking-widest break-all whitespace-pre text-gray-900">
-                                {dato.valor}
-                            </p>
-                        )}
-                        <p className="text-center text-xs text-gray-500">Se oculta en {restante} s. No lo copies en notas ni mensajes.</p>
-                        <div className="flex justify-end">
-                            <button type="button" onClick={onClose} className={botonPrimario}>
-                                Ocultar
-                            </button>
-                        </div>
-                    </div>
-                )}
-            </div>
-        </Modal>
     );
 }
 
@@ -388,75 +255,63 @@ export function EditorTipos({ orden, opciones }: { orden: OrdenDetalle; opciones
 }
 
 /**
- * P01d — Acceso al equipo en la cabecera de la ficha (se encuentra apenas se abre la orden).
- * - Patrón: se muestra directamente, sin pedir la contraseña, a quien puede verlo. La consulta
- *   la registra el servidor (una por apertura de la ficha), igual que el botón «Ver».
- * - PIN y contraseña: NO se muestran solos. Siguen con sus controles actuales (permiso
- *   «credenciales.ver» + contraseña del usuario): acá solo hay un botón que abre ese control.
- * - Sin credencial guardada: el método informado al recibir (sin bloqueo, no informado…).
+ * P01d — Acceso al equipo en la cabecera de la ficha: patrón, PIN o contraseña, siempre a la vista de quien ve la orden
+ * (decisión del propietario, diciembre de 2026). No viaja en la página: se pide aparte y el servidor registra la consulta.
+ * Sin dato guardado: el método informado al recibir (sin bloqueo, no informado…).
  */
 export function AccesoCabecera({ orden }: { orden: OrdenDetalle }) {
     const c = orden.credencial;
-    const patron = Boolean(c?.disponible && c.metodo === 'patron' && c.puede_ver);
-    const [valor, setValor] = useState<string | null>(null);
+    const visible = Boolean(c?.disponible && c.puede_ver);
+    const [dato, setDato] = useState<{ metodo: string; valor: string } | null>(null);
     const [error, setError] = useState<string | null>(null);
-    const [viendo, setViendo] = useState(false);
     const [grande, setGrande] = useState(false);
 
     useEffect(() => {
-        if (!patron) return;
+        if (!visible) return;
         let vigente = true;
         void enviarJson<{ metodo: string; credencial_valor: string }>(route('panel.ordenes.credencial.ver', orden.id), 'POST', {})
             .then((r) => {
                 if (!vigente) return;
-                if (r.ok && r.datos.metodo === 'patron') setValor(r.datos.credencial_valor);
-                else setError(r.datos.message ?? 'No se pudo mostrar el patrón.');
+                if (r.ok) setDato({ metodo: r.datos.metodo, valor: r.datos.credencial_valor });
+                else setError(r.datos.message ?? 'No se pudo mostrar el desbloqueo.');
             })
-            .catch(() => vigente && setError('No se pudo mostrar el patrón.'));
+            .catch(() => vigente && setError('No se pudo mostrar el desbloqueo.'));
         return () => {
             vigente = false;
         };
-        // Una consulta por orden abierta (queda registrada en el servidor).
-    }, [patron, orden.id]);
+        // Una consulta por orden abierta, y otra si se carga un dato nuevo (quedan registradas en el servidor).
+    }, [visible, orden.id, c?.registrada_el, c?.metodo]);
 
     let contenido;
-    if (patron) {
-        contenido = valor ? (
+    if (!visible) {
+        contenido = <p className="text-sm font-medium text-gray-800">{orden.unidad.desbloqueo ?? 'No informado'}</p>;
+    } else if (!dato) {
+        contenido = <p className={`text-sm ${error ? 'text-red-600' : 'text-gray-500'}`}>{error ?? 'Cargando…'}</p>;
+    } else if (dato.metodo === 'patron') {
+        contenido = (
             <div className="flex items-center gap-3">
                 <button type="button" onClick={() => setGrande(true)} aria-label="Ver el patrón más grande" className="rounded-lg bg-gray-50 p-1">
-                    <PatronDesbloqueo valor={valor} soloLectura tamaño={120} />
+                    <PatronDesbloqueo valor={dato.valor} soloLectura tamaño={120} />
                 </button>
-                <p className="text-xs text-gray-500">Tocalo para agrandarlo. Cada consulta queda registrada.</p>
-            </div>
-        ) : (
-            <p className={`text-sm ${error ? 'text-red-600' : 'text-gray-500'}`}>{error ?? 'Cargando el patrón…'}</p>
-        );
-    } else if (c?.disponible) {
-        contenido = (
-            <div className="flex flex-wrap items-center gap-2 text-sm text-gray-800">
-                <span className="font-semibold">{c.metodo_texto} guardado</span>
-                {c.puede_ver ? (
-                    <button type="button" onClick={() => setViendo(true)} className={`${botonSecundario} h-9 px-3 text-xs`}>
-                        <Eye className="size-4" aria-hidden /> Ver (pide tu contraseña)
-                    </button>
-                ) : (
-                    <span className="text-xs text-gray-500">Sin permiso para verlo.</span>
-                )}
+                <p className="text-xs text-gray-500">Tocalo para agrandarlo.</p>
             </div>
         );
     } else {
-        contenido = <p className="text-sm font-medium text-gray-800">{orden.unidad.desbloqueo ?? 'No informado'}</p>;
+        contenido = (
+            <p className="inline-block rounded-lg bg-gray-100 px-3 py-1.5 font-mono text-lg font-bold tracking-wider break-all whitespace-pre-wrap text-gray-900">
+                {dato.valor}
+            </p>
+        );
     }
 
     return (
         <div>
-            <dt className="text-xs font-medium text-gray-500">{patron ? 'Patrón de desbloqueo' : 'Desbloqueo'}</dt>
+            <dt className="text-xs font-medium text-gray-500">{visible ? `Desbloqueo: ${c?.metodo_texto}` : 'Desbloqueo'}</dt>
             <dd className="mt-1">{contenido}</dd>
-            {viendo && <VerCredencial orden={orden} onClose={() => setViendo(false)} />}
-            {grande && valor && (
+            {grande && dato && (
                 <Modal abierto titulo={`Patrón · ${orden.numero}`} onClose={() => setGrande(false)}>
                     <div className="flex justify-center">
-                        <PatronDesbloqueo valor={valor} soloLectura tamaño={260} />
+                        <PatronDesbloqueo valor={dato.valor} soloLectura tamaño={260} />
                     </div>
                 </Modal>
             )}

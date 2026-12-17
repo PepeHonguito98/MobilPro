@@ -17,7 +17,7 @@ use App\Models\RetiroRendicion;
 use App\Models\User;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
-use App\Support\Demo\ModoDemo;
+use App\Support\Demo\Entorno;
 use App\Support\Esquema\EtapaBCaja;
 use App\Support\Esquema\P01Complemento;
 use App\Support\Esquema\RetirosMercaderia;
@@ -73,7 +73,7 @@ class JornadaController extends Controller
             return Inertia::render('Finanzas/CajaDelDia', $extra + [
                 'solo_mis_retiros' => true, 'migrada' => $migrada, 'hoy' => Jornadas::hoy(), 'jornada' => null, 'efectivo_esperado' => '0.00', 'cuentas_efectivo' => [], 'medios' => [],
                 'retiros_hoy' => [], 'pendientes' => [], 'recientes' => [], 'transferencias_pendientes' => [], 'categorias' => [],
-                'ahora' => now(CuentaCorriente::ZONA)->format('Y-m-d\TH:i'), 'demo' => ModoDemo::activo(),
+                'ahora' => now(CuentaCorriente::ZONA)->format('Y-m-d\TH:i'), 'demo' => Entorno::dePrueba(),
             ]);
         }
         // La de hoy o la que se está cerrando pasada la medianoche.
@@ -105,7 +105,7 @@ class JornadaController extends Controller
             'transferencias_pendientes' => $u->can('ventas.cobrar') || $u->can('ordenes.cobrar') ? Transferencias::lista(null, true) : [],
             'categorias' => $supervisa ? GastoCategoria::query()->where('activo', true)->orderBy('orden')->get(['id', 'nombre'])->map(fn ($c) => ['valor' => (string) $c->id, 'texto' => $c->nombre])->values() : [],
             'ahora' => now(CuentaCorriente::ZONA)->format('Y-m-d\TH:i'),
-            'demo' => ModoDemo::activo(),
+            'demo' => Entorno::dePrueba(),
         ]);
     }
 

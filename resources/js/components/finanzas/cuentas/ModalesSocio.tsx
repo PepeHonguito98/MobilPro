@@ -4,7 +4,7 @@ import { route } from 'ziggy-js';
 import { botonPrimario, botonSecundario, Campo, inputClase, Modal } from '@/components/clientes/ui';
 import { Opciones } from '@/components/finanzas/Comun';
 import { Importe, Pie } from '@/components/finanzas/cuentas/campos';
-import type { Cuenta, Op, Socio } from '@/components/finanzas/cuentas/tipos';
+import type { Cuenta, DeudaSocio, Op, Socio } from '@/components/finanzas/cuentas/tipos';
 import { moneda } from '@/types/clientes';
 
 /** MODO AVATAR: elimina un socio; sus aportes y retiros pasan al socio elegido (el servidor vuelve a controlar todo). */
@@ -178,6 +178,35 @@ export function ModalRetiroDesconocida({
                             { preserveScroll: true, onSuccess: onClose },
                         )
                     }
+                />
+            </div>
+        </Modal>
+    );
+}
+
+/** Devuelve a un socio, desde una cuenta en pesos, todo o parte de lo que puso de su bolsillo. */
+export function ModalDevolverSocio({ deuda, cuentas, onClose }: { deuda: DeudaSocio; cuentas: Op[]; onClose: () => void }) {
+    const f = useForm({ socio_id: deuda.id, cuenta_financiera_id: '', importe: deuda.importe.replace('.', ',').replace(/,00$/, ''), observaciones: '' });
+    return (
+        <Modal abierto titulo={`Devolver a ${deuda.nombre}`} onClose={onClose}>
+            <div className="space-y-3">
+                <p className="text-sm text-gray-600">
+                    Se le deben <strong>{moneda(deuda.importe)}</strong>.
+                </p>
+                <Campo label="Sale de" error={f.errors.cuenta_financiera_id}>
+                    <select value={f.data.cuenta_financiera_id} onChange={(e) => f.setData('cuenta_financiera_id', e.target.value)} className={inputClase}>
+                        <Opciones opciones={cuentas} vacia="Elegí una cuenta" />
+                    </select>
+                </Campo>
+                <Importe label="Importe" valor={f.data.importe} onChange={(v) => f.setData('importe', v)} error={f.errors.importe} />
+                <Campo label="Nota (opcional)" error={f.errors.observaciones}>
+                    <input value={f.data.observaciones} onChange={(e) => f.setData('observaciones', e.target.value)} className={inputClase} maxLength={500} />
+                </Campo>
+                <Pie
+                    enviando={f.processing || f.data.cuenta_financiera_id === ''}
+                    onClose={onClose}
+                    texto="Devolver"
+                    onEnviar={() => f.post(route('panel.finanzas.socios.devolver'), { preserveScroll: true, onSuccess: onClose })}
                 />
             </div>
         </Modal>

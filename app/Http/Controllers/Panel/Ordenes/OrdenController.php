@@ -18,6 +18,7 @@ use App\Support\Clientes\Contactos;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
 use App\Support\Esquema\Correcciones;
+use App\Support\Esquema\MejorasOrdenes;
 use App\Support\Finanzas\Transferencias;
 use App\Support\Numerador;
 use App\Support\Ordenes\FichaOrden;
@@ -66,7 +67,8 @@ class OrdenController extends Controller
         $importes = DatosEconomicos::mostrarImportes($request->user());
 
         $ordenes = OrdenReparacion::query()
-            ->with(['cliente:id,nombre,apellido,deleted_at', 'dispositivo.marca:id,nombre', 'tecnico:id,name', 'tiposTrabajo:id,nombre', 'cotizaciones', 'entrega'])
+            ->with(['cliente:id,nombre,apellido,deleted_at', 'dispositivo.marca:id,nombre', 'tecnico:id,name', 'tiposTrabajo:id,nombre', 'cotizaciones', 'entrega',
+                ...(MejorasOrdenes::migrada() ? ['pausaAbierta', 'informadoPor:id,name'] : [])])
             ->buscar($filtros['buscar'])
             ->when($filtros['estado'] !== '', fn ($q) => $q->where('estado', $filtros['estado']))
             ->when($filtros['grupo'] !== '', fn ($q) => $q->whereIn('estado', OrdenReparacion::GRUPOS[$filtros['grupo']]['estados']))
@@ -89,7 +91,7 @@ class OrdenController extends Controller
             ->paginate(24)
             ->withQueryString();
         $totales = $importes ? CuentaCorriente::totalesDeOrigenes($ordenes->getCollection()) : [];
-        $ordenes = $ordenes->through(fn (OrdenReparacion $o) => FichaOrden::fila($o, $importes, $totales[$o->id] ?? null));
+        $ordenes = $ordenes->through(fn (OrdenReparacion $o) => FichaOrden::fila($o, $importes, $totales[$o->id] ?? null, $request->user()));
 
         $porEstado = OrdenReparacion::query()->selectRaw('estado, COUNT(*) AS cantidad')->groupBy('estado')->pluck('cantidad', 'estado');
 
@@ -170,6 +172,7 @@ class OrdenController extends Controller
         return [
             'encendido_recepcion' => $lista(OrdenReparacion::ENCENDIDO_RECEPCION),
             'elementos' => $lista(OrdenReparacion::ELEMENTOS),
+            'riesgo_apagado' => MejorasOrdenes::migrada(),
             // P01: «A cotizar» primero (no exige precio); se guarda sin precio informado.
             'precio_modalidades' => $lista([OrdenReparacion::PRECIO_A_COTIZAR => 'A cotizar (sin precio)'] + OrdenReparacion::PRECIO_MODALIDADES),
             // Seña o pago inicial al recibir (medios activos de Ajustes).
@@ -230,6 +233,7 @@ class OrdenController extends Controller
                 'color' => $orden->color, 'imei1' => $orden->imei1, 'imei2' => $orden->imei2, 'serie' => $orden->serie,
                 'encendido' => OrdenReparacion::ENCENDIDO[$orden->estado_encendido] ?? null,
                 'elementos' => $orden->elementosRecibidos(),
+                'acepta_riesgo_apagado' => MejorasOrdenes::migrada() && $orden->acepta_riesgo_apagado,
                 'precio' => $si($orden->textoPrecio()),
                 'codigo' => $orden->codigo_tecnico,
                 'desbloqueo' => OrdenReparacion::DESBLOQUEO[$orden->desbloqueo] ?? null,

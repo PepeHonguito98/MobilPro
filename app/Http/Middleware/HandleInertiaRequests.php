@@ -6,8 +6,8 @@ use App\Support\Ajustes\Apariencia;
 use App\Support\Ajustes\LocalCerrado;
 use App\Support\Avatar\ModoAvatar;
 use App\Support\Clientes\CuentaCorriente;
+use App\Support\Demo\CopiaReal;
 use App\Support\Demo\Entorno;
-use App\Support\Demo\ModoDemo;
 use App\Support\Ordenes\Cronometro;
 use App\Support\Permisos\Permisos;
 use App\Support\Permisos\VistaPreviaRol;
@@ -60,12 +60,13 @@ class HandleInertiaRequests extends Middleware
             // Etapa 13: identidad visual, modo simulación y permisos del usuario.
             'apariencia' => fn () => Apariencia::paraFrontend(),
             'simulacion' => fn () => [
-                // "activa": este pedido trabaja sobre la base demo. "solicitada": el usuario la
-                // activó (en Ajustes y Preferencias se ven siempre los datos reales).
-                'activa' => ModoDemo::activo(),
-                'solicitada' => (bool) $user?->enSimulacion(),
+                // "activa": este pedido trabaja sobre la base demo o la de prueba. "solicitada": es la elegida
+                // (Ajustes y Preferencias muestran siempre los datos reales). "copia": fecha de la base PRUEBA.
+                'activa' => Entorno::dePrueba(),
+                'solicitada' => Entorno::de($user) !== Entorno::PRODUCCION,
+                'copia' => Entorno::de($user) === Entorno::PRUEBA ? CopiaReal::fechaTexto() : null,
             ],
-            // Entorno de trabajo elegido (PRODUCCIÓN o DEMO) y si la persona puede cambiarlo (Programador).
+            // Entorno de trabajo elegido (PRODUCCIÓN, DEMO o PRUEBA) y si la persona puede cambiarlo (Programador).
             'entorno' => fn () => ['clave' => Entorno::de($user), 'puede_cambiar' => Entorno::puedeCambiar($user)],
             // Local cerrado: estado para socios y programadores (null para el resto).
             'local' => fn () => LocalCerrado::paraFrontend($user),

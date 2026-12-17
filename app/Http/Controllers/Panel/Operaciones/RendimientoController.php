@@ -3,7 +3,7 @@
 namespace App\Http\Controllers\Panel\Operaciones;
 
 use App\Http\Controllers\Controller;
-use App\Support\Demo\ModoDemo;
+use App\Support\Demo\Entorno;
 use App\Support\Estadisticas\Periodo;
 use App\Support\Estadisticas\Rendimiento;
 use Illuminate\Http\Request;
@@ -34,7 +34,7 @@ class RendimientoController extends Controller
             'tecnicos' => Rendimiento::tecnicos($desde, $hasta),
             'vendedores' => Rendimiento::vendedores($desde, $hasta),
             'agrupaciones' => Rendimiento::AGRUPAR,
-            'demo' => ModoDemo::activo(),
+            'demo' => Entorno::dePrueba(),
         ]);
     }
 }

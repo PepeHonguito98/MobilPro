@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Models\User;
+use App\Support\Demo\Entorno;
 use App\Support\Demo\ModoDemo;
 use App\Support\Demo\PreparadorDemo;
 use Illuminate\Console\Attributes\Description;
@@ -31,9 +32,12 @@ class DemoEliminarCommand extends Command
             return self::SUCCESS;
         }
         foreach (User::on(ModoDemo::conexionReal())->get() as $u) {
-            if ($u->enSimulacion()) {
-                $u->forceFill(['preferencias' => array_merge((array) $u->preferencias, ['simulacion' => false])])->save();
+            if (Entorno::propio($u) === Entorno::DEMO) {
+                Entorno::elegirPropio($u, null);
             }
+        }
+        if (Entorno::delSistema() === Entorno::DEMO) {
+            Entorno::elegirDelSistema(Entorno::PRODUCCION, null);
         }
         PreparadorDemo::eliminar();
         $this->info("Base demo «{$nombre}» borrada. El modo simulación quedó apagado para todos.");

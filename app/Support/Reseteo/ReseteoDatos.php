@@ -5,6 +5,7 @@ namespace App\Support\Reseteo;
 use App\Models\Auditoria;
 use App\Models\SimulacionMotor;
 use App\Models\User;
+use App\Support\Demo\Entorno;
 use App\Support\Demo\ModoDemo;
 use App\Support\Numerador;
 use App\Support\Permisos\Permisos;
@@ -118,15 +119,18 @@ final class ReseteoDatos
         $demo = ModoDemo::activo();
         $base = (string) DB::connection()->getDatabaseName();
         $bloqueo = null;
-        if (! $demo && ! config('reseteo.permitir_base_real')) {
+        $prueba = Entorno::actual() === Entorno::PRUEBA;
+        if ($prueba) {
+            $bloqueo = 'En la base PRUEBA no hace falta resetear: «Volver a copiar», en Preferencias, la deja igual a la real.';
+        } elseif (! $demo && ! config('reseteo.permitir_base_real')) {
             $bloqueo = 'Estás trabajando sobre la BASE REAL. El reseteo está bloqueado: pasá al entorno DEMO (Preferencias) para resetear la base demo. (Para habilitarlo en la real hace falta RESETEO_PERMITIR_BASE_REAL=true en el .env.)';
         } elseif ($demo && config('simulacion.habilitada') && self::motorActivo()) {
             $bloqueo = 'La simulación está corriendo o en pausa sobre la base demo. Detenela antes de resetear.';
         }
 
         return [
-            'tipo' => $demo ? 'demo' : 'real',
-            'nombre' => $demo ? 'DEMO (datos ficticios)' : 'Base real (datos del negocio)',
+            'tipo' => $demo ? 'demo' : ($prueba ? 'prueba' : 'real'),
+            'nombre' => $demo ? 'DEMO (datos ficticios)' : ($prueba ? 'PRUEBA (copia de la real)' : 'Base real (datos del negocio)'),
             'base' => basename($base),
             'app_env' => (string) app()->environment(),
             'permitido' => $bloqueo === null,
@@ -328,6 +332,7 @@ final class ReseteoDatos
         if ($ordenes) {
             // P01 v3: mensajes al cliente (sin cascada: protegen lo informado), solo si la base los tiene.
             $tablas = array_merge($tablas, self::hay($db, 'orden_mensajes_cliente') ? ['orden_mensajes_cliente'] : [],
+                self::hay($db, 'orden_pausas') ? ['orden_pausas'] : [],
                 self::hay($db, 'orden_reingresos') ? ['orden_reingresos'] : [], // reingresos por garantía (antes que las entregas)
                 self::TABLAS_ORDENES, array_keys(self::ENCADENADAS_ORDENES), ['ordenes_reparacion']);
             $movimientos = array_merge($movimientos,
