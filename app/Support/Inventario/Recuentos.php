@@ -20,9 +20,16 @@ use Illuminate\Validation\ValidationException;
  * cantidad difiere del sistema, el stock se ajusta con un movimiento «recuento» (Stock::mover): nada se edita.
  * Un artículo contado no se vuelve a contar en el mismo recuento (solo el MODO AVATAR deshace un conteo).
  * Cerrar el recuento no toca los pendientes.
+ *
+ * Diciembre de 2026: el recuento es general (categoria = «todas»): abarca todos los artículos activos y lo cuentan
+ * vendedores, socios y Programador («inventario.contar») desde el Modo edición del inventario. Los recuentos viejos por
+ * categoría siguen funcionando hasta cerrarlos.
  */
 final class Recuentos
 {
+    /** Recuento de todo el inventario (se guarda en la columna categoria). */
+    public const GENERAL = 'todas';
+
     public static function disponible(): bool
     {
         return RecuentosStock::migrada() && P01Complemento::migrada();
@@ -38,9 +45,12 @@ final class Recuentos
         return RecuentoStock::query()->where('estado', 'abierto')->get()->keyBy('categoria')->all();
     }
 
+    /** El recuento que cubre esa categoría: el suyo o, si no hay, el general. */
     public static function abierto(string $categoria): ?RecuentoStock
     {
-        return self::abiertos()[$categoria] ?? null;
+        $abiertos = self::abiertos();
+
+        return $abiertos[$categoria] ?? $abiertos[self::GENERAL] ?? null;
     }
 
     public static function abrir(string $categoria, User $u): RecuentoStock
@@ -48,14 +58,14 @@ final class Recuentos
         if (! self::disponible()) {
             throw ValidationException::withMessages(['categoria' => 'Esta base todavía no tiene recuentos de stock.']);
         }
-        if (! array_key_exists($categoria, ArticuloInventario::CATEGORIAS)) {
-            throw ValidationException::withMessages(['categoria' => 'Elegí una categoría.']);
+        if ($categoria !== self::GENERAL) {
+            throw ValidationException::withMessages(['categoria' => 'El recuento es de todo el inventario.']);
         }
 
         return DB::transaction(function () use ($categoria, $u) {
-            // Un recuento abierto por categoría: se serializa con un bloqueo sobre los abiertos.
-            if (RecuentoStock::query()->where('categoria', $categoria)->where('estado', 'abierto')->lockForUpdate()->exists()) {
-                throw ValidationException::withMessages(['categoria' => 'Ya hay un recuento abierto de '.ArticuloInventario::CATEGORIAS[$categoria].'.']);
+            // Un solo recuento abierto (general o uno viejo por categoría): se serializa con un bloqueo sobre los abiertos.
+            if (RecuentoStock::query()->where('estado', 'abierto')->lockForUpdate()->exists()) {
+                throw ValidationException::withMessages(['categoria' => 'Ya hay un recuento abierto: cerralo antes de empezar otro.']);
             }
             $r = RecuentoStock::create(['categoria' => $categoria, 'estado' => 'abierto', 'iniciado_por' => $u->id]);
             self::registrar('recuento_abierto', 'Recuento de stock de '.self::nombre($categoria).' abierto', $u);
@@ -91,10 +101,11 @@ final class Recuentos
             'con_diferencia' => $r->items()->where('diferencia', '<>', 0)->count()];
     }
 
-    /** Artículos que entran en el recuento: los activos de la categoría. */
+    /** Artículos que entran en el recuento: los activos de la categoría (todos en el general). */
     public static function articulos(string $categoria): Builder
     {
-        return ArticuloInventario::query()->where('categoria', $categoria)->where('activo', true);
+        return ArticuloInventario::query()->where('activo', true)
+            ->when($categoria !== self::GENERAL, fn ($q) => $q->where('categoria', $categoria));
     }
 
     /** @param list<int> $ids @return array<int, bool> id => contado (solo los artículos con recuento abierto) */
@@ -109,8 +120,28 @@ final class Recuentos
         $contados = RecuentoStockItem::query()->whereIn('recuento_id', $recuentos->values())->whereIn('articulo_inventario_id', $ids)
             ->pluck('articulo_inventario_id')->flip();
 
-        return $categorias->filter(fn ($c) => isset($abiertos[$c ?? 'modulo']))
+        return $categorias->filter(fn ($c) => isset($abiertos[self::GENERAL]) || isset($abiertos[$c ?? 'modulo']))
             ->map(fn ($c, $id) => $contados->has($id))->all();
+    }
+
+    /**
+     * Quién y cuándo contó cada artículo en los recuentos abiertos (para «✓ 18/12 14:30 · Juan»).
+     *
+     * @param  list<int>  $ids
+     * @return array<int, array{fecha: ?string, usuario: ?string, diferencia: int}>
+     */
+    public static function info(array $ids): array
+    {
+        $abiertos = self::abiertos();
+        if ($abiertos === [] || $ids === []) {
+            return [];
+        }
+
+        return RecuentoStockItem::query()->whereIn('recuento_id', collect($abiertos)->map->id->values())->whereIn('articulo_inventario_id', $ids)
+            ->with('usuario:id,name')->get()
+            ->mapWithKeys(fn (RecuentoStockItem $i) => [$i->articulo_inventario_id => [
+                'fecha' => $i->created_at?->format('d/m H:i'), 'usuario' => $i->usuario?->name, 'diferencia' => (int) $i->diferencia,
+            ]])->all();
     }
 
     /** ¿Hay que contar este artículo antes de venderlo? (recuento abierto en su categoría y todavía sin contar) */
@@ -141,7 +172,7 @@ final class Recuentos
                 throw ValidationException::withMessages([$campoError => 'El recuento ya está cerrado.']);
             }
             $fila = DB::table('articulos_inventario')->where('id', $articulo->id)->lockForUpdate()->first(['id', 'stock', 'categoria']);
-            if ($fila === null || ($fila->categoria ?? 'modulo') !== $r->categoria) {
+            if ($fila === null || ($r->categoria !== self::GENERAL && ($fila->categoria ?? 'modulo') !== $r->categoria)) {
                 throw ValidationException::withMessages([$campoError => 'Ese artículo no es de la categoría del recuento.']);
             }
             if ($r->items()->where('articulo_inventario_id', $articulo->id)->exists()) {
@@ -161,7 +192,7 @@ final class Recuentos
 
     public static function nombre(string $categoria): string
     {
-        return ArticuloInventario::CATEGORIAS[$categoria] ?? $categoria;
+        return $categoria === self::GENERAL ? 'todo el inventario' : (ArticuloInventario::CATEGORIAS[$categoria] ?? $categoria);
     }
 
     private static function registrar(string $accion, string $texto, User $u): void

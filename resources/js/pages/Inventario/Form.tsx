@@ -18,7 +18,7 @@ import { Link, useForm } from '@inertiajs/react';
 import type { FormEvent } from 'react';
 import { route } from 'ziggy-js';
 import { useState } from 'react';
-import { Campo, inputClase } from '@/components/clientes/ui';
+import { botonSecundario, Campo, inputClase } from '@/components/clientes/ui';
 import SelectorDispositivos from '@/components/inventario/SelectorDispositivos';
 import SelectorMarca from '@/components/inventario/SelectorMarca';
 import SelectorModelo from '@/components/inventario/SelectorModelo';
@@ -50,6 +50,9 @@ type ArticuloForm = {
     categoria?: string;
     /** Nombre propio (insumos, accesorios y otros). */
     nombre?: string | null;
+    /** Código de caja (SAM-001/OM) y su base sugerida (SAM-001); null sin la migración o sin modelo. */
+    codigo_caja?: string | null;
+    caja_base?: string | null;
     dispositivos: DispositivoOpcion[];
     proveedores: ProveedorDeArticulo[];
 };
@@ -72,6 +75,8 @@ type Props = {
     categorias?: Record<string, string> | null;
     /** Categorías con nombre propio y marca/modelo opcionales (insumo, accesorio, otro). */
     categorias_libres?: string[];
+    /** Códigos de caja: letras del sufijo (null sin la migración: no se muestra el campo). */
+    cajas?: { letras_calidad: Record<string, string>; letra_marco: string } | null;
 };
 
 /** Categoría de un artículo nuevo: la del filtro del listado (?categoria=) o «modulo». */
@@ -94,6 +99,7 @@ export default function Form({
     foto,
     fotos = [],
     max_fotos = null,
+    cajas = null,
 }: Props) {
     const editando = articulo !== null;
     // Las marcas creadas desde el formulario se suman a la lista sin recargar la página.
@@ -115,6 +121,7 @@ export default function Form({
         // Complemento P01: un artículo nuevo se crea en la categoría elegida en el listado (?categoria=), si vino.
         categoria: articulo?.categoria ?? categoriaInicial(categorias),
         nombre: articulo?.nombre ?? articulo?.texto_original ?? '',
+        codigo_caja: articulo?.codigo_caja ?? '',
         dispositivos: articulo?.dispositivos ?? ([] as DispositivoOpcion[]),
         proveedores: articulo?.proveedores ?? ([] as ProveedorDeArticulo[]),
         fotos: [] as File[], // solo en un artículo nuevo: al editar se guardan al momento
@@ -124,10 +131,15 @@ export default function Form({
     const err = errors as Record<string, string | undefined>;
     // Insumos, accesorios y otros: nombre escrito; marca y modelo opcionales.
     const libre = categorias_libres.includes(data.categoria);
+    // Código sugerido: el número del modelo (caja_base) con el sufijo de la calidad y el marco elegidos.
+    const sufijoCaja = cajas ? (cajas.letras_calidad[data.calidad] ?? '') + (data.con_marco ? cajas.letra_marco : '') : '';
+    const cajaSugerida = articulo?.caja_base ? `${articulo.caja_base}${sufijoCaja ? `/${sufijoCaja}` : ''}` : null;
 
     // Laravel recibe solo ids: marca, modelo principal y compatibles adicionales.
-    transform(({ marca, principal, ...d }) => ({
+    transform(({ marca, principal, codigo_caja, ...d }) => ({
         ...d,
+        // Sin la migración el código de caja no se envía.
+        ...(cajas ? { codigo_caja } : {}),
         // Vacíos al guardar: valen 0 (el precio no: lo pide el servidor).
         stock: d.stock === '' ? 0 : d.stock,
         stock_minimo: d.stock_minimo === '' ? 0 : d.stock_minimo,
@@ -279,6 +291,31 @@ export default function Form({
                             />
                             Con marco
                         </label>
+                        {cajas && data.categoria === 'modulo' && (
+                            <Campo
+                                label="Código de caja"
+                                error={err.codigo_caja}
+                                ayuda={
+                                    cajaSugerida && cajaSugerida !== data.codigo_caja
+                                        ? `Sugerido con la calidad y el marco de ahora: ${cajaSugerida}.`
+                                        : 'Vacío: se asigna solo al guardar (número del modelo y sufijo de calidad y marco).'
+                                }
+                            >
+                                <div className="flex gap-2">
+                                    <input
+                                        value={data.codigo_caja}
+                                        placeholder="SAM-001/OM"
+                                        onChange={(e) => setData('codigo_caja', e.target.value.toUpperCase())}
+                                        className={`${inputClase} font-mono`}
+                                    />
+                                    {cajaSugerida && cajaSugerida !== data.codigo_caja && (
+                                        <button type="button" onClick={() => setData('codigo_caja', cajaSugerida)} className={`${botonSecundario} shrink-0`}>
+                                            Usar sugerido
+                                        </button>
+                                    )}
+                                </div>
+                            </Campo>
+                        )}
                         <label className="flex items-center gap-3 text-sm text-gray-700">
                             <input
                                 type="checkbox"

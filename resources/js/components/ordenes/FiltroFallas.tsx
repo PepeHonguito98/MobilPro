@@ -13,9 +13,10 @@ type Opcion = { valor: string; texto: string };
 
 export type OpcionesFallas = { fallas: Opcion[]; trabajos: Opcion[] };
 
+/** Trabajos primero, de lo más simple a lo más complejo (el orden de Ajustes → Tipos de trabajo); las fallas, abajo. */
 const GRUPOS: [keyof FallasElegidas, string][] = [
+    ['trabajos', 'Trabajos (de lo más simple a lo más complejo)'],
     ['fallas', 'Fallas'],
-    ['trabajos', 'Trabajos'],
 ];
 
 const partes = (valor: string) => (valor === '' ? [] : valor.split(','));

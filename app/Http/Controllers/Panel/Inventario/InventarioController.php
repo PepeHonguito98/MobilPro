@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Panel\Inventario;
 use App\Http\Controllers\Controller;
 use App\Models\ArticuloInventario;
 use App\Models\Marca;
+use App\Support\Esquema\CodigosCaja;
 use App\Support\Esquema\P01Complemento;
 use App\Support\Inventario\ClasificacionInventario;
 use App\Support\Inventario\CodigosTecnicos;
@@ -59,13 +60,16 @@ class InventarioController extends Controller
             'buscar' => trim((string) $request->query('buscar', '')),
             'marca' => (string) $request->query('marca', ''),
             'estado' => (string) $request->query('estado', ''),
+            // Recuento abierto: solo los sin contar (rojo) o los contados (verde); '' = todos.
+            'recuento' => in_array($request->query('recuento'), ['pendiente', 'contado'], true) ? (string) $request->query('recuento') : '',
             // Complemento P01: módulos, hojas de glass, baterías, subplacas o tapas ('' = todas).
             'categoria' => $conCategoria && array_key_exists((string) $request->query('categoria'), ArticuloInventario::CATEGORIAS) ? (string) $request->query('categoria') : '',
             // Clasificación comercial (Repuestos, Insumos, Accesorios, Otros); «repuestos» por defecto.
             'clasificacion' => '',
             // 'sin' = artículos que todavía no tienen compatibilidades (pendientes de revisión).
             'compatibilidad' => $request->query('compatibilidad') === 'sin' ? 'sin' : '',
-            'orden' => array_key_exists((string) $request->query('orden'), ListadoInventario::ORDENES) && ($verPrecios || $request->query('orden') !== 'precio') ? $request->query('orden') : 'marca',
+            'orden' => array_key_exists((string) $request->query('orden'), ListadoInventario::ORDENES) && ($verPrecios || $request->query('orden') !== 'precio')
+                && (CodigosCaja::migrada() || $request->query('orden') !== 'caja') ? $request->query('orden') : 'marca',
             'dir' => $request->query('dir') === 'desc' ? 'desc' : 'asc',
             // 50 por defecto; si el usuario eligió otra cantidad, la suya (PaginacionInventario).
             'por_pagina' => PaginacionInventario::resolver($request->user(), $request->query('por_pagina')),
@@ -103,15 +107,20 @@ class InventarioController extends Controller
                 'visibles' => ColumnasInventario::visibles($request->user(), $verCostos),
             ]),
             'ver_precios' => $verPrecios,
+            // Códigos de caja: columna, orden y etiquetas (sin la migración no se muestran).
+            'cajas' => CodigosCaja::migrada() ? [
+                'etiquetas' => $request->user()?->can('inventario.editar') ? route('panel.inventario.etiquetas') : null,
+            ] : null,
             'puede_valores' => $editaValores && $verPrecios && $verCostos,
+            // Contar stock en el Modo edición (vendedor, socio y Programador), con un recuento abierto.
+            'puede_contar' => (bool) $request->user()?->can('inventario.contar'),
             'totales' => $totales,
             // Planillas de Google para clientes: enlaces y estado (null sin configurar, en la demo o sin «inventario.editar»).
             'planilla' => $planilla,
-            // Recuentos de stock abiertos (banda arriba de la tabla) y categorías para abrir uno nuevo.
+            // Recuentos de stock abiertos (banda arriba de la tabla). El nuevo es siempre general.
             'recuentos' => Recuentos::disponible() ? [
                 'abiertos' => collect(Recuentos::abiertos())->map(fn ($r) => ['id' => $r->id, 'categoria' => $r->categoria,
                     'nombre' => Recuentos::nombre($r->categoria)] + Recuentos::resumen($r))->values(),
-                'categorias' => ArticuloInventario::CATEGORIAS,
             ] : null,
         ]);
     }

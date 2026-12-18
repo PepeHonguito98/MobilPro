@@ -85,7 +85,9 @@ final class Permisos
         'inventario.editar' => ['Inventario', 'editar', 'Crear y editar módulos (incluye ajustes de stock)'],
         // Sin esta capacidad el servidor no envía el costo ni la ganancia de los módulos.
         'inventario.costos' => ['Inventario', 'ver', 'Ver el costo y la ganancia de los módulos'],
-        'inventario.recuento' => ['Inventario', 'editar', 'Abrir, contar y cerrar recuentos de stock por categoría'],
+        'inventario.recuento' => ['Inventario', 'editar', 'Abrir y cerrar el recuento de stock'],
+        // Diciembre de 2026: contar es de todo el equipo de ventas (vendedor, socio y Programador).
+        'inventario.contar' => ['Inventario', 'editar', 'Contar stock en un recuento abierto (sin ver costos ni cambiar precios)'],
         'inventario.valores' => ['Inventario', 'editar', 'Cambiar precio de venta y costo desde la tabla y el recuento'],
         'inventario.eliminar' => ['Inventario', 'eliminar', 'Eliminar artículos (si tienen uso quedan dados de baja)'],
         'faltantes.gestionar' => ['Inventario', 'editar', 'Marcar faltantes como pedidos, recibidos o descartados'],
@@ -105,6 +107,7 @@ final class Permisos
         // Etapa 19: finanzas y contabilidad de gestión.
         'finanzas.ver' => ['Finanzas', 'ver', 'Ver caja, gastos, costos, cuentas de proveedores e informes'],
         'finanzas.registrar' => ['Finanzas', 'crear', 'Registrar gastos, movimientos de caja, compras y pagos a proveedores'],
+        'compras.registrar' => ['Finanzas', 'crear', 'Registrar compras de mercadería y ver el listado de compras'],
         'finanzas.anular' => ['Finanzas', 'anular', 'Anular gastos y movimientos, revertir movimientos de proveedores'],
         'modulos.apartar' => ['Finanzas', 'editar', 'Apartar la plata de los módulos usados en órdenes (mueve dinero entre cuentas) y marcar su reposición'],
         'personal.gestionar' => ['Finanzas', 'editar', 'Personal: sueldos y precio por hora, cargar horas trabajadas y pagarlas'],
@@ -141,7 +144,8 @@ final class Permisos
             'catalogo.ver', 'proveedores.ver', 'actividad.ver', 'analisis.ver', 'finanzas.ver', 'contabilidad.ver',
             'ordenes.editar', 'ordenes.trabajar', 'ordenes.tomar', 'ordenes.asignar', 'ordenes.supervisar', 'solicitudes.resolver',
             'caja.retirar', 'caja.cerrar', 'caja.supervisar', 'tesoreria.retiro_desconocida', 'divisas.ver', 'divisas.editar',
-            'inventario.costos', 'inventario.recuento', 'inventario.valores', 'inventario.eliminar', 'faltantes.gestionar', 'modulos.apartar', 'personal.gestionar', 'clini.usar',
+            'inventario.costos', 'inventario.recuento', 'inventario.contar', 'inventario.valores', 'inventario.eliminar', 'faltantes.gestionar', 'modulos.apartar', 'personal.gestionar', 'clini.usar',
+            'compras.registrar',
         ]],
         'vendedor' => ['Vendedor', 'Ventas, clientes, recepción de órdenes y cotizaciones.', [
             'clientes.ver', 'clientes.crear', 'clientes.editar', 'cuentas.ver', 'cuentas.cobrar',
@@ -149,7 +153,7 @@ final class Permisos
             'ordenes.control_calidad', 'cotizaciones.crear', 'cotizaciones.aprobar', 'credenciales.registrar',
             'ventas.ver', 'ventas.crear', 'ventas.cobrar',
             'inventario.ver', 'inventario.precios', 'equipos.ver', 'catalogo.ver', 'catalogo.crear',
-            'caja.retirar', 'caja.cerrar', 'faltantes.gestionar',
+            'caja.retirar', 'caja.cerrar', 'faltantes.gestionar', 'inventario.contar',
         ]],
         // Decisión del propietario (diciembre de 2026): el técnico ve los importes de la orden, cotiza y registra la
         // respuesta del cliente. No cobra, no entrega y no ve precios del inventario.
@@ -168,14 +172,14 @@ final class Permisos
         'ver_credenciales' => ['credenciales.ver'],
         'administrar' => ['ajustes.negocio', 'ajustes.sistema', 'ajustes.impuestos', 'tesoreria.cuentas', 'tesoreria.socios', 'tesoreria.conciliar'],
         // Etapa 19: para delegar la carga de gastos, caja y proveedores sin dar administración.
-        'finanzas' => ['finanzas.ver', 'finanzas.registrar'],
+        'finanzas' => ['finanzas.ver', 'finanzas.registrar', 'compras.registrar'],
     ];
 
     /**
      * Lo que el técnico sumó en diciembre de 2026 y los empleados virtuales de la demo no tienen: en el simulador la
-     * cotización la sigue haciendo recepción o venta.
+     * cotización la sigue haciendo recepción o venta. El vendedor virtual tampoco cuenta stock (el simulador no recuenta).
      */
-    private const NO_VIRTUALES = ['tecnico' => ['ordenes.importes', 'cotizaciones.crear', 'cotizaciones.aprobar']];
+    private const NO_VIRTUALES = ['tecnico' => ['ordenes.importes', 'cotizaciones.crear', 'cotizaciones.aprobar'], 'vendedor' => ['inventario.contar']];
 
     /** Capacidades de un rol para un empleado virtual de la demo. @return list<string>|'*' */
     public static function delRolVirtual(string $rol): array|string

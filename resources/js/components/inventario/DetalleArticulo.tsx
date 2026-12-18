@@ -3,12 +3,14 @@
  *
  * - Solo muestra, salvo el proveedor elegido (de él sale el costo), que se cambia acá mismo con «inventario.editar».
  * - Muestra únicamente los datos que existen (sin inventar valores).
+ * - "Imprimir etiqueta" (módulos con código de caja) abre las etiquetas de cajas con ese artículo en la lista.
  * - "Editar" lleva al formulario de edición existente, con "volver" para regresar
  *   al listado con los mismos filtros.
  * - En celulares ocupa casi todo el ancho y se desplaza por dentro.
  */
 import { Dialog, DialogBackdrop, DialogPanel, DialogTitle } from '@headlessui/react';
 import { Link, router } from '@inertiajs/react';
+import { Printer } from 'lucide-react';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { route } from 'ziggy-js';
@@ -228,6 +230,15 @@ export default function DetalleArticulo({ articulo, volver, onClose, precio, est
                                     volver={volver}
                                     className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-red-200 px-4 py-2 text-sm font-medium text-red-700 hover:bg-red-50 sm:mr-auto"
                                 />
+                                {puedeEditar && a.codigo_caja && route().has('panel.inventario.etiquetas') && (
+                                    <Link
+                                        href={route('panel.inventario.etiquetas', { articulo: a.id })}
+                                        onClick={onClose}
+                                        className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
+                                    >
+                                        <Printer className="size-4" aria-hidden="true" /> Imprimir etiqueta
+                                    </Link>
+                                )}
                                 {puedeEditar && (
                                     <Link
                                         href={route('panel.inventario.edit', {

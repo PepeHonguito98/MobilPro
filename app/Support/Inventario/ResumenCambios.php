@@ -26,6 +26,7 @@ class ResumenCambios
         'color' => 'color',
         'calidad' => 'calidad',
         'categoria' => 'categoría', // complemento P01
+        'codigo_caja' => 'código de caja',
     ];
 
     /**

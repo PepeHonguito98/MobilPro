@@ -127,7 +127,7 @@ test('no une si algo lo impide, y no cambia nada', function (Closure $preparar, 
     'distinta calidad' => [fn ($t) => $t->copia->update(['calidad' => 'OLED']), '18000', 'No son el mismo producto'],
     'sin modelos en común' => [fn ($t) => $t->copia->guardarCompatibilidades(null, [ipArticulo(['A99'])->dispositivos->first()->id]), '18000', 'ningún modelo'],
     'copia inactiva' => [fn ($t) => $t->copia->update(['activo' => false]), '18000', 'activos'],
-    'recuento abierto' => [fn ($t) => Recuentos::abrir('modulo', $t->admin), '18000', 'recuento'],
+    'recuento abierto' => [fn ($t) => Recuentos::abrir(Recuentos::GENERAL, $t->admin), '18000', 'recuento'],
     'orden sin terminar' => [fn ($t) => DB::table('orden_repuestos')->insert(['orden_id' => e17Orden($t->admin)->id, 'articulo_inventario_id' => $t->copia->id,
         'descripcion' => 'Módulo', 'cantidad' => 1, 'estado' => 'usado', 'user_id' => $t->admin->id]), '18000', 'orden sin terminar'],
 ]);

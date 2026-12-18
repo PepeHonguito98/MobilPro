@@ -12,6 +12,7 @@ use App\Models\InventarioMovimiento;
 use App\Models\OrdenEntrega;
 use App\Models\OrdenReparacion;
 use App\Models\OrdenRepuesto;
+use App\Models\Pedido;
 use App\Models\Proveedor;
 use App\Models\ProveedorMovimiento;
 use App\Models\RecuentoStock;
@@ -125,6 +126,8 @@ class AppServiceProvider extends ServiceProvider
             'recuento_stock' => RecuentoStock::class,
             // Cargas de stock de Clini confirmadas como «solo ingreso».
             'clini_carga' => CliniCarga::class,
+            // Pedidos de clientes (origen de la seña en caja y cuenta corriente).
+            'pedido' => Pedido::class,
         ]);
 
         ArticuloInventario::observe(RegistroStockManual::class);

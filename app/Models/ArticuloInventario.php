@@ -107,6 +107,7 @@ class ArticuloInventario extends Model
         'con_marco',
         'color',
         'calidad',
+        'codigo_caja',
     ];
 
     protected function casts(): array

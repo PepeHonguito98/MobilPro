@@ -19,6 +19,7 @@ final class ComparacionDemo
         // Clientes, órdenes y ventas.
         'clientes', 'cliente_contactos', 'cliente_datos_fiscales', 'cliente_movimientos', 'cliente_categoria_cambios',
         'ordenes_reparacion', 'ventas', 'venta_detalles', 'venta_pagos', 'venta_devoluciones', 'venta_devolucion_detalles', 'numeradores',
+        'pedidos', 'pedido_items', 'orden_estrellas',
         // Dinero y contabilidad.
         'acreditaciones', 'asientos', 'asiento_lineas', 'caja_movimientos', 'cierres_caja', 'comprobante_desgloses', 'conciliacion_historial',
         'contabilidad_inicio', 'costos_historial', 'extractos', 'extracto_lineas', 'gastos', 'gastos_recurrentes', 'jornadas_caja',

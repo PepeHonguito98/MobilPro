@@ -26,8 +26,12 @@
         } catch (e) {}
     </script>
 
-    <link rel="icon" href="/favicon.ico" sizes="any">
-    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+    {{-- Ícono de la pestaña: el isotipo de la configuración de marca activa (Apariencia::iconoNavegador). --}}
+    @php
+        $iconoNavegador = \App\Support\Ajustes\Apariencia::iconoNavegador(auth()->check());
+    @endphp
+    <link rel="icon" href="{{ $iconoNavegador['url'] }}" type="{{ $iconoNavegador['tipo'] }}">
+    <link rel="apple-touch-icon" href="{{ $iconoNavegador['url'] }}">
 
     {{-- Lo usa el formulario de "Cerrar sesión" del panel (UserMenu.tsx). --}}
     <meta name="csrf-token" content="{{ csrf_token() }}">

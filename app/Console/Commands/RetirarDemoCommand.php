@@ -6,10 +6,12 @@ use App\Models\Cliente;
 use App\Models\ClienteMovimiento;
 use App\Models\InventarioMovimiento;
 use App\Models\OrdenReparacion;
+use App\Models\Pedido;
 use App\Models\Venta;
 use App\Support\Avatar\Papelera;
 use App\Support\Esquema\Correcciones;
 use App\Support\Esquema\Etapa22;
+use App\Support\Esquema\Pedidos as EsquemaPedidos;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
@@ -70,6 +72,7 @@ class RetirarDemoCommand extends Command
             $motivo = match (true) {
                 ClienteMovimiento::where('cliente_id', $c->id)->exists() => 'tiene movimientos de cuenta corriente',
                 Venta::withoutGlobalScope(Papelera::ALCANCE)->where('cliente_id', $c->id)->exists() => 'tiene ventas',
+                EsquemaPedidos::migrada() && Pedido::where('cliente_id', $c->id)->exists() => 'tiene pedidos',
                 OrdenReparacion::withoutGlobalScope(Papelera::ALCANCE)->where('cliente_id', $c->id)->whereNotIn('id', $idsOrdenesDemo)->exists() => 'tiene órdenes que no se quitan',
                 default => null,
             };

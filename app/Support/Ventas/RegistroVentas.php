@@ -53,10 +53,12 @@ final class RegistroVentas
      * @param  array{cliente_id?: ?int, lineas: array<array{tipo: string, id: int, cantidad: int, precio?: ?string}>, descuento?: ?string,
      *     descuento_motivo?: ?string, descuento_autorizado_por?: ?string, pagos?: array<array{medio: string, importe: string}>, observaciones?: ?string,
      *     excedente?: ?string}  $datos  excedente: qué hacer si los pagos superan el total (Excedente::DESTINOS)
+     * @param  ?int  $pedidoId  entrega de un pedido (Pedidos::entregar): vale el precio pactado de cada línea y sus
+     *                          unidades reservadas se pueden vender
      */
-    public static function confirmar(array $datos, User $usuario, ?string $creditoCambio = null, bool $conRecuento = false): Venta
+    public static function confirmar(array $datos, User $usuario, ?string $creditoCambio = null, bool $conRecuento = false, ?int $pedidoId = null): Venta
     {
-        return DB::transaction(function () use ($datos, $usuario, $creditoCambio, $conRecuento) {
+        return DB::transaction(function () use ($datos, $usuario, $creditoCambio, $conRecuento, $pedidoId) {
             $cliente = ! empty($datos['cliente_id']) ? Cliente::findOrFail($datos['cliente_id']) : null;
 
             // Una línea por producto (si se agregó dos veces, se suman las cantidades), en orden fijo.
@@ -94,6 +96,9 @@ final class RegistroVentas
                     throw ValidationException::withMessages(["lineas.{$l['indice']}" => 'El artículo «'.Stock::nombre($producto).'» está inactivo.']);
                 }
                 $precio = $producto->getRawOriginal('precio_venta');
+                if ($pedidoId !== null && ($l['precio'] ?? null) !== null && Dinero::esPositivo($l['precio'])) {
+                    $precio = $l['precio'];
+                }
                 if ($precio === null) {
                     // Solo equipos con precio "A definir": el precio lo indica el vendedor.
                     $precio = $l['precio'] ?? null;
@@ -114,6 +119,13 @@ final class RegistroVentas
                     if ((int) $existentes < $l['cantidad']) {
                         throw ValidationException::withMessages(["lineas.{$l['indice']}.existentes" => "Contaste {$existentes} y se venden {$l['cantidad']}: no alcanza."]);
                     }
+                }
+                // Pedidos: lo apartado para otro cliente no se vende.
+                if ($producto instanceof ArticuloInventario && ($reservado = Pedidos::reservadoDe($producto->id, $pedidoId)) > 0
+                    && (int) $producto->stock - $reservado < $l['cantidad']) {
+                    $libres = max(0, (int) $producto->stock - $reservado);
+                    $numeros = collect(Pedidos::reservasDe([$producto->id])[$producto->id] ?? [])->reject(fn ($r) => $r['id'] === $pedidoId)->pluck('numero')->join(', ');
+                    throw ValidationException::withMessages(["lineas.{$l['indice']}" => 'De «'.Stock::nombre($producto)."» hay {$producto->stock} y {$reservado} están reservadas para {$numeros}: se pueden vender {$libres}."]);
                 }
                 $detalles[] = [$producto, $l, $precio, $importe, $l['indice']];
             }

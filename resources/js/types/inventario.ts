@@ -82,6 +82,8 @@ export type FotoArticulo = { id: number; url: string; principal: boolean };
 /** Fila del listado de inventario (InventarioController::index). */
 export type ArticuloListado = {
     id: number;
+    /** Caja del estante (SAM-001/OM); null sin código o sin la migración. */
+    codigo_caja?: string | null;
     /** Complemento P01: modulo | glass | bateria | subplaca | tapa (null sin la migración). */
     categoria?: string | null;
     fotos: FotoArticulo[]; // cargadas por el negocio, la principal primero (vacío = sin fotos)
@@ -105,6 +107,8 @@ export type ArticuloListado = {
     stock: number;
     /** Recuento de stock abierto en su categoría: contado (verde) o pendiente (rojo); null sin recuento. */
     recuento?: 'contado' | 'pendiente' | null;
+    /** Contado: cuándo, quién y la diferencia con el sistema (null sin contar o sin recuento). */
+    recuento_info?: InfoRecuento | null;
     stock_minimo: number;
     en_camino: number;
     estado: 'disponible' | 'bajo' | 'sin_stock';
@@ -128,3 +132,6 @@ export type ArticuloListado = {
         }[];
     };
 };
+
+/** Conteo de un artículo en el recuento abierto: «✓ 18/12 14:30 · Juan». */
+export type InfoRecuento = { fecha: string | null; usuario: string | null; diferencia: number };

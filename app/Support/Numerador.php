@@ -39,6 +39,9 @@ final class Numerador
 
     public const VENTA = 'VT';
 
+    /** Pedidos de clientes (seña por algo que no hay en stock). */
+    public const PEDIDO = 'PD';
+
     /** Reservada para el futuro módulo de compras (sin uso). */
     public const COMPRA = 'OC';
 
@@ -47,6 +50,7 @@ final class Numerador
         self::ORDEN_MINORISTA => ['ordenes_reparacion', 'orden_reservas'],
         self::ORDEN_MAYORISTA => ['ordenes_reparacion', 'orden_reservas'],
         self::VENTA => ['ventas'],
+        self::PEDIDO => ['pedidos'],
     ];
 
     /** Serie de una orden según la categoría del cliente guardada en la orden. */
@@ -107,5 +111,48 @@ final class Numerador
         }
 
         return $mayor;
+    }
+
+    /**
+     * Siguiente número de un contador propio (por ejemplo «CAJA-SAM», los códigos de caja de una marca). Mismas
+     * garantías que siguiente(): fila bloqueada hasta el final de la transacción y el contador solo avanza. Si el
+     * contador no existe o quedó atrás, arranca desde $mayorUsado (el mayor número que ya existe en los datos).
+     */
+    public static function siguienteDe(string $clave, int $mayorUsado, ?Connection $db = null): int
+    {
+        $db ??= DB::connection();
+
+        return $db->transaction(function () use ($db, $clave, $mayorUsado) {
+            $ultimo = max(self::bloquear($clave, $mayorUsado, $db), $mayorUsado) + 1;
+            $db->table('numeradores')->where('clave', $clave)->update(['ultimo' => $ultimo, 'updated_at' => now()]);
+
+            return $ultimo;
+        });
+    }
+
+    /** Lleva un contador propio al menos hasta $numero (nunca lo hace retroceder). */
+    public static function alcanzar(string $clave, int $numero, ?Connection $db = null): void
+    {
+        $db ??= DB::connection();
+
+        $db->transaction(function () use ($db, $clave, $numero) {
+            if (self::bloquear($clave, $numero, $db) < $numero) {
+                $db->table('numeradores')->where('clave', $clave)->update(['ultimo' => $numero, 'updated_at' => now()]);
+            }
+        });
+    }
+
+    /** Bloquea la fila del contador (la crea con $inicial si falta) y devuelve su último número. */
+    private static function bloquear(string $clave, int $inicial, Connection $db): int
+    {
+        $fila = $db->table('numeradores')->where('clave', $clave)->lockForUpdate()->first();
+        if ($fila === null) {
+            $db->table('numeradores')->insertOrIgnore([
+                'clave' => $clave, 'ultimo' => $inicial, 'created_at' => now(), 'updated_at' => now(),
+            ]);
+            $fila = $db->table('numeradores')->where('clave', $clave)->lockForUpdate()->first();
+        }
+
+        return (int) $fila->ultimo;
     }
 }

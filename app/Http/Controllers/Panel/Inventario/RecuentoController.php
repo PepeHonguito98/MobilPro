@@ -15,11 +15,11 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Attributes\Controllers\Middleware;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Validation\Rule;
 
 /**
- * Recuento de stock por categoría desde el listado de módulos: abrir, recorrer los artículos (JSON), contar uno por
- * uno y cerrar. Exige «inventario.recuento». La lógica está en App\Support\Inventario\Recuentos.
+ * Recuento general de stock desde el inventario: abrir y cerrar («inventario.recuento»: socio y Programador); recorrer
+ * los artículos (JSON) y contar uno por uno, en el recorrido o en el Modo edición de la tabla («inventario.contar»:
+ * también el vendedor). La lógica está en App\Support\Inventario\Recuentos.
  */
 #[Middleware('auth')]
 #[Middleware('verified')]
@@ -27,10 +27,9 @@ class RecuentoController extends Controller
 {
     public function abrir(Request $request): RedirectResponse
     {
-        $datos = $request->validate(['categoria' => ['required', Rule::in(array_keys(ArticuloInventario::CATEGORIAS))]], ['categoria.*' => 'Elegí una categoría.']);
-        $r = Recuentos::abrir($datos['categoria'], $request->user());
+        Recuentos::abrir(Recuentos::GENERAL, $request->user());
 
-        return back()->with('success', 'Recuento de '.Recuentos::nombre($r->categoria).' abierto: los productos sin contar se ven en rojo.');
+        return back()->with('success', 'Recuento general abierto: todos los artículos están en rojo hasta contarlos.');
     }
 
     public function cerrar(Request $request, RecuentoStock $recuento): RedirectResponse
@@ -92,7 +91,12 @@ class RecuentoController extends Controller
             return $item;
         });
 
-        return response()->json(['diferencia' => $item->diferencia, 'resumen' => Recuentos::resumen($recuento)]);
+        return response()->json([
+            'diferencia' => $item->diferencia,
+            'stock' => (int) $articulo->fresh()?->stock,
+            'info' => Recuentos::info([$articulo->id])[$articulo->id] ?? null,
+            'resumen' => Recuentos::resumen($recuento),
+        ]);
     }
 
     /** @return array{id: int, nombre: string, foto: string|null} */

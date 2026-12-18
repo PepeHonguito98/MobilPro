@@ -17,6 +17,7 @@ use App\Support\Demo\ModoDemo;
 use App\Support\Esquema\Correcciones;
 use App\Support\Esquema\Etapa22;
 use App\Support\Esquema\Etapa3A;
+use App\Support\Novedades\Novedades;
 use App\Support\Ordenes\TiposEquipo;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -82,6 +83,8 @@ class AjustesController extends Controller
             // Correcciones funcionales: reglas para normalizar teléfonos y armar enlaces de WhatsApp.
             'telefonos' => Telefonia::leer() + ['paises' => Telefonia::PAISES],
             'demo_disponible' => ModoDemo::disponible(),
+            // Novedades del sistema (capturas de lo que cambió): se activan acá. Solo con «ajustes.sistema». No se llama «novedades»: pisaría la compartida.
+            'novedades_ajustes' => $sistema ? Novedades::paraAjustes() : null,
         ]);
     }
 

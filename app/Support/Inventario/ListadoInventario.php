@@ -4,14 +4,17 @@ namespace App\Support\Inventario;
 
 use App\Models\ArticuloInventario;
 use App\Models\Marca;
+use App\Models\RecuentoStockItem;
 use App\Models\User;
 use App\Support\Catalogo\Normalizador;
 use App\Support\Clientes\Dinero;
 use App\Support\Demo\FotosDemo;
+use App\Support\Esquema\CodigosCaja;
 use App\Support\Esquema\P01Complemento;
 use App\Support\Permisos\DatosEconomicos;
 use App\Support\Proveedores\CostosProveedor;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -26,6 +29,7 @@ final class ListadoInventario
         'modelo' => 'modelo',
         'precio' => 'precio_venta',
         'stock' => 'stock',
+        'caja' => 'codigo_caja', // solo con la migración de códigos de caja (ver InventarioController)
     ];
 
     /**
@@ -40,10 +44,11 @@ final class ListadoInventario
         $verCostos = DatosEconomicos::mostrarCostos($usuario);
         $editaValores = (bool) $usuario?->can('inventario.valores');
         $conCategoria = P01Complemento::migrada();
+        $conCajas = CodigosCaja::migrada();
 
         $consulta = ArticuloInventario::query()
             ->select(['id', 'marca_id', 'marca', 'modelo', 'codigo', 'descripcion', 'precio_venta', 'stock', 'stock_minimo', 'en_camino', 'con_marco', 'color', 'calidad',
-                ...($conCategoria ? ['categoria'] : [])])
+                ...($conCategoria ? ['categoria'] : []), ...($conCajas ? ['codigo_caja'] : [])])
             // Datos para el nombre y los códigos técnicos, sin consultas N+1.
             ->with([
                 'marcaCatalogo:id,nombre',
@@ -56,10 +61,12 @@ final class ListadoInventario
             // Buscador: marca del catálogo, modelo comercial o código técnico de cualquier
             // compatibilidad, color, calidad y (para los pendientes) el texto original.
             // Sin distinguir mayúsculas.
-            ->when($filtros['buscar'] !== '', function ($q) use ($filtros) {
+            ->when($filtros['buscar'] !== '', function ($q) use ($filtros, $conCajas) {
                 $texto = Normalizador::contiene($filtros['buscar']);
                 $q->where(fn ($q) => $q
-                    ->whereHas('marcaCatalogo', fn ($m) => $m->whereRaw('LOWER(nombre) LIKE ? ESCAPE \'!\'', [$texto]))
+                    // Código de caja («sam-001» o «SAM-001/OM»).
+                    ->when($conCajas, fn ($q) => $q->orWhereRaw('LOWER(codigo_caja) LIKE ? ESCAPE \'!\'', [$texto]))
+                    ->orWhereHas('marcaCatalogo', fn ($m) => $m->whereRaw('LOWER(nombre) LIKE ? ESCAPE \'!\'', [$texto]))
                     ->orWhereRaw('LOWER(marca) LIKE ? ESCAPE \'!\'', [$texto])
                     ->orWhereRaw('LOWER(modelo) LIKE ? ESCAPE \'!\'', [$texto])
                     ->orWhereRaw('LOWER(color) LIKE ? ESCAPE \'!\'', [$texto])
@@ -83,6 +90,7 @@ final class ListadoInventario
             // Los inactivos (ej. un producto repetido que se unió a otro) solo se ven con su filtro.
             ->where('activo', $filtros['estado'] !== 'inactivo')
             // Reglas de stock (mismas que estadoDe()).
+            ->when(($filtros['recuento'] ?? '') !== '', fn ($q) => self::filtrarRecuento($q, $filtros['recuento']))
             ->when($filtros['estado'] === 'sin_stock', fn ($q) => $q->where('stock', 0))
             ->when($filtros['estado'] === 'bajo', fn ($q) => $q->where('stock', '>', 0)->whereColumn('stock', '<=', 'stock_minimo'))
             ->when($filtros['estado'] === 'disponible', fn ($q) => $q->whereColumn('stock', '>', 'stock_minimo'))
@@ -100,15 +108,19 @@ final class ListadoInventario
         $costosProveedor = $verCostos ? CostosProveedor::porProveedor($articulos->getCollection()->pluck('id')->all()) : [];
         // Recuento de stock abierto: id => contado (verde) o no (rojo); los de categorías sin recuento no figuran.
         $recuento = Recuentos::estados($articulos->getCollection()->pluck('id')->all());
+        // Quién y cuándo contó cada uno («✓ 18/12 14:30 · Juan»).
+        $recuentoInfo = Recuentos::info($articulos->getCollection()->pluck('id')->all());
         // Moneda en la que se edita el costo (la del proveedor preferido en divisa, o pesos) y su valor.
         $valores = $editaValores ? ValoresArticulo::edicion($articulos->getCollection()->pluck('id')->all()) : [];
         $fotos = FotosArticulo::deArticulos($articulos->getCollection()->pluck('id')->all());
         $articulos = $articulos
-            ->through(function (ArticuloInventario $a) use ($fotos, $filtros, $verPrecios, $verCostos, $costos, $costosProveedor, $recuento, $conCategoria, $valores) {
+            ->through(function (ArticuloInventario $a) use ($fotos, $filtros, $verPrecios, $verCostos, $costos, $costosProveedor, $recuento, $recuentoInfo, $conCategoria, $conCajas, $valores) {
                 $nombre = NombreArticulo::para($a, $filtros['buscar']);
 
                 return [
                     'id' => $a->id,
+                    // Caja del estante donde está (null sin código o sin la migración).
+                    'codigo_caja' => $conCajas ? $a->codigo_caja : null,
                     'marca' => $a->marcaCatalogo?->nombre ?? (string) $a->marca,
                     'modelo' => (string) $a->modelo, // texto original (solo informativo)
                     'nombre' => $nombre,
@@ -121,6 +133,7 @@ final class ListadoInventario
                         'costo_proveedor' => $valores[$a->id]['costo_proveedor'], 'costo_aviso' => $valores[$a->id]['aviso']] : []),
                     'stock' => $a->stock,
                     'recuento' => isset($recuento[$a->id]) ? ($recuento[$a->id] ? 'contado' : 'pendiente') : null,
+                    'recuento_info' => $recuentoInfo[$a->id] ?? null,
                     'stock_minimo' => $a->stock_minimo,
                     'en_camino' => $a->en_camino,
                     'estado' => self::estadoDe($a),
@@ -214,6 +227,8 @@ final class ListadoInventario
                     ->whereColumn('articulo_dispositivo.articulo_inventario_id', 'articulos_inventario.id')
                     ->where('articulo_dispositivo.principal', true)
                     ->limit(1), $dir)->orderBy('modelo', $dir),
+            // Los que no tienen código van al final, en los dos sentidos.
+            'caja' => $q->orderByRaw('CASE WHEN codigo_caja IS NULL THEN 1 ELSE 0 END')->orderBy('codigo_caja', $dir),
             default => $q->orderBy(self::ORDENES[$orden], $dir),
         };
     }
@@ -265,5 +280,24 @@ final class ListadoInventario
         }
 
         return $a->stock <= $a->stock_minimo ? 'bajo' : 'disponible';
+    }
+
+    /** Recuento abierto: 'pendiente' = sin contar (los que cubre algún recuento) o 'contado'. Sin recuento abierto, nada. */
+    private static function filtrarRecuento(Builder $q, string $cual): void
+    {
+        $abiertos = Recuentos::abiertos();
+        if ($abiertos === []) {
+            $q->whereRaw('1 = 0');
+
+            return;
+        }
+        $contados = RecuentoStockItem::query()->select('articulo_inventario_id')->whereIn('recuento_id', collect($abiertos)->map->id->values());
+        if ($cual === 'contado') {
+            $q->whereIn('id', $contados);
+
+            return;
+        }
+        $q->whereNotIn('id', $contados)
+            ->when(! isset($abiertos[Recuentos::GENERAL]), fn ($q) => $q->whereIn('categoria', array_keys($abiertos)));
     }
 }

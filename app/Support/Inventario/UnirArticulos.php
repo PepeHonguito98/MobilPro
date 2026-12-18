@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Support\Actividad\RegistroActividad;
 use App\Support\Clientes\Dinero;
 use App\Support\Esquema\ArticuloFotos;
+use App\Support\Esquema\Pedidos as EsquemaPedidos;
 use App\Support\Finanzas\Costos;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -106,6 +107,8 @@ final class UnirArticulos
             'Hay un recuento de stock abierto en esa categoría: cerralo antes.' => Recuentos::abierto($queda->categoria ?? 'modulo') !== null,
             'La copia está en una orden sin terminar.' => OrdenReparacion::query()->whereNotIn('estado', self::ORDENES_TERMINADAS)
                 ->whereHas('repuestos', fn ($r) => $r->where('articulo_inventario_id', $copia->id)->whereNull('devuelto_at'))->exists(),
+            'La copia está en un pedido abierto de un cliente.' => EsquemaPedidos::migrada() && DB::table('pedido_items')->join('pedidos', 'pedidos.id', '=', 'pedido_items.pedido_id')
+                ->where('pedidos.estado', 'abierto')->where('pedido_items.articulo_inventario_id', $copia->id)->exists(),
             'Tienen distinto precio de venta: indicá cuál queda con --precio.' => $pedido === null && $nuevo === null,
             'Precio inválido: un número de hasta 2 decimales.' => $pedido !== null && $nuevo === null,
         ]));

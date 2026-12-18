@@ -19,6 +19,7 @@ use App\Http\Controllers\Panel\Clientes\ClienteContactoController;
 use App\Http\Controllers\Panel\Clientes\ClienteController;
 use App\Http\Controllers\Panel\Clientes\ClienteMovimientoController;
 use App\Http\Controllers\Panel\Clini\CliniController;
+use App\Http\Controllers\Panel\Compras\CompraController;
 use App\Http\Controllers\Panel\Dispositivos\CatalogoRapidoController;
 use App\Http\Controllers\Panel\Dispositivos\DispositivoController;
 use App\Http\Controllers\Panel\Dispositivos\PreferenciasDispositivosController;
@@ -44,6 +45,7 @@ use App\Http\Controllers\Panel\Finanzas\RentabilidadController;
 use App\Http\Controllers\Panel\Finanzas\TransferenciaController;
 use App\Http\Controllers\Panel\Inventario\ArticuloInventarioController;
 use App\Http\Controllers\Panel\Inventario\ColumnasInventarioController;
+use App\Http\Controllers\Panel\Inventario\EtiquetasCajasController;
 use App\Http\Controllers\Panel\Inventario\FaltanteController;
 use App\Http\Controllers\Panel\Inventario\FotoArticuloController;
 use App\Http\Controllers\Panel\Inventario\ImportacionHerramientasController;
@@ -51,12 +53,14 @@ use App\Http\Controllers\Panel\Inventario\InventarioController;
 use App\Http\Controllers\Panel\Inventario\PlanillaController;
 use App\Http\Controllers\Panel\Inventario\RecuentoController;
 use App\Http\Controllers\Panel\NotificacionController;
+use App\Http\Controllers\Panel\Novedades\NovedadesController;
 use App\Http\Controllers\Panel\Operaciones\AnalisisController;
 use App\Http\Controllers\Panel\Operaciones\FotosDemoController;
 use App\Http\Controllers\Panel\Operaciones\OperacionesController;
 use App\Http\Controllers\Panel\Operaciones\PresenciaController;
 use App\Http\Controllers\Panel\Operaciones\RendimientoController;
 use App\Http\Controllers\Panel\Ordenes\CronometroController;
+use App\Http\Controllers\Panel\Ordenes\EstrellaController;
 use App\Http\Controllers\Panel\Ordenes\MensajeClienteController;
 use App\Http\Controllers\Panel\Ordenes\OrdenAccionController;
 use App\Http\Controllers\Panel\Ordenes\OrdenControlController;
@@ -77,6 +81,7 @@ use App\Http\Controllers\Panel\Simulacion\PersonalController;
 use App\Http\Controllers\Panel\Simulacion\SimulacionController;
 use App\Http\Controllers\Panel\Usuarios\ConfiguracionRolesController;
 use App\Http\Controllers\Panel\Usuarios\UsuarioController;
+use App\Http\Controllers\Panel\Ventas\PedidoController;
 use App\Http\Controllers\Panel\Ventas\ProductoBusquedaController;
 use App\Http\Controllers\Panel\Ventas\VentaController;
 use App\Http\Controllers\Panel\VistaPreviaRolController;
@@ -150,6 +155,9 @@ Route::get('/panel', [PanelController::class, 'index'])->name('panel');
 Route::put('/panel/preferencias/vista-botones', [VistaPreviaRolController::class, 'botones'])->middleware('auth')->name('panel.preferencias.vista-botones');
 Route::put('/panel/vista-previa-rol', [VistaPreviaRolController::class, 'update'])->middleware('auth')->name('panel.vista-previa-rol');
 Route::get('/panel/inventario', [InventarioController::class, 'index'])->can('inventario.ver')->name('panel.inventario');
+// Etiquetas de las cajas del estante (códigos de caja), para imprimir en A4 o guardar como PDF.
+Route::get('/panel/inventario/etiquetas', [EtiquetasCajasController::class, 'index'])->can('inventario.editar')->name('panel.inventario.etiquetas');
+Route::get('/panel/inventario/etiquetas/buscar', [EtiquetasCajasController::class, 'buscar'])->can('inventario.editar')->middleware('throttle:120,1')->name('panel.inventario.etiquetas.buscar');
 
 // Artículos de inventario (crear / editar con compatibilidades y proveedores).
 // create y edit aceptan ?volver=URL-del-listado: al guardar se vuelve ahí con un cartel de éxito.
@@ -169,13 +177,14 @@ Route::prefix('/panel/inventario/importar-herramientas')->name('panel.inventario
 Route::post('/panel/inventario/planilla/enviar', [PlanillaController::class, 'enviar'])->can('inventario.editar')->name('panel.inventario.planilla.enviar');
 Route::put('/panel/inventario/planilla/automatica', [PlanillaController::class, 'automatica'])->can('inventario.editar')->name('panel.inventario.planilla.automatica');
 Route::get('/panel/inventario/nuevo', [ArticuloInventarioController::class, 'create'])->can('inventario.editar')->name('panel.inventario.create');
-// Recuento de stock por categoría (rojo = sin contar, verde = contado). Mientras está abierto, la venta pide contar.
+// Recuento general de stock (rojo = sin contar, verde = contado). Abren y cierran socio y Programador; cuentan también
+// los vendedores. Mientras está abierto, la venta pide contar.
 Route::post('/panel/inventario/recuentos', [RecuentoController::class, 'abrir'])->can('inventario.recuento')->name('panel.inventario.recuentos.abrir');
-Route::get('/panel/inventario/recuentos/{recuento}', [RecuentoController::class, 'show'])->whereNumber('recuento')->can('inventario.recuento')->name('panel.inventario.recuentos.show');
+Route::get('/panel/inventario/recuentos/{recuento}', [RecuentoController::class, 'show'])->whereNumber('recuento')->can('inventario.contar')->name('panel.inventario.recuentos.show');
 // Modo edición de la tabla: precio de venta o costo de un artículo (doble clic en la celda). Socio y Programador.
 Route::patch('/panel/inventario/{articulo}/valores', [InventarioController::class, 'valores'])->whereNumber('articulo')->can('inventario.valores')->name('panel.inventario.valores');
 Route::put('/panel/inventario/{articulo}/proveedor', [InventarioController::class, 'proveedor'])->whereNumber('articulo')->can('inventario.editar')->name('panel.inventario.proveedor');
-Route::post('/panel/inventario/recuentos/{recuento}/conteos', [RecuentoController::class, 'contar'])->whereNumber('recuento')->can('inventario.recuento')->name('panel.inventario.recuentos.contar');
+Route::post('/panel/inventario/recuentos/{recuento}/conteos', [RecuentoController::class, 'contar'])->whereNumber('recuento')->can('inventario.contar')->name('panel.inventario.recuentos.contar');
 Route::post('/panel/inventario/recuentos/{recuento}/cerrar', [RecuentoController::class, 'cerrar'])->whereNumber('recuento')->can('inventario.recuento')->name('panel.inventario.recuentos.cerrar');
 Route::post('/panel/inventario', [ArticuloInventarioController::class, 'store'])->can('inventario.editar')->name('panel.inventario.store');
 Route::get('/panel/inventario/{articulo}/editar', [ArticuloInventarioController::class, 'edit'])->can('inventario.editar')->name('panel.inventario.edit');
@@ -296,6 +305,8 @@ Route::post('/panel/ordenes/vista-previa/liberar', [OrdenController::class, 'lib
 // Etapa 17B: tablero del taller, disponibles y «mis órdenes»; tomar y liberar (quién libera lo decide Tecnicos::liberar).
 Route::get('/panel/tablero', [TableroController::class, 'index'])->can('ordenes.ver')->name('panel.tablero');
 Route::post('/panel/ordenes/{orden}/tomar', [TableroController::class, 'tomar'])->can('ordenes.tomar')->name('panel.ordenes.tomar');
+Route::post('/panel/ordenes/{orden}/estrella', [EstrellaController::class, 'store'])->can('ordenes.pactar')->name('panel.ordenes.estrella');
+Route::delete('/panel/ordenes/{orden}/estrella', [EstrellaController::class, 'destroy'])->can('ordenes.pactar')->name('panel.ordenes.estrella.quitar');
 Route::post('/panel/ordenes/{orden}/liberar', [TableroController::class, 'liberar'])->can('ordenes.ver')->name('panel.ordenes.liberar');
 // Etapa 18: órdenes pactadas y solicitudes de cambio.
 Route::get('/panel/pactadas', [PactadasController::class, 'index'])->can('ordenes.ver')->name('panel.pactadas');
@@ -379,6 +390,23 @@ Route::post('/panel/modulos/reponer', [ModulosController::class, 'reponer'])->ca
 Route::post('/panel/modulos/deshacer', [ModulosController::class, 'deshacer'])->can('modulos.apartar')->name('panel.modulos.deshacer');
 
 // Ventas: no se borran; se anulan (con motivo) o se devuelven en parte.
+// Pedidos: el cliente encarga algo que no hay y deja una seña; la venta se crea al entregar (Support\Ventas\Pedidos).
+Route::get('/panel/pedidos', [PedidoController::class, 'index'])->can('ventas.ver')->name('panel.pedidos.index');
+Route::post('/panel/pedidos', [PedidoController::class, 'store'])->can('ventas.crear')->name('panel.pedidos.store');
+Route::post('/panel/pedidos/articulos', [PedidoController::class, 'articuloNuevo'])->can('ventas.crear')->name('panel.pedidos.articulo_nuevo');
+Route::get('/panel/pedidos/{pedido}', [PedidoController::class, 'show'])->whereNumber('pedido')->can('ventas.ver')->name('panel.pedidos.show');
+Route::post('/panel/pedidos/{pedido}/senia', [PedidoController::class, 'senia'])->whereNumber('pedido')->can('ventas.cobrar')->name('panel.pedidos.senia');
+Route::put('/panel/pedidos/{pedido}/precios', [PedidoController::class, 'precios'])->whereNumber('pedido')->can('ventas.crear')->name('panel.pedidos.precios');
+Route::post('/panel/pedidos/{pedido}/reservar', [PedidoController::class, 'reservar'])->whereNumber('pedido')->can('ventas.crear')->name('panel.pedidos.reservar');
+Route::post('/panel/pedidos/{pedido}/entregar', [PedidoController::class, 'entregar'])->whereNumber('pedido')->can('ventas.crear')->name('panel.pedidos.entregar');
+Route::post('/panel/pedidos/{pedido}/cancelar', [PedidoController::class, 'cancelar'])->whereNumber('pedido')->can('ventas.anular')->name('panel.pedidos.cancelar');
+// Compras de mercadería (menú: «Nueva compra» en Acciones y «Compras» en Finanzas).
+Route::get('/panel/compras', [CompraController::class, 'index'])->can('compras.registrar')->name('panel.compras.index');
+Route::get('/panel/compras/nueva', [CompraController::class, 'create'])->can('compras.registrar')->name('panel.compras.create');
+Route::post('/panel/compras', [CompraController::class, 'store'])->can('compras.registrar')->name('panel.compras.store');
+Route::post('/panel/compras/articulos', [CompraController::class, 'articuloNuevo'])->can('compras.registrar')->name('panel.compras.articulo_nuevo');
+Route::get('/panel/compras/proveedores', [ProveedorRapidoController::class, 'buscar'])->can('compras.registrar')->name('panel.compras.proveedores');
+Route::post('/panel/compras/proveedores', [ProveedorRapidoController::class, 'crear'])->can('compras.registrar')->name('panel.compras.proveedor_nuevo');
 Route::get('/panel/ventas', [VentaController::class, 'index'])->can('ventas.ver')->name('panel.ventas.index');
 Route::get('/panel/ventas/nueva', [VentaController::class, 'create'])->can('ventas.crear')->name('panel.ventas.create');
 Route::post('/panel/ventas', [VentaController::class, 'store'])->can('ventas.crear')->name('panel.ventas.store');
@@ -395,6 +423,10 @@ Route::put('/panel/ventas/{venta}/devoluciones/items/{item}', [VentaController::
 
 // Etapa 13: Ajustes (siempre sobre la base real), preferencias, logos y simulador.
 Route::get('/panel/ajustes', [AjustesController::class, 'index'])->name('panel.ajustes');
+// Novedades del sistema: modal con capturas (ver App\Support\Novedades). Se activan en Ajustes.
+Route::get('/panel/novedades', [NovedadesController::class, 'index'])->name('panel.novedades');
+Route::post('/panel/novedades/vistas', [NovedadesController::class, 'vistas'])->middleware('throttle:60,1')->name('panel.novedades.vistas');
+Route::put('/panel/ajustes/novedades/{clave}', [NovedadesController::class, 'cambiar'])->where('clave', '[a-z0-9-]+')->can('ajustes.sistema')->name('panel.ajustes.novedades');
 Route::put('/panel/ajustes/colores', [AjustesController::class, 'colores'])->can('ajustes.sistema')->name('panel.ajustes.colores');
 Route::put('/panel/ajustes/negocio', [AjustesController::class, 'negocio'])->can('ajustes.negocio')->name('panel.ajustes.negocio');
 Route::put('/panel/ajustes/telefonos', [AjustesController::class, 'telefonos'])->can('ajustes.negocio')->name('panel.ajustes.telefonos');
@@ -424,6 +456,7 @@ Route::put('/panel/ajustes/medios-pago/{medio}', [AjustesController::class, 'med
 Route::get('/panel/ajustes/preferencias', [PreferenciasController::class, 'index'])->name('panel.ajustes.preferencias');
 // Local cerrado: solo socios y programadores (lo controla el controlador).
 Route::put('/panel/ajustes/local', [PreferenciasController::class, 'local'])->name('panel.ajustes.local');
+Route::put('/panel/ajustes/estrellas', [PreferenciasController::class, 'estrellas'])->name('panel.ajustes.estrellas');
 // Etapa 20: modo simple / avanzado (preferencia de presentación de cada usuario; no da permisos).
 Route::put('/panel/preferencias/modo', ModoVistaController::class)->name('panel.preferencias.modo');
 Route::put('/panel/preferencias/sonido', SonidoController::class)->name('panel.preferencias.sonido');

@@ -43,7 +43,12 @@ export type TarjetaOrden = {
     puede_liberar?: boolean;
     pausa?: import('./operaciones').PausaOrden | null;
     cliente_informado?: import('./operaciones').ClienteInformado | null;
+    /** Estrellas del taller: quiénes la marcaron y para cuándo. */
+    estrellas?: import('@/components/ordenes/Estrellas').EstrellaOrden[];
 };
+
+/** Estrellas que usó quien mira el taller, de su límite. */
+export type MisEstrellas = { usadas: number; limite: number; hoy: string };
 
 export type SectoresTaller = Record<'disponibles' | 'en_trabajo' | 'espera' | 'listos' | 'entregados', TarjetaOrden[]>;
 

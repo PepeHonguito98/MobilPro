@@ -9,8 +9,11 @@ use App\Models\Marca;
 use App\Models\Proveedor;
 use App\Support\Demo\FotosDemo;
 use App\Support\Esquema\ArticuloFotos;
+use App\Support\Esquema\CodigosCaja;
 use App\Support\Esquema\P01Complemento;
 use App\Support\Inventario\AltaArticulo;
+use App\Support\Inventario\Cajas\AsignadorCodigos;
+use App\Support\Inventario\Cajas\CodigoCaja;
 use App\Support\Inventario\EliminarArticulo;
 use App\Support\Inventario\FotosArticulo;
 use App\Support\Inventario\NombreArticulo;
@@ -59,6 +62,7 @@ class ArticuloInventarioController extends Controller
         $articulo = DB::transaction(function () use ($request, $fotos) {
             $articulo = ArticuloInventario::create($this->datosArticulo($request));
             $this->guardarRelaciones($articulo, $request);
+            AsignadorCodigos::asignarSiCorresponde($articulo);
             FotosArticulo::agregar($articulo, $fotos, $request->user());
 
             return $articulo;
@@ -94,6 +98,9 @@ class ArticuloInventarioController extends Controller
                 'color' => $articulo->color,
                 'calidad' => $articulo->calidad,
                 'categoria' => $articulo->categoria ?? 'modulo',
+                // Código de caja y base sugerida (prefijo y número del modelo); null sin la migración.
+                'codigo_caja' => CodigosCaja::migrada() ? $articulo->codigo_caja : null,
+                'caja_base' => CodigosCaja::migrada() ? AsignadorCodigos::base($articulo) : null,
                 // Nombre propio de insumos, accesorios y otros (texto del artículo).
                 'nombre' => ArticuloInventario::esLibre($articulo->categoria) ? (string) $articulo->modelo : null,
                 // Compatibles adicionales (sin el principal), ordenados por marca y modelo (A2, A10, A13…).
@@ -129,8 +136,10 @@ class ArticuloInventarioController extends Controller
             $articulo->update($this->datosArticulo($request));
             // getChanges() = solo los campos que realmente cambiaron (sin updated_at).
             $cambios = collect($articulo->getChanges())->except('updated_at')->all();
+            $relaciones = $this->guardarRelaciones($articulo, $request);
+            AsignadorCodigos::asignarSiCorresponde($articulo);
 
-            return [$cambios, ...$this->guardarRelaciones($articulo, $request)];
+            return [$cambios, ...$relaciones];
         });
 
         $mensaje = ResumenCambios::mensaje($this->nombre($articulo), $antes, $cambios, $dispositivos, $proveedores);
@@ -208,6 +217,8 @@ class ArticuloInventarioController extends Controller
             // Complemento P01: sin la migración no se ofrece el selector.
             'categorias' => P01Complemento::migrada() ? ArticuloInventario::CATEGORIAS : null,
             'categorias_libres' => ArticuloInventario::CATEGORIAS_LIBRES,
+            // Códigos de caja: null sin la migración (no se muestra el campo). Letras del sufijo para «Usar sugerido».
+            'cajas' => CodigosCaja::migrada() ? ['letras_calidad' => CodigoCaja::LETRAS_CALIDAD, 'letra_marco' => CodigoCaja::LETRA_MARCO] : null,
         ];
     }
 }

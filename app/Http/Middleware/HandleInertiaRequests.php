@@ -8,6 +8,7 @@ use App\Support\Avatar\ModoAvatar;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Demo\CopiaReal;
 use App\Support\Demo\Entorno;
+use App\Support\Novedades\Novedades;
 use App\Support\Ordenes\Cronometro;
 use App\Support\Permisos\Permisos;
 use App\Support\Permisos\VistaPreviaRol;
@@ -84,12 +85,16 @@ class HandleInertiaRequests extends Middleware
             // Etapa 17D: reloj del negocio (zona y hora del servidor para corregir el reloj del
             // equipo) y cronómetro que la persona tiene corriendo, si tiene uno.
             'reloj' => fn () => ['zona' => CuentaCorriente::ZONA, 'servidor' => now()->getTimestampMs()],
+            // Versión del programa (config/version.php), al pie del menú del usuario.
+            'version' => ['numero' => config('version.numero'), 'etapa' => config('version.etapa')],
             'cronometro' => fn () => $user && Permisos::tiene($user, 'ordenes.trabajar') && ($t = Cronometro::activo($user))
                 ? ['orden_id' => $t->orden_id, 'numero' => $t->orden?->numero, 'desde' => $t->inicio->toIso8601String()] : null,
             // Etapa 20: modo simple o avanzado elegido por el usuario (solo presentación).
             'modo' => fn () => ModoVista::de($user),
             // Sonido de las notificaciones elegido por el usuario.
             'sonido' => fn () => SonidoNotificaciones::de($user),
+            // Novedades que la persona todavía no vio, para la página que abrió (modal con capturas).
+            'novedades' => fn () => Novedades::pendientes($user, $request->route()?->getName()),
             'flash' => [
                 'success' => fn () => $request->session()->get('success'),
                 'error' => fn () => $request->session()->get('error'),

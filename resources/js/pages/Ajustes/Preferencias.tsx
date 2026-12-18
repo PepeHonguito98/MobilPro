@@ -2,8 +2,9 @@
  * Preferencias (/panel/ajustes/preferencias): modo simple / avanzado, sonido y, para el
  * Programador, la base de datos (PRODUCCIÓN, DEMO o PRUEBA) y el MODO AVATAR.
  */
-import { usePage } from '@inertiajs/react';
-import { AvisoExito } from '@/components/clientes/ui';
+import { useForm, usePage } from '@inertiajs/react';
+import { route } from 'ziggy-js';
+import { AvisoExito, botonPrimario, inputClase } from '@/components/clientes/ui';
 import { InterruptorLocal } from '@/components/ajustes/LocalCerrado';
 import { InterruptorAvatar } from '@/components/avatar/Avatar';
 import { type Bases, SelectorEntorno } from '@/components/entorno/Entorno';
@@ -13,10 +14,10 @@ import Seccion from '@/components/ui/Seccion';
 import AdminLayout from '@/layouts/AdminLayout';
 import { DETALLE_AVANZADO, InterruptorModo, RESUMEN_MODO, useModo } from '@/lib/modo';
 
-/** bases: solo para el Programador. */
-type Props = { bases: Bases | null };
+/** bases y estrellas: solo para el Programador. */
+type Props = { bases: Bases | null; estrellas?: { limite: number; maximo: number } | null };
 
-export default function Preferencias({ bases }: Props) {
+export default function Preferencias({ bases, estrellas = null }: Props) {
     const { entorno, avatar, vista_rol, local } = usePage().props;
     const modo = useModo();
 
@@ -60,6 +61,12 @@ export default function Preferencias({ bases }: Props) {
                     </Seccion>
                 )}
 
+                {estrellas && (
+                    <Seccion titulo="Estrellas del taller" resumen={`Hasta ${estrellas.limite} por persona`}>
+                        <LimiteEstrellas estrellas={estrellas} />
+                    </Seccion>
+                )}
+
                 {bases && (
                     <Seccion titulo="Base de datos" resumen={bases.opciones.find((o) => o.clave === entorno.clave)?.nombre}>
                         <SelectorEntorno bases={bases} />
@@ -73,5 +80,44 @@ export default function Preferencias({ bases }: Props) {
                 )}
             </div>
         </AdminLayout>
+    );
+}
+
+/** Cuántas órdenes puede marcar con estrella cada socio o vendedor a la vez (solo el Programador lo cambia). */
+function LimiteEstrellas({ estrellas }: { estrellas: { limite: number; maximo: number } }) {
+    const form = useForm({ limite: estrellas.limite });
+    return (
+        <form
+            onSubmit={(e) => {
+                e.preventDefault();
+                form.put(route('panel.ajustes.estrellas'), { preserveScroll: true });
+            }}
+            className="space-y-3 text-sm text-gray-700"
+        >
+            <p>
+                Socios y vendedores marcan con su estrella las órdenes que quieren priorizar (van primeras en el taller). Cada persona puede tener
+                a la vez, como máximo:
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+                <input
+                    type="number"
+                    min={1}
+                    max={estrellas.maximo}
+                    value={form.data.limite}
+                    onChange={(e) => form.setData('limite', Number(e.target.value))}
+                    aria-label="Estrellas por persona"
+                    className={`${inputClase} w-24`}
+                />
+                <span>órdenes con estrella</span>
+                <button type="submit" disabled={form.processing} className={botonPrimario}>
+                    Guardar
+                </button>
+            </div>
+            {form.errors.limite && (
+                <p role="alert" className="text-red-600">
+                    {form.errors.limite}
+                </p>
+            )}
+        </form>
     );
 }

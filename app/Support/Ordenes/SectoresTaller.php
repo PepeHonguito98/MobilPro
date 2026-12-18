@@ -109,7 +109,7 @@ final class SectoresTaller
     }
 
     /**
-     * @return array{sectores: array<string, list<array<string, mixed>>>, recortado: bool}
+     * @return array{sectores: array<string, list<array<string, mixed>>>, estrellas: list<array<string, mixed>>, recortado: bool}
      */
     public static function armar(User $usuario, string $filtro = 'todas', ?int $tecnico = null, ?FiltroFallas $fallas = null): array
     {
@@ -120,14 +120,28 @@ final class SectoresTaller
         $filas = $filas->take(TableroTaller::LIMITE);
         $materiales = self::materiales($filas->where('estado', 'esperando_repuesto')->pluck('id')->all());
 
+        $estrellas = Estrellas::deOrdenes($filas->pluck('id')->map(fn ($id) => (int) $id)->all());
+
         $sectores = ['disponibles' => [], 'en_trabajo' => [], 'espera' => [], 'listos' => [], 'entregados' => []];
+        $marcadas = [];
         foreach ($filas as $o) {
-            $tarjeta = self::tarjeta($o, $usuario);
-            $sectores[$tarjeta['sector']][] = $tarjeta + ['material' => $materiales[$o->id] ?? null];
+            $tarjeta = self::tarjeta($o, $usuario) + ['material' => $materiales[$o->id] ?? null, 'estrellas' => $estrellas[$o->id] ?? []];
+            $sectores[$tarjeta['sector']][] = $tarjeta;
+            if ($tarjeta['estrellas'] !== []) {
+                $marcadas[] = $tarjeta;
+            }
         }
+        // Las que tienen estrella, primero en su sector (el resto conserva el orden por fecha prometida).
+        foreach ($sectores as &$lista) {
+            usort($lista, fn (array $a, array $b) => ($b['estrellas'] !== []) <=> ($a['estrellas'] !== []));
+        }
+        unset($lista);
+        // Franja «Estrellas»: la fecha de estrella más próxima primero, sin fecha al final.
+        usort($marcadas, fn (array $a, array $b) => [$a['estrellas'][0]['fecha_iso'] === null, $a['estrellas'][0]['fecha_iso']]
+            <=> [$b['estrellas'][0]['fecha_iso'] === null, $b['estrellas'][0]['fecha_iso']]);
         $sectores['entregados'] = self::entregadosHoy($usuario, $filtro, $tecnico, $fallas);
 
-        return ['sectores' => $sectores, 'recortado' => $recortado];
+        return ['sectores' => $sectores, 'estrellas' => $marcadas, 'recortado' => $recortado];
     }
 
     /** @return array<string, mixed> */

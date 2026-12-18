@@ -8,6 +8,7 @@ import { useState } from 'react';
 import { route } from 'ziggy-js';
 import { AvisoExito, botonPrimario, inputClase } from '@/components/clientes/ui';
 import Filtros, { contarFiltros } from '@/components/ui/Filtros';
+import PestanasVentas from '@/components/ventas/PestanasVentas';
 import AdminLayout from '@/layouts/AdminLayout';
 import { useAlEscribir } from '@/lib/busqueda';
 import { usePuede } from '@/lib/permisos';
@@ -27,9 +28,11 @@ type Props = {
     mas_vendidos: { descripcion: string; tipo: string; unidades: number }[];
     /** Caja, etapa D: false = solo las ventas de hoy y las de pago pendiente. */
     historial_completo?: boolean;
+    /** Pedidos abiertos (null = base sin pedidos: no se muestran las pestañas). */
+    pedidos_abiertos?: number | null;
 };
 
-export default function Index({ ventas, filtros, estados, vendedores, indicadores, mas_vendidos, historial_completo = true }: Props) {
+export default function Index({ ventas, filtros, estados, vendedores, indicadores, mas_vendidos, historial_completo = true, pedidos_abiertos = null }: Props) {
     const puede = usePuede();
     const [buscar, setBuscar] = useState(filtros.buscar);
 
@@ -44,6 +47,7 @@ export default function Index({ ventas, filtros, estados, vendedores, indicadore
     return (
         <AdminLayout title="Ventas">
             <AvisoExito />
+            {pedidos_abiertos !== null && <PestanasVentas activa="ventas" pedidosAbiertos={pedidos_abiertos} />}
 
             <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
                 <Indicador

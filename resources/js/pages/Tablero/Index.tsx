@@ -15,7 +15,7 @@ import type { FallasElegidas, OpcionesFallas } from '@/components/ordenes/Filtro
 import TableroUnico from '@/components/ordenes/TableroUnico';
 import TarjetaOrden from '@/components/ordenes/TarjetaOrden';
 import AdminLayout from '@/layouts/AdminLayout';
-import type { MisOrdenes, SectoresTaller, TarjetaOrden as Tarjeta } from '@/types/tablero';
+import type { MisEstrellas, MisOrdenes, SectoresTaller, TarjetaOrden as Tarjeta } from '@/types/tablero';
 
 type Props = {
     vista: 'taller' | 'tablero' | 'disponibles' | 'mias' | 'otros' | 'intervencion';
@@ -23,6 +23,9 @@ type Props = {
     opciones_fallas?: OpcionesFallas;
     /** P01: tablero único por sectores (vista «taller», la predeterminada). */
     sectores?: SectoresTaller;
+    /** Órdenes con estrella (franja de arriba del taller). */
+    estrellas?: Tarjeta[];
+    mis_estrellas?: MisEstrellas | null;
     puede_pactar?: boolean;
     columnas: { clave: Tarjeta['columna']; texto: string }[];
     tarjetas: Tarjeta[];
@@ -67,6 +70,8 @@ export default function Index({
     prioridades,
     demo,
     sectores,
+    estrellas = [],
+    mis_estrellas = null,
     puede_pactar,
     opciones_fallas,
 }: Props) {
@@ -115,6 +120,8 @@ export default function Index({
             {vista === 'taller' && sectores ? (
                 <TableroUnico
                     sectores={sectores}
+                    estrellas={estrellas}
+                    misEstrellas={mis_estrellas}
                     filtros={filtros}
                     opcionesFallas={opciones_fallas}
                     puedeTomar={puedeTomar}

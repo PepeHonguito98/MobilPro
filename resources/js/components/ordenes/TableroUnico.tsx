@@ -5,7 +5,7 @@
  * (App\Support\Ordenes\SectoresTaller). Sin importes.
  */
 import { Link, router } from '@inertiajs/react';
-import { CheckCircle2, Clock3, Hammer, PackageCheck, Wrench } from 'lucide-react';
+import { CheckCircle2, Clock3, Hammer, PackageCheck, Star, Wrench } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useState } from 'react';
 import { route } from 'ziggy-js';
@@ -13,7 +13,7 @@ import { inputClase } from '@/components/clientes/ui';
 import FiltroFallas from '@/components/ordenes/FiltroFallas';
 import type { FallasElegidas, OpcionesFallas } from '@/components/ordenes/FiltroFallas';
 import TarjetaOrden from '@/components/ordenes/TarjetaOrden';
-import type { SectoresTaller, TarjetaOrden as Tarjeta } from '@/types/tablero';
+import type { MisEstrellas, SectoresTaller, TarjetaOrden as Tarjeta } from '@/types/tablero';
 
 type Sector = keyof SectoresTaller;
 
@@ -74,6 +74,8 @@ const FILTROS: { valor: string; texto: string }[] = [
 
 type Props = {
     sectores: SectoresTaller;
+    estrellas?: Tarjeta[];
+    misEstrellas?: MisEstrellas | null;
     filtros: { tecnico: string; prioridad: string; filtro?: string } & Partial<FallasElegidas>;
     opcionesFallas?: OpcionesFallas;
     puedeTomar: boolean;
@@ -83,7 +85,18 @@ type Props = {
     puedePactar: boolean;
 };
 
-export default function TableroUnico({ sectores, filtros, opcionesFallas, puedeTomar, supervisa, tecnicos, recortado, puedePactar }: Props) {
+export default function TableroUnico({
+    sectores,
+    estrellas = [],
+    misEstrellas = null,
+    filtros,
+    opcionesFallas,
+    puedeTomar,
+    supervisa,
+    tecnicos,
+    recortado,
+    puedePactar,
+}: Props) {
     const filtro = filtros.filtro ?? 'todas';
     const elegidas: FallasElegidas = { fallas: filtros.fallas ?? '', trabajos: filtros.trabajos ?? '' };
     const ir = (cambios: Partial<{ filtro: string; tecnico: string } & FallasElegidas>) =>
@@ -142,6 +155,37 @@ export default function TableroUnico({ sectores, filtros, opcionesFallas, puedeT
                 <div className="flex flex-wrap items-center gap-2">
                     <FiltroFallas elegidas={elegidas} opciones={opcionesFallas} onCambiar={ir} />
                 </div>
+            )}
+
+            {/* Estrellas: las órdenes que alguien marcó para priorizar, la fecha más próxima primero. */}
+            {(estrellas.length > 0 || misEstrellas) && (
+                <section aria-labelledby="sector-estrellas-titulo" className="rounded-2xl border border-amber-300 bg-amber-50/60 p-4">
+                    <header className="flex flex-wrap items-start justify-between gap-2">
+                        <div>
+                            <h2 id="sector-estrellas-titulo" className="flex items-center gap-2 text-base font-semibold text-gray-800">
+                                <Star className="size-4 fill-amber-400 text-amber-500" aria-hidden />
+                                Estrellas <span className="font-normal text-gray-500">({estrellas.length})</span>
+                            </h2>
+                            <p className="text-xs text-gray-600">
+                                Prioridades marcadas por socios y vendedores. También van primeras en su sector.
+                            </p>
+                        </div>
+                        {misEstrellas && (
+                            <p className="text-sm text-gray-700">
+                                Usaste <strong>{misEstrellas.usadas}</strong> de <strong>{misEstrellas.limite}</strong>
+                            </p>
+                        )}
+                    </header>
+                    {estrellas.length === 0 ? (
+                        <p className="mt-3 text-sm text-gray-500">Ninguna orden con estrella. Marcalas con la estrella de cada tarjeta.</p>
+                    ) : (
+                        <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
+                            {estrellas.map((t) => (
+                                <TarjetaOrden key={t.id} t={t} puedeTomar={puedeTomar} />
+                            ))}
+                        </div>
+                    )}
+                </section>
             )}
 
             {/* Saltos rápidos entre sectores (útil en el celular). */}

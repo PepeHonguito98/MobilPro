@@ -5,6 +5,9 @@
  * (con motivo y quién lo autoriza) y uno o varios medios de pago. Antes de guardar se
  * muestra un resumen para confirmar. Precio y stock los vuelve a controlar Laravel al
  * confirmar: el stock se descuenta en ese momento, en una sola transacción.
+ *
+ * Pedido (selector arriba): el cliente encarga algo que no hay. Cliente obligatorio, artículos aunque no tengan stock
+ * (o uno nuevo), precio pactado editable y solo se cobra la seña. No descuenta stock: la venta se crea al entregarlo.
  */
 import { Link, useForm } from '@inertiajs/react';
 import { Trash2 } from 'lucide-react';
@@ -26,6 +29,8 @@ import type { AvisoDeMargen, ClienteElegido, ProductoOpcion } from '@/types/oper
 import { enviarJson } from '@/lib/http';
 import { soloImporte } from '@/lib/importe';
 import { cuentaElegida, DatosTransferencia, opcionesCuenta, textoCuenta } from '@/components/finanzas/LineasPago';
+import { AltaRapida } from '@/components/finanzas/CompraRetiro';
+import type { MarcaOpcion } from '@/types/inventario';
 import { faltaLlegada, LlegadaTransferencia, MEDIO_TRANSFERENCIA, textoLlegada } from '@/components/finanzas/LlegadaTransferencia';
 import type { Llegada } from '@/components/finanzas/LlegadaTransferencia';
 import type { CuentaCobro } from '@/types/finanzas';
@@ -42,6 +47,12 @@ type Props = {
     categorias?: Record<string, string> | null;
     /** Etapa 3A: alícuotas activas para discriminar neto, impuesto y total (vacío = sin la función). */
     alicuotas?: AlicuotaOpcion[];
+    /** Pedidos: muestra el selector «Venta | Pedido» (false en una base sin la migración). */
+    pedidos?: boolean;
+    /** Marcas para el alta rápida de un artículo en un pedido. */
+    marcas?: MarcaOpcion[];
+    /** «pedido» si se entró desde «Nuevo pedido». */
+    modo_inicial?: 'venta' | 'pedido';
 };
 
 /** Complemento P01: además de artículos y equipos, la línea «Otro» (escrita a mano, sin inventario). */
@@ -53,7 +64,11 @@ type Item = { producto: LineaProducto; cantidad: number; precio: string; existen
 const OTRO = 'otro';
 const EQUIPOS = 'equipos';
 
-export default function Create({ medios, cuentas_cobro = [], pide_llegada = false, cliente: clienteInicial, saldo_habilitado = false, categorias = null, alicuotas = [] }: Props) {
+export default function Create({ medios, cuentas_cobro = [], pide_llegada = false, cliente: clienteInicial, saldo_habilitado = false, categorias = null, alicuotas = [], pedidos = false, marcas = [], modo_inicial = 'venta' }: Props) {
+    // Pedido: el cliente encarga algo que no hay (cliente obligatorio, precio pactado y solo la seña).
+    const [modo, setModo] = useState<'venta' | 'pedido'>(modo_inicial);
+    const esPedido = modo === 'pedido';
+    const [altaRapida, setAltaRapida] = useState(false);
     const [cliente, setCliente] = useState<ClienteElegido | null>(clienteInicial);
     const [items, setItems] = useState<Item[]>([]);
     const [descuento, setDescuento] = useState('');
@@ -75,19 +90,19 @@ export default function Create({ medios, cuentas_cobro = [], pide_llegada = fals
     });
     const err = errors as Record<string, string | undefined>;
 
-    const precioItem = (i: Item) => i.producto.precio ?? importeDesdeEntrada(i.precio) ?? '0.00';
+    const precioItem = (i: Item) => (esPedido ? (importeDesdeEntrada(i.precio) ?? '0.00') : (i.producto.precio ?? importeDesdeEntrada(i.precio) ?? '0.00'));
     const subtotal = items.reduce((s, i) => s + centavos(precioItem(i)) * i.cantidad, 0);
-    const desc = centavos(importeDesdeEntrada(descuento) ?? '0');
+    const desc = esPedido ? 0 : centavos(importeDesdeEntrada(descuento) ?? '0');
     const totalBase = Math.max(subtotal - desc, 0);
     // Etapa 3A: con importe neto, el total de la venta suma el impuesto (la vista previa; el servidor vuelve a calcular).
-    const desglose = calcularDesglose(totalBase, alicuotas.find((a) => String(a.id) === impuesto.alicuota_id), impuesto.importe_modo);
+    const desglose = esPedido ? null : calcularDesglose(totalBase, alicuotas.find((a) => String(a.id) === impuesto.alicuota_id), impuesto.importe_modo);
     const total = desglose?.total ?? totalBase;
     const pagado = pagos.reduce((s, p) => s + centavos(importeDesdeEntrada(p.importe) ?? '0'), 0);
     const falta = total - pagado;
     // Etapa 22: saldo a favor del cliente como medio de pago (el servidor vuelve a verificar el disponible).
-    const aFavor = saldo_habilitado && cliente?.cuenta ? centavos(cliente.cuenta.a_favor) : 0;
+    const aFavor = !esPedido && saldo_habilitado && cliente?.cuenta ? centavos(cliente.cuenta.a_favor) : 0;
     const usadoSaldo = pagos.filter((p) => p.medio === 'saldo').reduce((s, p) => s + centavos(importeDesdeEntrada(p.importe) ?? '0'), 0);
-    const sobra = falta < 0 && usadoSaldo === 0 ? -falta : 0;
+    const sobra = !esPedido && falta < 0 && usadoSaldo === 0 ? -falta : 0;
     const efectivo = pagos.filter((p) => p.medio === 'efectivo').reduce((s, p) => s + centavos(importeDesdeEntrada(p.importe) ?? '0'), 0);
     const excedenteOk = sobra === 0 || excedenteValido(destinoExcedente, sobra, efectivo, !!cliente);
     const opcionesMedio: [string, string][] = [
@@ -107,7 +122,7 @@ export default function Create({ medios, cuentas_cobro = [], pide_llegada = fals
             if (existe) {
                 return actual.map((i) => (i.producto.clave === p.clave ? { ...i, cantidad: Math.min(i.cantidad + 1, maximo(i)) } : i));
             }
-            return [...actual, { producto: p, cantidad: 1, precio: '' }];
+            return [...actual, { producto: p, cantidad: 1, precio: esPedido && p.precio ? p.precio.replace('.', ',') : '' }];
         });
     };
 
@@ -140,10 +155,32 @@ export default function Create({ medios, cuentas_cobro = [], pide_llegada = fals
     };
     // Pendiente de recuento: el tope es lo que se contó (el stock del sistema puede estar mal).
     const maximo = (i: Item) =>
-        i.producto.tipo === OTRO ? 999 : i.producto.recuento_pendiente ? Math.max(1, Number(i.existentes) || 999) : (i.producto.stock ?? 1);
-    const faltaConteo = items.some((i) => i.producto.recuento_pendiente && (i.existentes ?? '') === '');
+        esPedido || i.producto.tipo === OTRO ? 999 : i.producto.recuento_pendiente ? Math.max(1, Number(i.existentes) || 999) : (i.producto.stock ?? 1);
+    const faltaConteo = !esPedido && items.some((i) => i.producto.recuento_pendiente && (i.existentes ?? '') === '');
 
-    transform(() => ({
+    const cambiarModo = (nuevo: 'venta' | 'pedido') => {
+        if (nuevo === modo) return;
+        setModo(nuevo);
+        setItems([]);
+        setCategoria('');
+        setAltaRapida(false);
+        setDescuento('');
+        setImpuesto(SIN_IMPUESTO);
+        setDestinoExcedente(null);
+        setPagos([{ medio: 'efectivo', importe: '' }]);
+    };
+    // Seña de un pedido: no puede superar el total pactado (si ya se sabe).
+    const seniaDeMas = esPedido && total > 0 && pagado > total;
+    const sinPrecioPactado = esPedido && items.some((i) => !importeDesdeEntrada(i.precio));
+
+    transform(() => (esPedido ? datosPedido() : datosVenta()));
+    const datosPedido = () => ({
+        cliente_id: cliente?.id ?? null,
+        observaciones: data.observaciones,
+        lineas: items.map((i) => ({ id: i.producto.id, cantidad: i.cantidad, precio: importeDesdeEntrada(i.precio) })),
+        pagos: pagos.filter((p) => p.importe.trim() !== ''),
+    });
+    const datosVenta = () => ({
         ...data,
         cliente_id: cliente?.id ?? null,
         lineas: items.map((i) =>
@@ -162,10 +199,10 @@ export default function Create({ medios, cuentas_cobro = [], pide_llegada = fals
         importe_modo: impuesto.alicuota_id === '' ? null : impuesto.importe_modo,
         pagos: pagos.filter((p) => p.importe.trim() !== ''),
         excedente: sobra > 0 ? destinoExcedente : null,
-    }));
+    });
 
     const confirmar = () =>
-        post(route('panel.ventas.store'), {
+        post(route(esPedido ? 'panel.pedidos.store' : 'panel.ventas.store'), {
             onError: () => setConfirmando(false),
         });
 
@@ -176,11 +213,12 @@ export default function Create({ medios, cuentas_cobro = [], pide_llegada = fals
     };
 
     const erroresLineas = Object.entries(err).filter(([k]) => k.startsWith('lineas'));
-    const sinPrecio = items.some((i) => i.producto.precio === null && !importeDesdeEntrada(i.precio));
+    const sinPrecio = !esPedido && items.some((i) => i.producto.precio === null && !importeDesdeEntrada(i.precio));
 
     // Aviso de costo: lo calcula el servidor, así el costo no llega a quien no lo puede ver. Si falla, la venta sigue igual.
     const [margen, setMargen] = useState<AvisoDeMargen | null>(null);
     const consultaMargen =
+        esPedido ||
         items.length === 0 || sinPrecio || desc > subtotal || eleccionIncompleta(impuesto)
             ? null
             : JSON.stringify({
@@ -211,16 +249,17 @@ export default function Create({ medios, cuentas_cobro = [], pide_llegada = fals
     }, [consultaMargen]);
 
     return (
-        <AdminLayout title="Nueva venta">
+        <AdminLayout title={esPedido ? 'Nuevo pedido' : 'Nueva venta'}>
             <div className="mx-auto grid max-w-6xl grid-cols-1 gap-4 lg:grid-cols-[1fr_22rem]">
                 <div className="space-y-4">
                     <section className="rounded-2xl border border-gray-200 bg-white p-5">
                         <div className="mb-3 flex items-center justify-between">
-                            <h2 className="text-lg font-semibold text-gray-800">Nueva venta</h2>
-                            <Link href={route('panel.ventas.index')} className={botonSecundario}>
+                            <h2 className="text-lg font-semibold text-gray-800">{esPedido ? 'Nuevo pedido' : 'Nueva venta'}</h2>
+                            <Link href={route(esPedido ? 'panel.pedidos.index' : 'panel.ventas.index')} className={botonSecundario}>
                                 Volver
                             </Link>
                         </div>
+                        {pedidos && <SelectorModo modo={modo} onChange={cambiarModo} />}
                         {categorias && (
                             <label className="mb-3 block max-w-xs text-sm font-medium text-gray-700">
                                 Categoría
@@ -231,8 +270,8 @@ export default function Create({ medios, cuentas_cobro = [], pide_llegada = fals
                                             {nombre}
                                         </option>
                                     ))}
-                                    <option value={EQUIPOS}>Equipos a la venta</option>
-                                    <option value={OTRO}>Otro (escribir descripción)</option>
+                                    {!esPedido && <option value={EQUIPOS}>Equipos a la venta</option>}
+                                    {!esPedido && <option value={OTRO}>Otro (escribir descripción)</option>}
                                 </select>
                             </label>
                         )}
@@ -282,9 +321,30 @@ export default function Create({ medios, cuentas_cobro = [], pide_llegada = fals
                         ) : (
                             <BuscadorProducto
                                 onElegir={agregar}
-                                tipo={categoria === EQUIPOS ? 'equipo' : categoria ? 'articulo' : undefined}
+                                tipo={esPedido ? 'articulo' : categoria === EQUIPOS ? 'equipo' : categoria ? 'articulo' : undefined}
                                 categoria={categoria && categoria !== EQUIPOS ? categoria : undefined}
+                                permitirSinStock={esPedido}
+                                placeholder={esPedido ? 'Buscar el artículo que pide (aunque no haya stock)…' : undefined}
                             />
+                        )}
+                        {esPedido && altaRapida && (
+                            <div className="mt-2">
+                                <AltaRapida
+                                    url={route('panel.pedidos.articulo_nuevo')}
+                                    marcas={marcas}
+                                    categorias={categorias}
+                                    onCancelar={() => setAltaRapida(false)}
+                                    onCreado={(a) => {
+                                        setAltaRapida(false);
+                                        agregar({ clave: `articulo:${a.id}`, tipo: 'articulo', id: a.id, nombre: a.nombre, detalle: '', precio: null, ver_precio: true, stock: 0, disponible: false, aviso: null });
+                                    }}
+                                />
+                            </div>
+                        )}
+                        {esPedido && !altaRapida && (
+                            <button type="button" onClick={() => setAltaRapida(true)} className="mt-2 text-xs font-medium text-brand-600 underline">
+                                + No está en el inventario: crear el artículo
+                            </button>
                         )}
                     </section>
 
@@ -304,7 +364,7 @@ export default function Create({ medios, cuentas_cobro = [], pide_llegada = fals
                                             <p className="text-xs text-gray-500">
                                                 {i.producto.tipo === OTRO
                                                     ? 'Otro · fuera del inventario (no descuenta stock)'
-                                                    : `${i.producto.categoria ?? (i.producto.tipo === 'equipo' ? 'Equipo' : 'Módulo')} · stock ${i.producto.stock}`}
+                                                    : `${i.producto.categoria ?? (i.producto.tipo === 'equipo' ? 'Equipo' : 'Módulo')} · stock ${i.producto.stock ?? 0}`}
                                                 {i.producto.detalle && ` · ${i.producto.detalle}`}
                                             </p>
                                         </div>
@@ -331,7 +391,18 @@ export default function Create({ medios, cuentas_cobro = [], pide_llegada = fals
                                             />
                                         </label>
                                         <div className="text-sm">
-                                            {i.producto.precio !== null ? (
+                                            {esPedido ? (
+                                                <label className="text-xs text-gray-500">
+                                                    Precio pactado $ (c/u)
+                                                    <input
+                                                        value={i.precio}
+                                                        onChange={(e) => setItems(items.map((x, j) => (j === n ? { ...x, precio: soloImporte(e.target.value) } : x)))}
+                                                        inputMode="decimal"
+                                                        placeholder="A definir"
+                                                        className={inputClase}
+                                                    />
+                                                </label>
+                                            ) : i.producto.precio !== null ? (
                                                 <>
                                                     <p className="text-xs text-gray-500">{moneda(i.producto.precio)} c/u</p>
                                                     <p className="font-semibold text-gray-800">
@@ -362,7 +433,7 @@ export default function Create({ medios, cuentas_cobro = [], pide_llegada = fals
                                         >
                                             <Trash2 className="size-4" aria-hidden="true" />
                                         </button>
-                                        {i.producto.recuento_pendiente && (
+                                        {!esPedido && i.producto.recuento_pendiente && (
                                             <label className="rounded-lg border-2 border-red-300 bg-red-50 p-2 text-xs text-red-800 sm:col-span-4">
                                                 Recuento en curso: ¿cuántas unidades hay antes de vender? (obligatorio)
                                                 <input
@@ -388,13 +459,14 @@ export default function Create({ medios, cuentas_cobro = [], pide_llegada = fals
 
                     {/* Etapa 13: opcional y plegable; se abre sola si hay un cliente elegido o un error. */}
                     <Seccion
+                        key={modo}
                         titulo="Cliente"
-                        ayuda="Opcional. Hace falta para vender en cuenta corriente."
-                        abierta={cliente !== null}
+                        ayuda={esPedido ? 'Obligatorio: el pedido y la seña quedan a su nombre.' : 'Opcional. Hace falta para vender en cuenta corriente.'}
+                        abierta={esPedido || cliente !== null}
                         conError={Boolean(err.cliente_id)}
                         resumen={cliente?.nombre ?? 'Consumidor final'}
                     >
-                        <BuscadorCliente valor={cliente} onChange={elegirCliente} error={err.cliente_id} opcional />
+                        <BuscadorCliente valor={cliente} onChange={elegirCliente} error={err.cliente_id} opcional={!esPedido} />
                     </Seccion>
                 </div>
 
@@ -406,15 +478,17 @@ export default function Create({ medios, cuentas_cobro = [], pide_llegada = fals
                                 <dd>{moneda(desdeCentavos(subtotal))}</dd>
                             </div>
                         </dl>
-                        <Campo label="Descuento $" error={err.descuento}>
-                            <input
-                                value={descuento}
-                                onChange={(e) => setDescuento(soloImporte(e.target.value))}
-                                inputMode="decimal"
-                                placeholder="0"
-                                className={inputClase}
-                            />
-                        </Campo>
+                        {!esPedido && (
+                            <Campo label="Descuento $" error={err.descuento}>
+                                <input
+                                    value={descuento}
+                                    onChange={(e) => setDescuento(soloImporte(e.target.value))}
+                                    inputMode="decimal"
+                                    placeholder="0"
+                                    className={inputClase}
+                                />
+                            </Campo>
+                        )}
                         {desc > 0 && (
                             <>
                                 <Campo label="Motivo del descuento" error={err.descuento_motivo}>
@@ -433,23 +507,25 @@ export default function Create({ medios, cuentas_cobro = [], pide_llegada = fals
                                 </Campo>
                             </>
                         )}
-                        <DesgloseImpuesto
-                            alicuotas={alicuotas}
-                            valor={impuesto}
-                            onChange={setImpuesto}
-                            base={totalBase}
-                            errores={{ alicuota_id: err.alicuota_id, importe_modo: err.importe_modo }}
-                            nombreImporte="el total de la venta"
-                        />
+                        {!esPedido && (
+                            <DesgloseImpuesto
+                                alicuotas={alicuotas}
+                                valor={impuesto}
+                                onChange={setImpuesto}
+                                base={totalBase}
+                                errores={{ alicuota_id: err.alicuota_id, importe_modo: err.importe_modo }}
+                                nombreImporte="el total de la venta"
+                            />
+                        )}
                         <p className="flex justify-between border-t border-gray-200 pt-2 text-lg font-semibold text-gray-800">
-                            <span>Total</span>
-                            <span>{moneda(desdeCentavos(total))}</span>
+                            <span>{esPedido ? 'Total pactado' : 'Total'}</span>
+                            <span>{sinPrecioPactado ? 'A definir' : moneda(desdeCentavos(total))}</span>
                         </p>
 
-                        <AvisoMargen margen={margen} />
+                        {!esPedido && <AvisoMargen margen={margen} />}
 
                         <fieldset className="space-y-2">
-                            <legend className="text-sm font-medium text-gray-700">Pago</legend>
+                            <legend className="text-sm font-medium text-gray-700">{esPedido ? 'Seña (opcional)' : 'Pago'}</legend>
                             {pagos.map((p, n) => (
                                 <div key={n} className="grid grid-cols-[1fr_1fr_auto] gap-2">
                                     <select
@@ -528,7 +604,7 @@ export default function Create({ medios, cuentas_cobro = [], pide_llegada = fals
                                 >
                                     + Otro medio (pago combinado)
                                 </button>
-                                {pagos.length === 1 && total > 0 && (
+                                {!esPedido && pagos.length === 1 && total > 0 && (
                                     <button type="button" onClick={completarPago} className="text-xs font-medium text-brand-600 underline">
                                         Cobrar el total
                                     </button>
@@ -546,7 +622,9 @@ export default function Create({ medios, cuentas_cobro = [], pide_llegada = fals
                                 />
                             )}
                             {err.pagos && <p className="text-xs text-red-500">{err.pagos}</p>}
+                            {esPedido && <TextoSenia pagado={pagado} total={sinPrecioPactado ? 0 : total} deMas={seniaDeMas} />}
                             <p
+                                hidden={esPedido}
                                 className={`text-sm ${falta === 0 || (sobra > 0 && excedenteOk) ? 'text-green-700' : falta > 0 ? 'text-amber-700' : 'text-red-600'}`}
                             >
                                 {falta === 0
@@ -572,11 +650,12 @@ export default function Create({ medios, cuentas_cobro = [], pide_llegada = fals
                             type="button"
                             onClick={() => setConfirmando(true)}
                             disabled={
+                                (esPedido && (!cliente || seniaDeMas)) ||
                                 items.length === 0 ||
                                 sinPrecio ||
                                 faltaConteo ||
-                                (falta < 0 && (sobra === 0 || !excedenteOk)) ||
-                                (!cliente && falta > 0) ||
+                                (!esPedido && falta < 0 && (sobra === 0 || !excedenteOk)) ||
+                                (!esPedido && !cliente && falta > 0) ||
                                 usadoSaldo > aFavor ||
                                 eleccionIncompleta(impuesto) ||
                                 faltaLlegada(pagos, pide_llegada)
@@ -585,14 +664,15 @@ export default function Create({ medios, cuentas_cobro = [], pide_llegada = fals
                         >
                             Revisar y confirmar
                         </button>
-                        {!cliente && falta > 0 && items.length > 0 && (
+                        {esPedido && !cliente && items.length > 0 && <p className="text-xs text-gray-500">Elegí el cliente del pedido.</p>}
+                        {!esPedido && !cliente && falta > 0 && items.length > 0 && (
                             <p className="text-xs text-gray-500">Sin cliente, la venta se cobra completa.</p>
                         )}
                     </section>
                 </aside>
             </div>
 
-            <Modal abierto={confirmando} titulo="Confirmar venta" onClose={() => setConfirmando(false)}>
+            <Modal abierto={confirmando} titulo={esPedido ? 'Confirmar pedido' : 'Confirmar venta'} onClose={() => setConfirmando(false)}>
                 <div className="space-y-3 text-sm">
                     <ul className="divide-y divide-gray-100">
                         {items.map((i) => (
@@ -600,7 +680,7 @@ export default function Create({ medios, cuentas_cobro = [], pide_llegada = fals
                                 <span>
                                     {i.cantidad} × {i.producto.nombre}
                                 </span>
-                                <span>{moneda(desdeCentavos(centavos(precioItem(i)) * i.cantidad))}</span>
+                                <span>{esPedido && !importeDesdeEntrada(i.precio) ? 'A definir' : moneda(desdeCentavos(centavos(precioItem(i)) * i.cantidad))}</span>
                             </li>
                         ))}
                     </ul>
@@ -620,24 +700,26 @@ export default function Create({ medios, cuentas_cobro = [], pide_llegada = fals
                         <span>Total</span>
                         <span>{moneda(desdeCentavos(total))}</span>
                     </p>
-                    <AvisoMargen margen={margen} />
+                    {!esPedido && <AvisoMargen margen={margen} />}
                     <p>Cliente: {cliente?.nombre ?? 'Sin cliente'}</p>
                     <p>
-                        Pago:{' '}
+                        {esPedido ? 'Seña' : 'Pago'}:{' '}
                         {pagos
                             .filter((p) => p.importe.trim() !== '')
                             .map(
                                 (p) =>
                                     `${p.medio === 'saldo' ? 'Saldo a favor' : medios[p.medio]} ${moneda(importeDesdeEntrada(p.importe) ?? '0')}${textoCuenta(cuentas_cobro, p.medio, p.cuenta_financiera_id)}${p.medio === MEDIO_TRANSFERENCIA ? textoLlegada(p.llegada) : ''}`,
                             )
-                            .join(' + ') || 'sin pago ahora'}
-                        {falta > 0 && ` · queda debiendo ${moneda(desdeCentavos(falta))}`}
+                            .join(' + ') || (esPedido ? 'sin seña' : 'sin pago ahora')}
+                        {!esPedido && falta > 0 && ` · queda debiendo ${moneda(desdeCentavos(falta))}`}
                     </p>
                     {sobra > 0 && (
                         <p className="rounded-lg bg-gray-50 px-3 py-2 font-medium text-gray-800">{textoExcedente(destinoExcedente, sobra)}</p>
                     )}
                     <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
-                        Al confirmar se descuenta el stock. Una venta confirmada no se borra: se anula o se devuelve.
+                        {esPedido
+                            ? 'No descuenta stock: lo que haya o llegue queda reservado para este cliente. La seña entra a la caja y queda a su favor; la venta se crea al entregar.'
+                            : 'Al confirmar se descuenta el stock. Una venta confirmada no se borra: se anula o se devuelve.'}
                     </p>
                     {Object.keys(err).length > 0 && <p className="text-sm text-red-600">{Object.values(err)[0]}</p>}
                     <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
@@ -645,11 +727,56 @@ export default function Create({ medios, cuentas_cobro = [], pide_llegada = fals
                             Volver
                         </button>
                         <button type="button" onClick={confirmar} disabled={processing} className={botonPrimario}>
-                            {processing ? 'Confirmando…' : 'Confirmar venta'}
+                            {processing ? 'Confirmando…' : esPedido ? 'Crear pedido' : 'Confirmar venta'}
                         </button>
                     </div>
                 </div>
             </Modal>
         </AdminLayout>
+    );
+}
+
+/** «Venta | Pedido»: qué se registra en esta pantalla. */
+function SelectorModo({ modo, onChange }: { modo: 'venta' | 'pedido'; onChange: (m: 'venta' | 'pedido') => void }) {
+    const opciones = [
+        ['venta', 'Venta'],
+        ['pedido', 'Pedido'],
+    ] as const;
+
+    return (
+        <div className="mb-3">
+            <div className="inline-flex rounded-lg border border-gray-200 bg-gray-50 p-1" role="radiogroup" aria-label="Qué se registra">
+                {opciones.map(([valor, texto]) => (
+                    <button
+                        key={valor}
+                        type="button"
+                        role="radio"
+                        aria-checked={modo === valor}
+                        onClick={() => onChange(valor)}
+                        className={`rounded-md px-4 py-1.5 text-sm font-medium ${modo === valor ? 'bg-white text-brand-700 shadow-sm' : 'text-gray-600 hover:text-gray-800'}`}
+                    >
+                        {texto}
+                    </button>
+                ))}
+            </div>
+            <p className="mt-1 text-xs text-gray-500">
+                {modo === 'pedido'
+                    ? 'Pedido: el cliente encarga algo que no hay y deja una seña. No descuenta stock; la venta se crea cuando se lo lleva.'
+                    : 'Venta: se entrega ahora y descuenta el stock.'}
+            </p>
+        </div>
+    );
+}
+
+/** Qué pasa con la seña de un pedido. Importes en centavos. */
+function TextoSenia({ pagado, total, deMas }: { pagado: number; total: number; deMas: boolean }) {
+    if (deMas) return <p className="text-sm text-red-600">La seña no puede superar el total pactado.</p>;
+    if (pagado <= 0) return <p className="text-sm text-gray-700">Sin seña: se cobra todo al retirar.</p>;
+
+    return (
+        <p className="text-sm text-gray-700">
+            Seña {moneda(desdeCentavos(pagado))}: entra a la caja y queda a favor del cliente.
+            {total > 0 && ` Resta ${moneda(desdeCentavos(total - pagado))} al retirar.`}
+        </p>
     );
 }

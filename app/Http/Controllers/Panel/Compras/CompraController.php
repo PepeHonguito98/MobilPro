@@ -1,0 +1,199 @@
+<?php
+
+namespace App\Http\Controllers\Panel\Compras;
+
+use App\Http\Controllers\Controller;
+use App\Http\Requests\ArticuloInventarioRequest;
+use App\Models\ArticuloInventario;
+use App\Models\InventarioMovimiento;
+use App\Models\Marca;
+use App\Models\MedioPago;
+use App\Models\Pedido;
+use App\Models\PedidoItem;
+use App\Models\Proveedor;
+use App\Models\ProveedorMovimiento;
+use App\Support\Clientes\CuentaCorriente;
+use App\Support\Clientes\Dinero;
+use App\Support\Esquema\P01Complemento;
+use App\Support\Esquema\Pedidos as EsquemaPedidos;
+use App\Support\Finanzas\Costos;
+use App\Support\Finanzas\Tesoreria;
+use App\Support\Impuestos\Desglose;
+use App\Support\Inventario\AltaArticulo;
+use App\Support\Inventario\Stock;
+use App\Support\Tesoreria\Compras;
+use App\Support\Ventas\Pedidos;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Routing\Attributes\Controllers\Middleware;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
+use Inertia\Inertia;
+use Inertia\Response;
+
+/**
+ * Compras de mercadería en un solo lugar (menú: «Nueva compra» en Acciones y «Compras» en Finanzas).
+ *
+ * Registra la misma compra que la cuenta del proveedor (Tesoreria::movimientoProveedor, tipo «compra»): deuda o pago
+ * en el momento, ingreso al stock y costo de cada ítem. Con un pedido elegido, lo que entra queda reservado para él.
+ * Revertir una compra sigue en la cuenta del proveedor.
+ */
+#[Middleware('auth')]
+#[Middleware('verified')]
+class CompraController extends Controller
+{
+    public function index(Request $request): Response
+    {
+        $filtros = [
+            'proveedor' => $request->integer('proveedor') ?: '',
+            'estado' => in_array($request->query('estado'), ['pendiente', 'pagada'], true) ? (string) $request->query('estado') : '',
+            'desde' => self::fecha($request->query('desde')),
+            'hasta' => self::fecha($request->query('hasta')),
+        ];
+        $consulta = ProveedorMovimiento::query()->with(['proveedor:id,nombre', 'usuario:id,name'])->where('tipo', 'compra')
+            ->when($filtros['proveedor'] !== '', fn ($q) => $q->where('proveedor_id', $filtros['proveedor']))
+            ->when($filtros['desde'] !== '', fn ($q) => $q->where('fecha', '>=', $filtros['desde'].' 00:00:00'))
+            ->when($filtros['hasta'] !== '', fn ($q) => $q->where('fecha', '<=', $filtros['hasta'].' 23:59:59'))
+            ->orderByDesc('fecha')->orderByDesc('id');
+        $todas = (clone $consulta)->get(['id', 'importe']);
+        $pagado = Compras::pagadoPorCompra($todas->pluck('id')->all());
+        $revertidas = ProveedorMovimiento::query()->whereIn('revierte_id', $todas->pluck('id'))->pluck('revierte_id')->flip();
+        $estado = fn (int $id, string $importe) => isset($revertidas[$id]) ? 'revertida'
+            : (Dinero::esPositivo(Dinero::restar($importe, $pagado[$id] ?? '0.00')) ? 'pendiente' : 'pagada');
+        if ($filtros['estado'] !== '') {
+            $ids = $todas->filter(fn ($c) => $estado($c->id, Dinero::normalizar((string) $c->getRawOriginal('importe'))) === $filtros['estado'])->pluck('id');
+            $consulta->whereIn('id', $ids);
+        }
+        $compras = $consulta->paginate(30)->withQueryString();
+        $ids = collect($compras->items())->pluck('id')->all();
+        $conStock = InventarioMovimiento::query()->where('origen_type', (new ProveedorMovimiento)->getMorphClass())->whereIn('origen_id', $ids)
+            ->where('tipo', 'ingreso_mercaderia')->distinct()->pluck('origen_id')->flip();
+        $pedidos = EsquemaPedidos::migrada() ? PedidoItem::query()->join('pedidos', 'pedidos.id', '=', 'pedido_items.pedido_id')
+            ->whereIn('compra_id', $ids)->get(['compra_id', 'pedidos.id', 'pedidos.numero'])->keyBy('compra_id') : collect();
+
+        $vigentes = $todas->reject(fn ($c) => isset($revertidas[$c->id]));
+
+        return Inertia::render('Compras/Index', [
+            'compras' => $compras->through(function (ProveedorMovimiento $c) use ($pagado, $estado, $conStock, $pedidos) {
+                $importe = Dinero::normalizar((string) $c->getRawOriginal('importe'));
+
+                return [
+                    'id' => $c->id, 'fecha' => $c->fecha->format('d/m/Y H:i'), 'proveedor' => $c->proveedor?->nombre, 'proveedor_id' => $c->proveedor_id,
+                    'descripcion' => $c->descripcion, 'comprobante' => $c->comprobante_numero, 'importe' => $importe,
+                    'pagado' => $pagado[$c->id] ?? '0.00', 'estado' => $estado($c->id, $importe), 'items' => count($c->lineas ?? []),
+                    'stock' => isset($conStock[$c->id]), 'usuario' => $c->usuario?->name,
+                    'pedido' => ($p = $pedidos->get($c->id)) ? ['id' => (int) $p->id, 'numero' => $p->numero] : null,
+                ];
+            }),
+            'filtros' => $filtros,
+            'proveedores' => Proveedor::query()->orderBy('nombre')->get(['id', 'nombre']),
+            'totales' => [
+                'importe' => $vigentes->reduce(fn ($s, $c) => Dinero::sumar($s, Dinero::normalizar((string) $c->getRawOriginal('importe'))), '0.00'),
+                'pendiente' => $vigentes->reduce(function ($s, $c) use ($pagado) {
+                    $falta = Dinero::restar(Dinero::normalizar((string) $c->getRawOriginal('importe')), $pagado[$c->id] ?? '0.00');
+
+                    return Dinero::esPositivo($falta) ? Dinero::sumar($s, $falta) : $s;
+                }, '0.00'),
+            ],
+        ]);
+    }
+
+    public function create(Request $request): Response
+    {
+        $pedido = EsquemaPedidos::migrada() && $request->integer('pedido')
+            ? Pedido::query()->with(['items', 'cliente'])->where('estado', 'abierto')->find($request->integer('pedido')) : null;
+
+        return Inertia::render('Compras/Create', [
+            'opciones' => [
+                'comprobantes' => collect(ProveedorMovimiento::COMPROBANTES)->map(fn ($t, $v) => ['valor' => $v, 'texto' => $t])->values(),
+                'medios' => collect(MedioPago::opciones())->map(fn ($t, $v) => ['valor' => $v, 'texto' => $t])->values(),
+            ],
+            'ahora' => now(CuentaCorriente::ZONA)->format('Y-m-d\TH:i'),
+            'alicuotas' => Desglose::opciones(),
+            'pedidos' => EsquemaPedidos::migrada() ? self::pedidosAbiertos() : null,
+            'pedido' => $pedido ? self::pedidoElegido($pedido) : null,
+            'categorias' => P01Complemento::migrada() ? ArticuloInventario::CATEGORIAS : null,
+            'marcas' => Marca::query()->orderBy('nombre')->get(['id', 'nombre']),
+        ]);
+    }
+
+    public function store(Request $request): RedirectResponse
+    {
+        $d = $request->validate([
+            'proveedor_id' => ['required', 'integer', Rule::exists('proveedores', 'id')],
+            'pedido_id' => ['nullable', 'integer'],
+            'fecha' => ['nullable', 'date_format:Y-m-d\TH:i'],
+            'vencimiento' => ['nullable', 'date_format:Y-m-d'],
+            'comprobante_tipo' => ['nullable', Rule::in(array_keys(ProveedorMovimiento::COMPROBANTES))],
+            'comprobante_numero' => ['nullable', 'string', 'max:60'],
+            'descripcion' => ['nullable', 'string', 'max:255'],
+            'importe' => ['required', 'string', 'max:20'],
+            'lineas' => ['nullable', 'array', 'max:50'],
+            'lineas.*.tipo' => ['required', Rule::in(array_keys(Costos::TIPOS))],
+            'lineas.*.id' => ['required', 'integer'],
+            'lineas.*.descripcion' => ['nullable', 'string', 'max:120'],
+            'lineas.*.cantidad' => ['required', 'integer', 'min:1', 'max:100000'],
+            'lineas.*.costo_unitario' => ['required', 'string', 'max:20'],
+            'ingresar_stock' => ['boolean'],
+            'pagar_ahora' => ['nullable', 'string', 'max:30'],
+        ] + Desglose::REGLAS, ['proveedor_id.required' => 'Elegí el proveedor.', 'importe.required' => 'Indicá el importe total.']);
+        $d['tipo'] = 'compra';
+        $d['importe'] = Dinero::desdeEntrada($d['importe']) ?? '0';
+        $pedido = null;
+        if (! empty($d['pedido_id'])) {
+            Pedidos::exigir();
+            $pedido = Pedido::findOrFail($d['pedido_id']);
+            if (empty($d['ingresar_stock']) || ($d['lineas'] ?? []) === []) {
+                return back()->withErrors(['pedido_id' => 'Para apartar la mercadería para el pedido, cargá los ítems y dejá marcado «Ingresar al stock».'])->withInput();
+            }
+        }
+        $proveedor = Proveedor::findOrFail($d['proveedor_id']);
+        unset($d['proveedor_id'], $d['pedido_id']);
+        $compra = DB::transaction(function () use ($proveedor, $d, $pedido, $request) {
+            $compra = Tesoreria::movimientoProveedor($proveedor, $d, $request->user());
+            if ($pedido !== null) {
+                Pedidos::vincularCompra($pedido, $compra);
+            }
+
+            return $compra;
+        });
+
+        $texto = 'Compra a '.$proveedor->nombre.' registrada'.(! empty($d['pagar_ahora']) ? ' y pagada' : ' (queda en Por pagar)').'.';
+        if ($pedido !== null) {
+            return redirect()->route('panel.pedidos.show', $pedido)->with('success', $texto.' Lo que entró quedó reservado para el pedido.');
+        }
+
+        return redirect()->route('panel.compras.index')->with('success', $texto.(! empty($d['ingresar_stock']) && ($d['lineas'] ?? []) !== [] ? ' Los ítems entraron al stock.' : '').' Compra #'.$compra->id.'.');
+    }
+
+    /** Alta rápida de un artículo desde Nueva compra (nace con stock 0: lo suma la compra). */
+    public function articuloNuevo(ArticuloInventarioRequest $request): JsonResponse
+    {
+        $a = AltaArticulo::crearRapido($request);
+
+        return response()->json(['id' => $a->id, 'nombre' => Stock::nombre($a->fresh())]);
+    }
+
+    /** @return list<array{id: int, numero: string, cliente: string, items: string}> */
+    private static function pedidosAbiertos(): array
+    {
+        return Pedido::query()->with(['items:id,pedido_id,descripcion,cantidad', 'cliente:id,nombre,apellido'])->where('estado', 'abierto')
+            ->orderByDesc('id')->limit(100)->get()
+            ->map(fn (Pedido $p) => ['id' => $p->id, 'numero' => $p->numero, 'cliente' => $p->cliente?->nombreCompleto() ?? '',
+                'items' => $p->items->map(fn ($i) => "{$i->cantidad} × {$i->descripcion}")->join(', ')])->all();
+    }
+
+    /** @return array{id: int, numero: string, cliente: string, lineas: list<array{tipo: string, id: int, descripcion: string, cantidad: int}>} */
+    private static function pedidoElegido(Pedido $pedido): array
+    {
+        return ['id' => $pedido->id, 'numero' => $pedido->numero, 'cliente' => $pedido->cliente?->nombreCompleto() ?? '',
+            'lineas' => $pedido->items->filter(fn ($i) => $i->reservado < $i->cantidad)
+                ->map(fn ($i) => ['tipo' => 'articulo', 'id' => $i->articulo_inventario_id, 'descripcion' => $i->descripcion, 'cantidad' => $i->cantidad - $i->reservado])->values()->all()];
+    }
+
+    private static function fecha(mixed $valor): string
+    {
+        return is_string($valor) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $valor) ? $valor : '';
+    }
+}

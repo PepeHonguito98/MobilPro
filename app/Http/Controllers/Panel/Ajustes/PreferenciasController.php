@@ -11,6 +11,8 @@ use App\Support\Demo\CopiaReal;
 use App\Support\Demo\Entorno;
 use App\Support\Demo\ModoDemo;
 use App\Support\Demo\PreparadorDemo;
+use App\Support\Ordenes\Estrellas;
+use App\Support\Permisos\Permisos;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Attributes\Controllers\Middleware;
@@ -40,7 +42,24 @@ class PreferenciasController extends Controller
                 'migraciones_pendientes' => $disponible && Entorno::puedeCambiar($request->user()) ? count(ComparacionDemo::migracionesPendientes()) : 0,
             ],
             'bases' => Entorno::puedeCambiar($request->user()) ? self::bases($request->user(), $disponible) : null,
+            // Límite de estrellas del taller por persona: lo ajusta solo el Programador.
+            'estrellas' => self::esProgramador($request->user()) ? ['limite' => Estrellas::limite(), 'maximo' => Estrellas::LIMITE_MAXIMO] : null,
         ]);
+    }
+
+    /** Cuántas órdenes puede marcar con estrella cada persona a la vez. Solo el Programador. */
+    public function estrellas(Request $request): RedirectResponse
+    {
+        abort_unless(self::esProgramador($request->user()), 403, 'Solo el Programador cambia el límite de estrellas.');
+        $limite = (int) $request->validate(['limite' => ['required', 'integer', 'min:1', 'max:'.Estrellas::LIMITE_MAXIMO]])['limite'];
+        Estrellas::cambiarLimite($limite, $request->user());
+
+        return back()->with('success', "Cada persona puede marcar hasta {$limite} órdenes con estrella.");
+    }
+
+    private static function esProgramador(User $usuario): bool
+    {
+        return $usuario->estaActivo() && Permisos::rol($usuario) === 'admin_programador';
     }
 
     /** Cierra o abre el local: cerrado, solo socios y programadores usan el sistema. */

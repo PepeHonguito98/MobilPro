@@ -27,9 +27,11 @@ import {
     Kanban,
     MessagesSquare,
     Package,
+    PackagePlus,
     PackageX,
     PiggyBank,
     Settings,
+    ReceiptText,
     ShoppingBag,
     ShoppingCart,
     SlidersHorizontal,
@@ -127,6 +129,14 @@ export const navGrupos: NavGrupo[] = [
                 icon: <ShoppingBag className="size-5" />,
                 inertia: true,
                 capacidad: "ventas.crear",
+            },
+            {
+                // Compra de mercadería a un proveedor (entra al stock; se paga o queda en Por pagar).
+                label: "Nueva compra",
+                route: "panel.compras.create",
+                icon: <PackagePlus className="size-5" />,
+                inertia: true,
+                capacidad: "compras.registrar",
             },
             {
                 label: "Nueva orden",
@@ -268,6 +278,14 @@ export const navGrupos: NavGrupo[] = [
                 ],
             },
             {
+                // Todas las compras de mercadería, de todos los proveedores.
+                label: "Compras",
+                route: "panel.compras.index",
+                icon: <ReceiptText className="size-6" />,
+                inertia: true,
+                capacidad: "compras.registrar",
+            },
+            {
                 // Pagos (compras y mensuales), personal, gastos y costos.
                 label: "Por pagar",
                 route: "panel.finanzas.por_pagar",
@@ -314,6 +332,7 @@ export const navGrupos: NavGrupo[] = [
                 icon: <ShoppingCart className="size-6" />,
                 inertia: true,
                 capacidad: "ventas.ver",
+                activoEn: ["panel.pedidos.index"],
             },
             {
                 label: "Historial de órdenes",

@@ -74,11 +74,21 @@ test('una búsqueda sin coincidencias no devuelve órdenes', function () {
     expect(goBuscar($this->vendedor, 'motorola edge'))->toBe([]);
 });
 
-test('el buscador encuentra la orden en cualquier estado', function (string $estado) {
+test('el buscador, en «Todas», encuentra la orden en cualquier estado', function (string $estado) {
     $o = goEstado(e17Orden($this->vendedor), $estado);
 
-    expect(goBuscar($this->vendedor, 'Galaxy'))->toBe([$o->id]);
+    expect(goBuscar($this->vendedor, 'Galaxy', ['vista' => 'todas']))->toBe([$o->id]);
 })->with(array_keys(OrdenReparacion::ESTADOS));
+
+test('buscando en «En el taller» no salen las entregadas ni las abandonadas: se cuentan para verlas en el historial', function (string $estado) {
+    goEstado(e17Orden($this->vendedor), $estado);
+    $abierta = e17Orden($this->vendedor);
+
+    $props = goProps($this->vendedor, route('panel.ordenes.index', ['buscar' => 'Galaxy']));
+    expect(array_column($props['ordenes']['data'], 'id'))->toBe([$abierta->id])
+        ->and($props['entregadas_coinciden'])->toBe(1)
+        ->and(goProps($this->vendedor, route('panel.ordenes.index', ['buscar' => 'motorola']))['entregadas_coinciden'])->toBe(0);
+})->with(['entregado', 'abandonada']);
 
 test('el buscador respeta los filtros elegidos', function () {
     $o = goEstado(e17Orden($this->vendedor), 'listo_para_retirar');

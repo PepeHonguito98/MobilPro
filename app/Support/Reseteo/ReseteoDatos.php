@@ -47,7 +47,7 @@ final class ReseteoDatos
     public const CONJUNTOS = [
         'ventas' => [
             'nombre' => 'Ventas',
-            'borra' => 'Todas las ventas con sus productos, pagos, devoluciones y cambios. También sus cobros en caja y en cuenta corriente, sus asientos contables y sus movimientos de stock (el stock vuelve a sumar lo vendido). La numeración VT vuelve a empezar.',
+            'borra' => 'Todas las ventas con sus productos, pagos, devoluciones y cambios, y los pedidos con sus señas. También sus cobros en caja y en cuenta corriente, sus asientos contables y sus movimientos de stock (el stock vuelve a sumar lo vendido). La numeración VT y PD vuelve a empezar.',
             'arrastra' => [],
         ],
         'ordenes' => [
@@ -313,17 +313,18 @@ final class ReseteoDatos
         $datosDemo = [];
 
         if ($ventas) {
-            $tablas = array_merge($tablas, self::TABLAS_VENTAS, ['ventas']);
+            // Pedidos (seña y venta al entregar): antes que las ventas, porque apuntan a ellas.
+            $tablas = array_merge($tablas, ['pedido_items', 'pedidos'], self::TABLAS_VENTAS, ['ventas']);
             $movimientos = array_merge($movimientos,
-                $db->table('cliente_movimientos')->where('origen_type', 'venta')->pluck('id')->all(),
+                $db->table('cliente_movimientos')->whereIn('origen_type', ['venta', 'pedido'])->pluck('id')->all(),
                 $db->table('ventas')->whereNotNull('cargo_movimiento_id')->pluck('cargo_movimiento_id')->all(),
                 $db->table('venta_pagos')->whereNotNull('movimiento_id')->pluck('movimiento_id')->all(),
                 $db->table('venta_devoluciones')->whereNotNull('movimiento_id')->pluck('movimiento_id')->all(),
             );
-            $caja->orWhere('origen_type', 'venta')->orWhere('referencia_type', 'venta_pago');
+            $caja->orWhereIn('origen_type', ['venta', 'pedido'])->orWhere('referencia_type', 'venta_pago');
             $inventario = array_merge($inventario, ['venta', 'venta_devolucion']);
             $prefijos = array_merge($prefijos, self::ASIENTOS['ventas']);
-            $numeradores[] = Numerador::VENTA;
+            array_push($numeradores, Numerador::VENTA, Numerador::PEDIDO);
             $datosDemo[] = 'venta';
             if (self::hay($db, 'simulacion_reclamos')) {
                 $simulacion[] = ['simulacion_reclamos', 'venta_id'];
@@ -334,6 +335,7 @@ final class ReseteoDatos
             $tablas = array_merge($tablas, self::hay($db, 'orden_mensajes_cliente') ? ['orden_mensajes_cliente'] : [],
                 self::hay($db, 'orden_pausas') ? ['orden_pausas'] : [],
                 self::hay($db, 'orden_reingresos') ? ['orden_reingresos'] : [], // reingresos por garantía (antes que las entregas)
+                self::hay($db, 'orden_estrellas') ? ['orden_estrellas'] : [], // estrellas del taller
                 self::TABLAS_ORDENES, array_keys(self::ENCADENADAS_ORDENES), ['ordenes_reparacion']);
             $movimientos = array_merge($movimientos,
                 $db->table('cliente_movimientos')->where('origen_type', 'orden')->pluck('id')->all(),

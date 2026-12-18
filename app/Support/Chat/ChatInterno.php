@@ -61,8 +61,12 @@ final class ChatInterno
     {
         $lista = [];
         if (self::disponible()) {
-            foreach (ChatMensaje::query()->with('usuario:id,name')->orderByDesc('id')->limit(self::LIMITE)->get() as $m) {
-                $lista[] = self::item('g', $m->id, $m->tipo, $m->texto, $m->usuario, $m->created_at, null, $lector);
+            $mensajes = ChatMensaje::query()->with('usuario:id,name')->orderByDesc('id')->limit(self::LIMITE)->get();
+            $nombradas = self::ordenesNombradas($mensajes->where('tipo', 'aviso')->pluck('texto')->all());
+            foreach ($mensajes as $m) {
+                $orden = $m->tipo === 'aviso' && preg_match(self::NUMERO_ORDEN, $m->texto, $hallado) === 1 && isset($nombradas[$hallado[0]])
+                    ? ['id' => $nombradas[$hallado[0]], 'numero' => $hallado[0]] : null;
+                $lista[] = self::item('g', $m->id, $m->tipo, $m->texto, $m->usuario, $m->created_at, $orden, $lector);
             }
         }
         if (Etapa22::migrada()) {
@@ -177,6 +181,27 @@ final class ChatInterno
         }
 
         return mb_substr($t, 0, 2000);
+    }
+
+    /** Número de orden dentro de un aviso («OR-F-000123 · Samsung…»): el aviso lleva a esa orden. */
+    private const NUMERO_ORDEN = '/\\bOR-[A-Z]+-\\d{6}\\b/';
+
+    /**
+     * Órdenes que nombran los avisos, en una sola consulta.
+     *
+     * @param  list<string>  $textos
+     * @return array<string, int> número → id
+     */
+    private static function ordenesNombradas(array $textos): array
+    {
+        $numeros = [];
+        foreach ($textos as $texto) {
+            if (preg_match(self::NUMERO_ORDEN, $texto, $hallado) === 1) {
+                $numeros[] = $hallado[0];
+            }
+        }
+
+        return $numeros === [] ? [] : OrdenReparacion::query()->whereIn('numero', array_unique($numeros))->pluck('id', 'numero')->map(fn ($id) => (int) $id)->all();
     }
 
     /** @param  array{id: int, numero: string}|null  $orden */

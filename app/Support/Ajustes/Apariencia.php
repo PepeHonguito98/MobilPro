@@ -213,6 +213,42 @@ final class Apariencia
         ];
     }
 
+    /**
+     * Ícono de la pestaña del navegador: el logo del «Menú lateral contraído» (isotipo) de la configuración activa,
+     * en su versión clara. Un logo subido se sirve solo con sesión (panel.marca.logo); sin sesión (login, páginas de
+     * error) se usa el isotipo oficial de la marca de la configuración. Si la base no responde, el de Mobil Xpress.
+     *
+     * @return array{url: string, tipo: string}
+     */
+    public static function iconoNavegador(bool $conSesion): array
+    {
+        try {
+            $estado = self::estado();
+            $perfil = $estado['perfiles'][$estado['activo']];
+            $logo = self::logosFrontend($estado['activo'], $perfil, $estado['version'])['compacto'];
+            if ($logo['fuente'] === 'oficial' || $conSesion) {
+                return ['url' => $logo['claro'], 'tipo' => self::tipoImagen($logo['claro'], $perfil['logos']['compacto']['ruta'] ?? null)];
+            }
+            $marca = $perfil['plantilla'] === 'la-clinica' ? 'la-clinica' : self::MARCA_OFICIAL_PREDETERMINADA;
+        } catch (\Throwable) {
+            $marca = self::MARCA_OFICIAL_PREDETERMINADA;
+        }
+        $url = self::urlOficial('iso', self::MARCAS_OFICIALES[$marca]['variantes']['color'][1], $marca);
+
+        return ['url' => $url, 'tipo' => self::tipoImagen($url)];
+    }
+
+    /** MIME por la extensión (de la URL o, en un logo subido, de su archivo). */
+    private static function tipoImagen(string $url, ?string $ruta = null): string
+    {
+        return match (strtolower(pathinfo((string) parse_url($ruta ?? $url, PHP_URL_PATH), PATHINFO_EXTENSION))) {
+            'svg' => 'image/svg+xml',
+            'jpg', 'jpeg' => 'image/jpeg',
+            'webp' => 'image/webp',
+            default => 'image/png',
+        };
+    }
+
     /** Nombre comercial propio de la configuración activa (null: se usa el de Ajustes → Negocio). */
     public static function nombreComercialActivo(): ?string
     {

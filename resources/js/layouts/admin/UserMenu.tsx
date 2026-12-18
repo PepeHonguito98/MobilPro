@@ -1,7 +1,7 @@
 /**
  * UserMenu.tsx — Menú desplegable del usuario (arriba a la derecha).
  *
- * Muestra nombre y email, Mi perfil, Cambiar contraseña, Preferencias y Ajustes (etapa
+ * Muestra nombre y email, Novedades (vuelve a ver lo que cambió), Mi perfil, Cambiar contraseña, Preferencias y Ajustes (etapa
  * 21.8: antes en el menú lateral; cada uno con su capacidad, como siempre)
  * y "Cerrar sesión". Se cierra con Escape o al elegir una opción.
  *
@@ -12,9 +12,10 @@
  * «Cambiar de usuario» cierra la sesión y abre el login (siempre se valida la otra cuenta).
  */
 import { Link, usePage } from '@inertiajs/react';
-import { UsersRound } from 'lucide-react';
+import { Sparkles, UsersRound } from 'lucide-react';
 import { route } from 'ziggy-js';
 import { ChevronDownIcon, LogOutIcon } from '@/icons';
+import { abrirNovedades } from '@/components/novedades/ModalNovedades';
 import { useDesplegable } from '@/lib/desplegable';
 import { usePuede } from '@/lib/permisos';
 import { ajustesItems } from './navigation';
@@ -32,7 +33,7 @@ export default function UserMenu() {
 
     // Token CSRF que Laravel imprime en <meta name="csrf-token"> (inertia.blade.php).
     // Token vigente de la última respuesta (prop compartida); el <meta> de la primera carga queda como respaldo.
-    const { csrf_token } = usePage().props as { csrf_token?: string | null };
+    const { csrf_token, version } = usePage().props as { csrf_token?: string | null; version?: { numero: string; etapa: string | null } };
     const csrfToken = csrf_token || (typeof document !== 'undefined' ? (document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') ?? '') : '');
 
     const itemClass = 'flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-100';
@@ -68,6 +69,18 @@ export default function UserMenu() {
                                 {item.label}
                             </Link>
                         ))}
+                        {/* Vuelve a mostrar las novedades activas (capturas de lo que cambió). */}
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setOpen(false);
+                                abrirNovedades();
+                            }}
+                            className={`${itemClass} w-full`}
+                        >
+                            <Sparkles className="size-5 text-gray-500" />
+                            Novedades
+                        </button>
                     </div>
 
                     {/* Cambiar de usuario: cierra esta sesión y abre el login para validar la otra cuenta. */}
@@ -86,6 +99,12 @@ export default function UserMenu() {
                             Cerrar sesión
                         </button>
                     </form>
+                    {version && (
+                        <p className="px-3 pt-2 text-center text-xs text-gray-400">
+                            MobilPro {version.numero}
+                            {version.etapa && ` · ${version.etapa}`}
+                        </p>
+                    )}
                 </div>
             )}
         </div>

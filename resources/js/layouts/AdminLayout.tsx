@@ -31,6 +31,7 @@ import { AvisoDemo } from '@/components/entorno/Entorno';
 import PanelSimulacion from '@/components/simulacion/PanelSimulacion';
 import { aplicarTema } from '@/lib/tema';
 import { fijarNombreTitulo } from '@/lib/titulo';
+import { NovedadesPendientes } from '@/components/novedades/ModalNovedades';
 import Header from './admin/Header';
 import SelectorVista from './admin/SelectorVista';
 import Sidebar from './admin/Sidebar';
@@ -55,6 +56,13 @@ export default function AdminLayout({ title, children }: Props) {
     useEffect(() => {
         if (apariencia) {
             aplicarTema(apariencia.colores, apariencia.originales);
+            // Ícono de la pestaña: Inertia no vuelve a cargar el <head> al activar otra configuración o cambiar el logo.
+            document.querySelectorAll<HTMLLinkElement>('link[rel="icon"], link[rel="apple-touch-icon"]').forEach((l) => {
+                if (l.getAttribute('href') !== apariencia.logos.compacto.claro) {
+                    l.removeAttribute('type');
+                    l.href = apariencia.logos.compacto.claro;
+                }
+            });
         }
     }, [apariencia]);
 
@@ -73,6 +81,8 @@ export default function AdminLayout({ title, children }: Props) {
             {/* <title> del navegador: «MobilPro - título» (inertia.tsx). */}
             <Head title={title} />
             <BordeAvatar />
+            {/* Novedades del sistema que la persona todavía no vio en esta página (y las del menú de usuario). */}
+            <NovedadesPendientes />
 
             <Sidebar collapsed={collapsed} mobileOpen={mobileOpen} onNavigate={() => setMobileOpen(false)} />
 

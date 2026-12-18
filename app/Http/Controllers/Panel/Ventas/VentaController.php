@@ -7,7 +7,9 @@ use App\Models\ArticuloInventario;
 use App\Models\Cliente;
 use App\Models\ClienteMovimiento;
 use App\Models\InventarioMovimiento;
+use App\Models\Marca;
 use App\Models\MedioPago;
+use App\Models\Pedido;
 use App\Models\User;
 use App\Models\Venta;
 use App\Models\VentaDetalle;
@@ -24,6 +26,7 @@ use App\Support\Clientes\Dinero;
 use App\Support\Clientes\Excedente;
 use App\Support\Esquema\Etapa22;
 use App\Support\Esquema\P01Complemento;
+use App\Support\Esquema\Pedidos as EsquemaPedidos;
 use App\Support\Finanzas\Margen;
 use App\Support\Finanzas\Transferencias;
 use App\Support\Impuestos\Desglose;
@@ -115,6 +118,7 @@ class VentaController extends Controller
             ],
             'mas_vendidos' => $masVendidos,
             'historial_completo' => HistorialVentas::muestraCompleto($request->user()),
+            'pedidos_abiertos' => EsquemaPedidos::migrada() ? Pedido::query()->where('estado', 'abierto')->count() : null,
         ]);
     }
 
@@ -131,6 +135,10 @@ class VentaController extends Controller
             'alicuotas' => Desglose::opciones(),
             // Etapa 22: el saldo a favor del cliente se puede usar como medio (sin caja) en bases migradas.
             'saldo_habilitado' => Etapa22::migrada(),
+            // Pedidos: selector «Venta | Pedido» (false en una base sin la migración).
+            'pedidos' => EsquemaPedidos::migrada(),
+            'modo_inicial' => EsquemaPedidos::migrada() && $request->query('modo') === 'pedido' ? 'pedido' : 'venta',
+            'marcas' => EsquemaPedidos::migrada() ? Marca::query()->orderBy('nombre')->get(['id', 'nombre']) : [],
             // Complemento P01: categorías del inventario para el selector y la opción «Otro» (null sin la migración).
             'categorias' => P01Complemento::migrada() ? ArticuloInventario::CATEGORIAS : null,
             'cliente' => $cliente ? [

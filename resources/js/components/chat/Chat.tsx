@@ -191,6 +191,14 @@ function Aviso({ m }: { m: MensajeChat }) {
             <p className="flex items-center gap-1.5 text-xs font-bold tracking-wide text-amber-800">
                 <Megaphone className="size-4" aria-hidden /> AVISO · {m.usuario}
             </p>
+            {m.orden && (
+                <Link
+                    href={route('panel.ordenes.show', m.orden.id)}
+                    className="mt-1 inline-block rounded bg-amber-100 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-amber-900 hover:underline"
+                >
+                    Ver {m.orden.numero}
+                </Link>
+            )}
             <p className="mt-0.5 font-medium break-words whitespace-pre-line">{m.texto}</p>
             <p className="mt-0.5 text-right text-[11px] text-amber-700">{m.fecha}</p>
         </div>

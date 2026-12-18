@@ -22,10 +22,12 @@ import Seccion from '@/components/ui/Seccion';
 import AlicuotasAjustes from '@/components/ajustes/Alicuotas';
 import type { AlicuotaAjuste } from '@/components/ajustes/Alicuotas';
 import IdentidadVisual from '@/components/ajustes/IdentidadVisual';
+import NovedadesAjustes from '@/components/ajustes/NovedadesAjustes';
 import TiposEquipoAjustes from '@/components/ajustes/TiposEquipo';
 import type { TipoEquipoAjuste } from '@/components/ajustes/TiposEquipo';
 import AdminLayout from '@/layouts/AdminLayout';
 import type { AparienciaAjustes } from '@/types/ajustes';
+import type { NovedadAjuste } from '@/types/novedades';
 import { soloImporte } from '@/lib/importe';
 
 type TipoTrabajo = { id: number; nombre: string; activo: boolean; orden: number; ordenes: number; grupo: string };
@@ -89,6 +91,8 @@ type Props = {
     negocio: DatosNegocio;
     telefonos: ReglasTelefonos;
     demo_disponible: boolean;
+    /** Novedades del sistema y su estado (null sin «ajustes.sistema»). */
+    novedades_ajustes?: NovedadAjuste[] | null;
 };
 
 export default function Index({
@@ -110,6 +114,7 @@ export default function Index({
     negocio,
     telefonos,
     demo_disponible,
+    novedades_ajustes = null,
 }: Props) {
     return (
         <AdminLayout title="Ajustes">
@@ -132,6 +137,7 @@ export default function Index({
                     </p>
                 )}
                 <IdentidadVisual apariencia={apariencia} puede={puede_sistema} />
+                {novedades_ajustes && <NovedadesAjustes novedades={novedades_ajustes} />}
                 <TiposTrabajoAjustes tipos={tipos_trabajo} grupos={grupos_trabajo} puede={puede_negocio} />
                 <TiposEquipoAjustes
                     tipos={tipos_equipo}

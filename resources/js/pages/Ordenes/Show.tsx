@@ -27,6 +27,8 @@ import { Autorizacion, DiagnosticoPrecio, OrdenLista, seVeOrdenLista } from '@/c
 import { AccionesFinales, BotonTomar, ChecklistCalidad, VerificacionEquipoPanel } from '@/components/ordenes/Correcciones';
 import RelojOrden from '@/components/ordenes/RelojOrden';
 import { DatosProtegidosPanel, FallasOrden, NotasYCambios, Responsables } from '@/components/ordenes/Responsabilidad';
+import { BotonEstrella, ListaEstrellas } from '@/components/ordenes/Estrellas';
+import type { EstrellaOrden } from '@/components/ordenes/Estrellas';
 import PactoOrden from '@/components/ordenes/PactoOrden';
 import Tiempos from '@/components/ordenes/Tiempos';
 import { CabeceraTrabajo, ChecklistTecnico } from '@/components/ordenes/TrabajoTecnico';
@@ -40,7 +42,7 @@ import { CLASE_ESTADO, centavos } from '@/types/operaciones';
 import type { OpcionesOrden, OrdenDetalle } from '@/types/operaciones';
 import { nombreEquipo } from '@/lib/nombreEquipo';
 
-type Props = { orden: OrdenDetalle; opciones: OpcionesOrden; ahora: string; hoy: string; negocio: Negocio };
+type Props = { orden: OrdenDetalle; opciones: OpcionesOrden; ahora: string; hoy: string; negocio: Negocio; estrellas?: EstrellaOrden[] | null };
 
 /**
  * P01: la ficha se ordena en pestañas. «Trabajo» primero (lo que el técnico usa todos los días);
@@ -82,7 +84,7 @@ function pestañaDe(seccion: string, simple = false): Pestaña | null {
     return lista.find((p) => p.secciones.some((s) => seccion === s || seccion.startsWith(`${s}-`)))?.clave ?? null;
 }
 
-export default function Show({ orden, opciones, ahora, hoy, negocio }: Props) {
+export default function Show({ orden, opciones, ahora, hoy, negocio, estrellas = null }: Props) {
     const [cambiandoEstado, setCambiandoEstado] = useState(false);
     const [whatsapp, setWhatsapp] = useState(false);
     const cerrada = ['entregado', 'cancelado'].includes(orden.estado);
@@ -138,7 +140,11 @@ export default function Show({ orden, opciones, ahora, hoy, negocio }: Props) {
                             <Link href={route('panel.ordenes.index')} className="text-sm text-gray-500 hover:text-gray-700">
                                 ← Órdenes
                             </Link>
-                            <h2 className="mt-1 font-mono text-xl font-semibold text-gray-800">{orden.numero}</h2>
+                            <h2 className="mt-1 flex items-center gap-2 font-mono text-xl font-semibold text-gray-800">
+                                {orden.numero}
+                                {estrellas && <BotonEstrella ordenId={orden.id} numero={orden.numero} estrellas={estrellas} />}
+                            </h2>
+                            {estrellas && estrellas.length > 0 && <ListaEstrellas estrellas={estrellas} />}
                             {/* Etapa 16B: tipo de cliente guardado en la orden; sin él, es una orden con la numeración anterior al cambio. */}
                             <p className="text-xs text-gray-500">
                                 {orden.categoria

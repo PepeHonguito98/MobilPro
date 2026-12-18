@@ -5,6 +5,8 @@ namespace App\Http\Controllers\Panel\Ordenes;
 use App\Http\Controllers\Controller;
 use App\Models\OrdenReparacion;
 use App\Support\Demo\Entorno;
+use App\Support\Esquema\Estrellas as EsquemaEstrellas;
+use App\Support\Ordenes\Estrellas;
 use App\Support\Ordenes\FiltroFallas;
 use App\Support\Ordenes\SectoresTaller;
 use App\Support\Ordenes\TableroTaller;
@@ -63,6 +65,10 @@ class TableroController extends Controller
                 'filtros' => ['tecnico' => $tecnico === 0 ? '' : (string) $tecnico, 'prioridad' => $prioridad, 'filtro' => $filtro] + $fallas->valores(),
                 'opciones_fallas' => FiltroFallas::opciones(),
                 'sectores' => $armado['sectores'],
+                'estrellas' => $armado['estrellas'],
+                // Quien pacta marca estrellas: cuántas usó de su límite.
+                'mis_estrellas' => EsquemaEstrellas::migrada() && $usuario->can('ordenes.pactar')
+                    ? ['usadas' => Estrellas::usadas($usuario), 'limite' => Estrellas::limite(), 'hoy' => Estrellas::hoy()] : null,
                 'sectores_textos' => SectoresTaller::SECTORES,
                 'columnas' => [],
                 'tarjetas' => [],

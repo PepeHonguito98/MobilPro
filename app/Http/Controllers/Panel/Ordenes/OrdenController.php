@@ -18,9 +18,11 @@ use App\Support\Clientes\Contactos;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
 use App\Support\Esquema\Correcciones;
+use App\Support\Esquema\Estrellas as EsquemaEstrellas;
 use App\Support\Esquema\MejorasOrdenes;
 use App\Support\Finanzas\Transferencias;
 use App\Support\Numerador;
+use App\Support\Ordenes\Estrellas;
 use App\Support\Ordenes\FichaOrden;
 use App\Support\Ordenes\FiltroFallas;
 use App\Support\Ordenes\RegistroOrden;
@@ -48,6 +50,9 @@ class OrdenController extends Controller
 {
     private const ORDENES = ['atencion', 'recientes', 'antiguas', 'estimada'];
 
+    /** Estados que ya no están en el taller: solo aparecen en la vista «Todas». */
+    private const FUERA_DEL_TALLER = ['entregado', 'abandonada'];
+
     public function index(Request $request): Response
     {
         $filtros = [
@@ -67,6 +72,7 @@ class OrdenController extends Controller
         // Etapa 16B: sin "ordenes.importes" el listado no lleva presupuesto, pagado ni pendiente.
         $importes = DatosEconomicos::mostrarImportes($request->user());
 
+        $soloTaller = $filtros['estado'] === '' && $filtros['grupo'] === '' && $filtros['vista'] === 'abiertas';
         $ordenes = OrdenReparacion::query()
             ->with(['cliente:id,nombre,apellido,deleted_at', 'dispositivo.marca:id,nombre', 'tecnico:id,name', 'tiposTrabajo:id,nombre', 'cotizaciones', 'entrega',
                 ...(MejorasOrdenes::migrada() ? ['pausaAbierta', 'informadoPor:id,name'] : [])])
@@ -74,8 +80,8 @@ class OrdenController extends Controller
             ->when($filtros['estado'] !== '', fn ($q) => $q->where('estado', $filtros['estado']))
             ->when($filtros['grupo'] !== '', fn ($q) => $q->whereIn('estado', OrdenReparacion::GRUPOS[$filtros['grupo']]['estados']))
             ->tap(fn ($q) => $fallas->aplicar($q))
-            // Al buscar se encuentra la orden en cualquier estado (entregada, abandonada…).
-            ->when($filtros['estado'] === '' && $filtros['grupo'] === '' && $filtros['vista'] === 'abiertas' && $filtros['buscar'] === '', fn ($q) => $q->whereNotIn('estado', ['entregado', 'abandonada']))
+            // «En el taller»: sin entregadas ni abandonadas, también al buscar (esas están en «Todas»).
+            ->when($soloTaller, fn ($q) => $q->whereNotIn('estado', self::FUERA_DEL_TALLER))
             ->when($filtros['vista'] === 'atrasadas', fn ($q) => $q->atrasadas())
             ->when($filtros['tecnico'] !== '', fn ($q) => $q->where('tecnico_id', (int) $filtros['tecnico']))
             ->when($filtros['cargo'] !== '', fn ($q) => self::filtrarCargo($q, $filtros['cargo'], $request->user()))
@@ -105,6 +111,10 @@ class OrdenController extends Controller
                 'estados' => collect($g['estados'])->map(fn ($e) => OrdenReparacion::ESTADOS[$e])->values(),
             ])->values(),
             'opciones_fallas' => FiltroFallas::opciones(),
+            // Buscando en «En el taller»: cuántas entregadas o abandonadas también coinciden (para verlas en el historial).
+            'entregadas_coinciden' => $soloTaller && $filtros['buscar'] !== '' ? OrdenReparacion::query()->buscar($filtros['buscar'])
+                ->whereIn('estado', self::FUERA_DEL_TALLER)->tap(fn ($q) => $fallas->aplicar($q))
+                ->when($filtros['tecnico'] !== '', fn ($q) => $q->where('tecnico_id', (int) $filtros['tecnico']))->count() : 0,
             'atrasadas' => OrdenReparacion::query()->atrasadas()->count(),
             'solicitudes_catalogo' => OrdenReparacion::where('solicitud_catalogo', 'pendiente')->count(),
             // Etapa 17A: técnicos actuales y quienes figuran en alguna orden (para filtrar el historial).
@@ -195,6 +205,9 @@ class OrdenController extends Controller
             'ver_importes' => $importes,
             // Etapa 18: con el pacto con el cliente, sus solicitudes y su historial.
             'orden' => FichaOrden::para($orden, $request->user()) + ['pacto' => PactadasController::pacto($orden, $request->user())],
+            // Estrellas del taller (null sin la migración o con la orden fuera del taller).
+            'estrellas' => EsquemaEstrellas::migrada() && ! in_array($orden->estado, Estrellas::FUERA_DEL_TALLER, true)
+                ? Estrellas::deOrdenes([$orden->id])[$orden->id] ?? [] : null,
             'opciones' => self::opciones(),
             'ahora' => now(CuentaCorriente::ZONA)->format('Y-m-d\TH:i'),
             'hoy' => now(CuentaCorriente::ZONA)->format('Y-m-d'),

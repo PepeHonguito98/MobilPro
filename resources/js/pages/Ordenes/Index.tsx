@@ -53,6 +53,8 @@ type Props = {
     indicadores: IndicadorOrdenes[];
     opciones_fallas: OpcionesFallas;
     atrasadas: number;
+    /** Buscando en «En el taller»: entregadas o abandonadas que también coinciden. */
+    entregadas_coinciden?: number;
     solicitudes_catalogo: number;
     tecnicos: { id: number; name: string }[];
     estados: Record<string, string>;
@@ -74,6 +76,7 @@ export default function Index({
     indicadores,
     opciones_fallas,
     atrasadas,
+    entregadas_coinciden = 0,
     solicitudes_catalogo,
     tecnicos,
     estados,
@@ -310,6 +313,14 @@ export default function Index({
                                 className="min-h-10 font-medium text-brand-600 underline"
                             >
                                 Buscar en todas las órdenes
+                            </button>
+                        </p>
+                    )}
+                    {entregadas_coinciden > 0 && (
+                        <p className="flex flex-wrap items-center gap-x-2 text-sm text-gray-600">
+                            {entregadas_coinciden === 1 ? 'Hay 1 entregada que coincide.' : `Hay ${entregadas_coinciden} entregadas que coinciden.`}
+                            <button type="button" onClick={() => aplicar({ vista: 'todas' })} className="min-h-10 font-medium text-brand-600 underline">
+                                Ver en el historial
                             </button>
                         </p>
                     )}

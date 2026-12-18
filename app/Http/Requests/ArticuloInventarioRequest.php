@@ -4,6 +4,8 @@ namespace App\Http\Requests;
 
 use App\Models\ArticuloInventario;
 use App\Models\Dispositivo;
+use App\Support\Esquema\CodigosCaja;
+use App\Support\Inventario\Cajas\CodigoCaja;
 use Illuminate\Contracts\Validation\Validator;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -29,6 +31,7 @@ class ArticuloInventarioRequest extends FormRequest
             'categoria' => $this->input('categoria') ?: null,
             'nombre' => trim((string) $this->input('nombre')) ?: null,
             'color' => ArticuloInventario::normalizarColor($this->input('color')),
+            ...($this->has('codigo_caja') ? ['codigo_caja' => CodigoCaja::normalizar($this->input('codigo_caja'))] : []),
         ]);
     }
 
@@ -57,6 +60,9 @@ class ArticuloInventarioRequest extends FormRequest
             'calidad' => ['nullable', Rule::in(ArticuloInventario::CALIDADES)],
             // Complemento P01: vacío = no se cambia (al crear queda «modulo», el valor por defecto de la base).
             'categoria' => ['nullable', Rule::in(array_keys(ArticuloInventario::CATEGORIAS))],
+            // Código de caja (SAM-001/OM). Vacío = se asigna solo.
+            'codigo_caja' => CodigosCaja::migrada() ? ['nullable', 'string', 'max:20', 'regex:'.CodigoCaja::PATRON,
+                Rule::unique('articulos_inventario', 'codigo_caja')->ignore($this->route('articulo') instanceof ArticuloInventario ? $this->route('articulo')->id : null)] : ['prohibited'],
 
             'dispositivos' => ['array'],
             'dispositivos.*' => ['integer', 'distinct', 'exists:dispositivos,id'],
@@ -113,6 +119,8 @@ class ArticuloInventarioRequest extends FormRequest
             'proveedores.*.proveedor_id.distinct' => 'El proveedor está repetido.',
             'calidad.in' => 'La calidad debe ser ORIGINAL, OLED o INCELL.',
             'categoria.in' => 'Elegí una categoría de la lista.',
+            'codigo_caja.regex' => 'El código de caja se escribe como SAM-001, SAM-001/M o SAM-001/OM.',
+            'codigo_caja.unique' => 'Ese código de caja ya es de otro artículo.',
             'marca_id.required' => 'Elegí la marca (o creala si no existe).',
             'nombre.required' => 'Escribí el nombre del artículo.',
             'dispositivo_principal_id.required' => 'Elegí el modelo principal (o crealo si no existe).',

@@ -4,7 +4,9 @@ namespace App\Support\Inventario;
 
 use App\Http\Requests\ArticuloInventarioRequest;
 use App\Models\ArticuloInventario;
+use App\Support\Esquema\CodigosCaja;
 use App\Support\Esquema\P01Complemento;
+use App\Support\Inventario\Cajas\AsignadorCodigos;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -26,6 +28,11 @@ final class AltaArticulo
             ->reject(fn ($v, $k) => $k === 'categoria' && ($v === null || ! P01Complemento::migrada()))
             ->all();
 
+        // Código de caja: solo si el formulario lo envía (vacío = se asigna solo, ver AsignadorCodigos).
+        if (CodigosCaja::migrada() && $request->has('codigo_caja')) {
+            $datos['codigo_caja'] = $request->validated('codigo_caja');
+        }
+
         // Insumos, accesorios y otros: el nombre escrito se guarda como texto del artículo.
         if (P01Complemento::migrada() && ArticuloInventario::esLibre($request->categoriaFinal())) {
             $datos['modelo'] = $request->validated('nombre');
@@ -44,6 +51,7 @@ final class AltaArticulo
             $articulo = ArticuloInventario::create(['stock' => 0, 'en_camino' => 0] + self::datos($request));
             $principal = $request->validated('dispositivo_principal_id');
             $articulo->guardarCompatibilidades($principal !== null ? (int) $principal : null, $request->validated('dispositivos', []));
+            AsignadorCodigos::asignarSiCorresponde($articulo);
 
             return $articulo;
         });

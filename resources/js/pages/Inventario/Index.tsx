@@ -34,6 +34,8 @@ import { ClipboardCheck, Pencil } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { route } from 'ziggy-js';
 import { botonPrimario, botonSecundario, Campo, inputClase, inputFiltro, Modal } from '@/components/clientes/ui';
+import CeldaConteo from '@/components/inventario/CeldaConteo';
+import type { ResultadoConteo } from '@/components/inventario/CeldaConteo';
 import CeldaEditable from '@/components/inventario/CeldaEditable';
 import BotonEliminarArticulo from '@/components/inventario/EliminarArticulo';
 import DetalleArticulo from '@/components/inventario/DetalleArticulo';
@@ -69,7 +71,9 @@ type Filtros = {
     /** Repuestos (predeterminada), insumos, accesorios u otros. */
     clasificacion?: Exclude<Clasificacion['clave'], 'equipos'>;
     compatibilidad: '' | 'sin';
-    orden: 'marca' | 'modelo' | 'precio' | 'stock';
+    /** Recuento abierto: solo los sin contar o los contados ('' = todos). */
+    recuento?: '' | 'pendiente' | 'contado';
+    orden: 'marca' | 'modelo' | 'precio' | 'stock' | 'caja';
     dir: 'asc' | 'desc';
     por_pagina: number;
 };
@@ -94,14 +98,18 @@ type Props = {
         obligatoria: string;
         visibles: string[]; // elegidas por el usuario (o las predeterminadas)
     };
-    /** Recuentos de stock abiertos y categorías para abrir uno (null sin la migración). */
-    recuentos?: { abiertos: RecuentoAbierto[]; categorias: Record<string, string> } | null;
+    /** Recuentos de stock abiertos (null sin la migración). El nuevo es siempre de todo el inventario. */
+    recuentos?: { abiertos: RecuentoAbierto[] } | null;
     /** Solo Socio y Programador: Σ costo × stock, Σ precio × stock y ganancia esperada de todo lo filtrado. */
     totales?: { costo: string; venta: string; ganancia: string; venta_total: string; sin_costo: number; unidades: number } | null;
     /** Planilla de Google para clientes (null sin configurar o sin permiso). */
     planilla?: EstadoPlanillas | null;
     /** Socio y Programador («inventario.valores»): modo edición de precio y costo con doble clic. */
     puede_valores?: boolean;
+    /** Vendedor, socio y Programador («inventario.contar»): con un recuento abierto, cuentan en el Modo edición. */
+    puede_contar?: boolean;
+    /** Códigos de caja (null sin la migración). etiquetas: página para imprimirlas (null sin «inventario.editar»). */
+    cajas?: { etiquetas: string | null } | null;
 };
 
 type RecuentoAbierto = { id: number; categoria: string; nombre: string; total: number; contados: number; pendientes: number; con_diferencia: number };
@@ -124,7 +132,7 @@ const CLAVE_VISTA_ANTERIOR = 'mobilpro.inventario.vista';
  * (en celulares se desplaza horizontalmente y el artículo queda fijo a la izquierda).
  */
 const ANCHOS: Record<string, number> = {
-    articulo: 240,
+    articulo: 330,
     modelos_tecnicos: 170,
     precio: 130,
     costo: 120,
@@ -150,6 +158,8 @@ const ORDENES: { valor: string; texto: string }[] = [
     { valor: 'precio:desc', texto: 'Precio (mayor a menor)' },
     { valor: 'stock:asc', texto: 'Stock (menor a mayor)' },
     { valor: 'stock:desc', texto: 'Stock (mayor a menor)' },
+    { valor: 'caja:asc', texto: 'Caja (SAM-001 → …)' },
+    { valor: 'caja:desc', texto: 'Caja (… → SAM-001)' },
 ];
 
 /** Códigos técnicos que se muestran antes de resumir con "…". */
@@ -167,36 +177,19 @@ function CategoriaInsignia({ categoria }: { categoria?: string | null }) {
     );
 }
 
-/** Elegir la categoría del recuento nuevo (las que ya tienen uno abierto no se ofrecen). */
-function ModalNuevoRecuento({
-    categorias,
-    abiertas,
-    inicial,
-    onClose,
-}: {
-    categorias: Record<string, string>;
-    abiertas: string[];
-    inicial: string;
-    onClose: () => void;
-}) {
-    const libres = Object.entries(categorias).filter(([c]) => !abiertas.includes(c));
-    const form = useForm({ categoria: libres.some(([c]) => c === inicial) ? inicial : (libres[0]?.[0] ?? '') });
+/** Confirmar el recuento general: todo el inventario queda en rojo hasta contarlo. */
+function ModalNuevoRecuento({ onClose }: { onClose: () => void }) {
+    const form = useForm({});
     return (
-        <Modal abierto titulo="Nuevo recuento de stock" onClose={onClose}>
-            <div className="space-y-3">
-                <p className="text-sm text-gray-600">
-                    Todos los productos activos de la categoría quedan en rojo hasta que se cuentan. Mientras esté abierto, quien venda un producto en
-                    rojo tiene que cargar cuántos hay.
+        <Modal abierto titulo="Iniciar recuento de stock" onClose={onClose}>
+            <div className="space-y-3 text-sm text-gray-600">
+                <p>
+                    <span className="font-semibold text-gray-800">Todos los artículos activos del inventario</span> quedan en rojo hasta que alguien los
+                    cuenta. Vendedores, socios y programadores cuentan desde el <span className="font-semibold">Modo edición</span>: se escribe cuántos hay
+                    en la columna Stock (o ✓ si está bien) y la fila queda en verde con la fecha y quién contó.
                 </p>
-                <Campo label="Categoría" error={form.errors.categoria}>
-                    <select value={form.data.categoria} onChange={(e) => form.setData('categoria', e.target.value)} className={inputClase}>
-                        {libres.map(([c, n]) => (
-                            <option key={c} value={c}>
-                                {n}
-                            </option>
-                        ))}
-                    </select>
-                </Campo>
+                <p>Mientras esté abierto, quien venda un artículo en rojo tiene que cargar cuántos hay. Si la cantidad no coincide, el stock se ajusta.</p>
+                {(form.errors as Record<string, string>).categoria && <p className="text-red-700">{(form.errors as Record<string, string>).categoria}</p>}
                 <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">
                     <button type="button" onClick={onClose} className={botonSecundario}>
                         Cancelar
@@ -204,10 +197,10 @@ function ModalNuevoRecuento({
                     <button
                         type="button"
                         onClick={() => form.post(route('panel.inventario.recuentos.abrir'), { preserveScroll: true, onSuccess: onClose })}
-                        disabled={form.processing || form.data.categoria === ''}
+                        disabled={form.processing}
                         className={botonPrimario}
                     >
-                        Abrir recuento
+                        Iniciar recuento
                     </button>
                 </div>
             </div>
@@ -251,7 +244,7 @@ function ModalEliminarRecuento({ recuento, onClose }: { recuento: RecuentoAbiert
     );
 }
 
-export default function Index({ articulos, marcas, filtros, columnas, categorias = null, clasificaciones = [], recuentos = null, totales = null, planilla = null, puede_valores = false }: Props) {
+export default function Index({ articulos, marcas, filtros, columnas, categorias = null, clasificaciones = [], recuentos = null, totales = null, planilla = null, puede_valores = false, puede_contar = false, cajas = null }: Props) {
     const clasificacion = filtros.clasificacion ?? 'repuestos';
     const nombreClasificacion = clasificaciones.find((c) => c.clave === clasificacion)?.texto ?? 'Repuestos';
     const [buscar, setBuscar] = useState(filtros.buscar);
@@ -283,9 +276,44 @@ export default function Index({ articulos, marcas, filtros, columnas, categorias
     const [edicion, setEdicion] = useState(false);
     const [celda, setCelda] = useState<{ id: number; campo: 'precio' | 'costo' } | null>(null);
     const [cambios, setCambios] = useState<Record<number, ValoresArticulo>>({});
+    // Recuento en el Modo edición: celda de conteo abierta y conteos guardados en esta página.
+    const [celdaConteo, setCeldaConteo] = useState<number | null>(null);
+    const [conteos, setConteos] = useState<Record<number, ResultadoConteo>>({});
     // Al cambiar de página o de filtros llegan valores nuevos del servidor: se descartan los guardados localmente.
-    useEffect(() => setCambios({}), [articulos]);
-    const forzadas = edicion ? ['precio', 'costo'] : [];
+    useEffect(() => {
+        setCambios({});
+        setConteos({});
+    }, [articulos]);
+    const abiertos = recuentos?.abiertos ?? [];
+    /** Recuento que cubre el artículo: el general o uno viejo de su categoría. */
+    const recuentoDe = (categoria: string | null | undefined) => abiertos.find((r) => r.categoria === 'todas' || r.categoria === (categoria ?? 'modulo')) ?? null;
+    const contando = puede_contar && abiertos.length > 0;
+    /** Celda de conteo de una fila (Modo edición con recuento): en la columna Stock o, en el celular, bajo el nombre. */
+    const conteoDe = (a: ArticuloListado, fila: number) =>
+        recuentoDe(a.categoria) && (
+            <CeldaConteo
+                recuentoId={recuentoDe(a.categoria)!.id}
+                articuloId={a.id}
+                nombre={a.nombre.texto}
+                stock={a.stock}
+                contado={a.recuento === 'contado' ? (a.recuento_info ?? { fecha: null, usuario: null, diferencia: 0 }) : null}
+                editando={celdaConteo === a.id}
+                onAbrir={() => setCeldaConteo(a.id)}
+                onCerrar={(siguiente) => {
+                    // La siguiente fila roja de esta página (sin contar todavía).
+                    const abajo = articulos.data
+                        .slice(fila + 1)
+                        .find((x) => x.recuento === 'pendiente' && !conteos[x.id] && x.id !== a.id);
+                    setCeldaConteo(siguiente && abajo ? abajo.id : null);
+                }}
+                onContado={(r) => {
+                    setConteos((c) => ({ ...c, [a.id]: r }));
+                    router.reload({ only: ['recuentos'] });
+                }}
+                onDesactualizado={() => router.reload({ only: ['articulos', 'recuentos'] })}
+            />
+        );
+    const forzadas = edicion ? [...(puede_valores ? ['precio', 'costo'] : []), ...(contando ? ['stock', 'estado'] : [])] : [];
     const ver = (clave: string) => visibles.includes(clave) || forzadas.includes(clave);
 
     // url = dirección actual del listado (ej. "/panel/inventario?buscar=a13&page=2").
@@ -364,6 +392,7 @@ export default function Index({ articulos, marcas, filtros, columnas, categorias
         imagen: a.fotos[0]?.url ?? a.foto?.url ?? null,
         punto: { clase: ESTADOS[a.estado].punto, texto: `${ESTADOS[a.estado].texto} · stock ${a.stock}` },
         etiquetas: [
+            ...(a.codigo_caja ? [{ texto: a.codigo_caja, clase: 'bg-gray-900 font-mono text-white' }] : []),
             ...(a.recuento === 'pendiente' ? [{ texto: 'Sin contar', clase: 'bg-red-100 text-red-700' }] : []),
             ...(a.recuento === 'contado' ? [{ texto: 'Contado', clase: 'bg-green-100 text-green-700' }] : []),
             { texto: ESTADOS[a.estado].texto, clase: ESTADOS[a.estado].clase },
@@ -394,45 +423,86 @@ export default function Index({ articulos, marcas, filtros, columnas, categorias
 
             {edicion && (
                 <div className="mb-4 rounded-xl border border-brand-200 bg-brand-50 px-4 py-3 text-sm text-brand-800">
-                    <span className="font-semibold">Modo edición:</span> doble clic en Precio o Costo para cambiarlo · Enter guarda · Tab pasa a la fila de
-                    abajo · Esc cancela. El costo se escribe en la moneda del proveedor (ej. USDT) o en pesos.
+                    <span className="font-semibold">Modo edición:</span>{' '}
+                    {contando && (
+                        <>
+                            tocá el Stock de una fila roja y escribí cuántos hay (o ✓ si está bien) · Enter guarda y pasa a la siguiente roja · Esc cancela.{' '}
+                        </>
+                    )}
+                    {puede_valores && (
+                        <>
+                            Doble clic en Precio o Costo para cambiarlo · Enter guarda · Tab pasa a la fila de abajo. El costo se escribe en la moneda del
+                            proveedor (ej. USDT) o en pesos.
+                        </>
+                    )}
                 </div>
             )}
 
             {/* Recuentos de stock abiertos: avance y acciones. */}
-            {recuentos?.abiertos.map((r) => (
-                <div key={r.id} className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm">
-                    <p className="text-amber-900">
-                        <span className="font-semibold">Recuento de {r.nombre} en curso:</span> {r.contados} de {r.total} contados
-                        {r.con_diferencia > 0 && ` · ${r.con_diferencia} con diferencia`}. Los productos en rojo piden la cantidad al venderlos.
-                    </p>
-                    <span className="flex flex-wrap gap-2">
-                        {puedeRecontar && (
-                            <>
-                                <button type="button" onClick={() => setRecorrido(r.id)} className={botonPrimario}>
-                                    Contar
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={() => router.post(route('panel.inventario.recuentos.cerrar', r.id), {}, { preserveScroll: true })}
-                                    className={botonSecundario}
-                                >
-                                    Cerrar recuento
-                                </button>
-                            </>
-                        )}
-                        {avatarActivo && (
-                            <button
-                                type="button"
-                                onClick={() => setEliminarRecuento(r)}
-                                className="rounded-lg border border-fuchsia-300 px-3 py-2 text-sm font-medium text-fuchsia-700 hover:bg-fuchsia-50"
-                            >
-                                Eliminar
-                            </button>
-                        )}
-                    </span>
-                </div>
-            ))}
+            {abiertos.map((r) => {
+                const avance = r.total > 0 ? Math.round((r.contados / r.total) * 100) : 0;
+                return (
+                    <div key={r.id} className="mb-4 space-y-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm">
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                            <p className="text-amber-900">
+                                <span className="font-semibold">Recuento de {r.nombre} en curso:</span> {r.contados} de {r.total} contados
+                                {r.con_diferencia > 0 && ` · ${r.con_diferencia} con diferencia`}. Los artículos en rojo piden la cantidad al venderlos.
+                            </p>
+                            <span className="flex flex-wrap gap-2">
+                                {puede_contar && (
+                                    <>
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setModo('detalles');
+                                                setEdicion(true);
+                                                setCelda(null);
+                                                if (filtros.recuento !== 'pendiente') {
+                                                    aplicar({ recuento: 'pendiente' });
+                                                }
+                                            }}
+                                            className={botonPrimario}
+                                        >
+                                            <Pencil className="size-4" aria-hidden="true" /> Contar en la tabla
+                                        </button>
+                                        <button type="button" onClick={() => setRecorrido(r.id)} className={botonSecundario}>
+                                            De a uno
+                                        </button>
+                                    </>
+                                )}
+                                {puedeRecontar && (
+                                    <button
+                                        type="button"
+                                        onClick={() => router.post(route('panel.inventario.recuentos.cerrar', r.id), {}, { preserveScroll: true })}
+                                        className={botonSecundario}
+                                    >
+                                        Cerrar recuento
+                                    </button>
+                                )}
+                                {avatarActivo && (
+                                    <button
+                                        type="button"
+                                        onClick={() => setEliminarRecuento(r)}
+                                        className="rounded-lg border border-fuchsia-300 px-3 py-2 text-sm font-medium text-fuchsia-700 hover:bg-fuchsia-50"
+                                    >
+                                        Eliminar
+                                    </button>
+                                )}
+                            </span>
+                        </div>
+                        <div
+                            className="h-2 overflow-hidden rounded-full bg-red-200"
+                            role="progressbar"
+                            aria-valuenow={avance}
+                            aria-valuemin={0}
+                            aria-valuemax={100}
+                            aria-label="Avance del recuento"
+                        >
+                            <div className="h-full rounded-full bg-green-500 transition-all" style={{ width: `${avance}%` }} />
+                        </div>
+                    </div>
+                );
+            })}
 
             <div id="listado-inventario" className="scroll-mt-20 rounded-2xl border border-gray-200 bg-white">
                 {/* Encabezado y filtros */}
@@ -449,7 +519,7 @@ export default function Index({ articulos, marcas, filtros, columnas, categorias
                             <p className="text-sm text-gray-500">{articulos.total} registros</p>
                         </div>
                         <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-                            {puede_valores && (
+                            {(puede_valores || contando) && (
                                 <button
                                     type="button"
                                     onClick={() => {
@@ -458,6 +528,7 @@ export default function Index({ articulos, marcas, filtros, columnas, categorias
                                         }
                                         setEdicion(!edicion);
                                         setCelda(null);
+                                        setCeldaConteo(null);
                                     }}
                                     aria-pressed={edicion}
                                     className={edicion ? botonPrimario : botonSecundario}
@@ -465,7 +536,7 @@ export default function Index({ articulos, marcas, filtros, columnas, categorias
                                     <Pencil className="size-4" aria-hidden="true" /> {edicion ? 'Salir de edición' : 'Modo edición'}
                                 </button>
                             )}
-                            {recuentos && puedeRecontar && (
+                            {recuentos && puedeRecontar && abiertos.length === 0 && (
                                 <button type="button" onClick={() => setNuevoRecuento(true)} className={botonSecundario}>
                                     <ClipboardCheck className="size-4" aria-hidden="true" /> Recuento
                                 </button>
@@ -474,6 +545,7 @@ export default function Index({ articulos, marcas, filtros, columnas, categorias
                             {planilla && <PlanillaClientes planilla={planilla} />}
                             <MenuInventario
                                 urlImportarHerramientas={puedeEditar ? route('panel.inventario.importar-herramientas') : null}
+                                urlEtiquetas={cajas?.etiquetas ?? null}
                                 urlNuevo={
                                     puedeEditar
                                         ? route('panel.inventario.create', {
@@ -561,6 +633,18 @@ export default function Index({ articulos, marcas, filtros, columnas, categorias
                                 <option value="sin_stock">Sin stock</option>
                                 <option value="inactivo">Inactivos</option>
                             </select>
+                            {abiertos.length > 0 && (
+                                <select
+                                    value={filtros.recuento ?? ''}
+                                    aria-label="Filtrar por recuento"
+                                    onChange={(e) => aplicar({ recuento: e.target.value as Filtros['recuento'] })}
+                                    className={inputFiltro}
+                                >
+                                    <option value="">Recuento: todos</option>
+                                    <option value="pendiente">Sin contar (rojo)</option>
+                                    <option value="contado">Contados (verde)</option>
+                                </select>
+                            )}
                             <select
                                 value={filtros.compatibilidad}
                                 aria-label="Filtrar por compatibilidades"
@@ -584,7 +668,7 @@ export default function Index({ articulos, marcas, filtros, columnas, categorias
                                 }}
                                 className={inputFiltro}
                             >
-                                {ORDENES.filter((o) => verPrecios || !o.valor.startsWith('precio')).map((o) => (
+                                {ORDENES.filter((o) => (verPrecios || !o.valor.startsWith('precio')) && (cajas !== null || !o.valor.startsWith('caja'))).map((o) => (
                                     <option key={o.valor} value={o.valor}>
                                         {o.texto}
                                     </option>
@@ -641,14 +725,14 @@ export default function Index({ articulos, marcas, filtros, columnas, categorias
                                     Fija a la izquierda para no perder el artículo al desplazar. */}
                                         <th className="sticky left-0 z-10 bg-gray-50 px-3 py-3 text-left text-xs font-medium whitespace-nowrap text-gray-500 sm:px-4">
                                             <span className="mr-3">Artículo</span>
-                                            {(['marca', 'modelo'] as const).map((o) => (
+                                            {(cajas ? (['caja', 'marca', 'modelo'] as const) : (['marca', 'modelo'] as const)).map((o) => (
                                                 <button
                                                     key={o}
                                                     type="button"
                                                     onClick={() => ordenarPor(o)}
                                                     className="mr-2 inline-flex items-center gap-1 font-normal hover:text-gray-700"
                                                 >
-                                                    {o === 'marca' ? 'marca' : 'modelo'}
+                                                    {o}
                                                     <span className="text-[10px]">{flecha(o)}</span>
                                                 </button>
                                             ))}
@@ -672,7 +756,8 @@ export default function Index({ articulos, marcas, filtros, columnas, categorias
                                     {articulos.data.map((original, fila) => ({ a: { ...original, ...(cambios[original.id] ? {
                                         precio: Number(cambios[original.id].precio ?? original.precio), costo: cambios[original.id].costo, ganancia: cambios[original.id].ganancia,
                                         ganancia_pct: cambios[original.id].ganancia_pct, costo_moneda: cambios[original.id].costo_moneda, costo_valor: cambios[original.id].costo_valor,
-                                        costo_proveedor: cambios[original.id].costo_proveedor, costo_aviso: cambios[original.id].aviso } : {}) }, fila })).map(({ a, fila }) => (
+                                        costo_proveedor: cambios[original.id].costo_proveedor, costo_aviso: cambios[original.id].aviso } : {}),
+                                        ...(conteos[original.id] ? { stock: conteos[original.id].stock, recuento: 'contado' as const, recuento_info: conteos[original.id].info } : {}) }, fila })).map(({ a, fila }) => (
                                         <tr key={a.id} className={`group hover:bg-gray-50 ${a.recuento ? FONDO_RECUENTO[a.recuento] : ''}`}>
                                             <td
                                                 className={`sticky left-0 z-10 px-3 py-3 break-words group-hover:bg-gray-50 sm:px-4 ${a.recuento ? `${FONDO_RECUENTO[a.recuento]} border-l-4 ${a.recuento === 'contado' ? 'border-green-500' : 'border-red-500'}` : 'bg-white'}`}
@@ -687,6 +772,15 @@ export default function Index({ articulos, marcas, filtros, columnas, categorias
                                                         className="size-11 shrink-0 rounded-lg border border-gray-200 object-cover"
                                                     />
                                                 )}
+                                                {/* Caja del estante donde está, a la izquierda del nombre. */}
+                                                {cajas && (
+                                                    <span
+                                                        title="Código de caja"
+                                                        className={`mt-0.5 w-[5.5rem] shrink-0 rounded px-1.5 py-0.5 text-center font-mono text-xs font-semibold ${a.codigo_caja ? 'bg-gray-900 text-white' : 'text-gray-300'}`}
+                                                    >
+                                                        {a.codigo_caja ?? '—'}
+                                                    </span>
+                                                )}
                                                 {/* Abre la ficha (no el formulario): subrayado punteado como pista. */}
                                                 <button
                                                     type="button"
@@ -698,6 +792,13 @@ export default function Index({ articulos, marcas, filtros, columnas, categorias
                                                     <NombreArticulo nombre={a.nombre} />
                                                 </button>
                                                 </div>
+                                                {/* Celular: el conteo va bajo el nombre (la columna Stock queda fuera de la pantalla). */}
+                                                {edicion && contando && a.recuento && (
+                                                    <div className="mt-2 flex items-center gap-3 sm:hidden">
+                                                        <span className="text-xs text-gray-500">Stock</span>
+                                                        {conteoDe(a, fila)}
+                                                    </div>
+                                                )}
                                             </td>
                                             {ver('modelos_tecnicos') && (
                                                 <td className="px-3 py-3 align-top text-xs text-gray-500 sm:px-4">
@@ -730,7 +831,7 @@ export default function Index({ articulos, marcas, filtros, columnas, categorias
                                             )}
                                             {ver('precio') && a.precio !== null && (
                                                 <td className="px-3 py-3 sm:px-4 text-right text-sm whitespace-nowrap text-gray-800 tabular-nums">
-                                                    {edicion ? (
+                                                    {edicion && puede_valores ? (
                                                         <CeldaEditable
                                                             campo="precio"
                                                             valor={String(a.precio)}
@@ -756,7 +857,7 @@ export default function Index({ articulos, marcas, filtros, columnas, categorias
                                             )}
                                             {ver('costo') && verCostos && (
                                                 <td className="px-3 py-3 text-right text-sm whitespace-nowrap text-gray-600 tabular-nums sm:px-4">
-                                                    {edicion ? (
+                                                    {edicion && puede_valores ? (
                                                         <CeldaEditable
                                                             campo="costo"
                                                             valor={a.costo_valor ?? null}
@@ -792,7 +893,13 @@ export default function Index({ articulos, marcas, filtros, columnas, categorias
                                                 </td>
                                             )}
                                             {ver('stock') && (
-                                                <td className="px-3 py-3 sm:px-4 text-right text-sm text-gray-800 tabular-nums">{a.stock}</td>
+                                                <td className="px-3 py-3 sm:px-4 text-right text-sm text-gray-800 tabular-nums">
+                                                    {edicion && contando && a.recuento && recuentoDe(a.categoria) ? (
+                                                        <span className="hidden sm:block">{conteoDe(a, fila)}</span>
+                                                    ) : (
+                                                        a.stock
+                                                    )}
+                                                </td>
                                             )}
                                             {ver('stock_minimo') && (
                                                 <td className="px-3 py-3 sm:px-4 text-right text-sm text-gray-500 tabular-nums">{a.stock_minimo}</td>
@@ -864,14 +971,7 @@ export default function Index({ articulos, marcas, filtros, columnas, categorias
             </div>
 
             {recorrido !== null && <ModoRecuento recuentoId={recorrido} avatarActivo={avatarActivo} onClose={() => setRecorrido(null)} />}
-            {nuevoRecuento && recuentos && (
-                <ModalNuevoRecuento
-                    categorias={recuentos.categorias}
-                    abiertas={recuentos.abiertos.map((r) => r.categoria)}
-                    inicial={filtros.categoria ?? ''}
-                    onClose={() => setNuevoRecuento(false)}
-                />
-            )}
+            {nuevoRecuento && recuentos && <ModalNuevoRecuento onClose={() => setNuevoRecuento(false)} />}
             {eliminarRecuento && <ModalEliminarRecuento recuento={eliminarRecuento} onClose={() => setEliminarRecuento(null)} />}
 
             <DetalleArticulo

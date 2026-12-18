@@ -70,23 +70,25 @@ test('la matriz de roles es la acordada y deniega por defecto', function () {
         // etapa 18 (pacta), etapa 22 (supervisa, asigna, trabaja, corrige datos y resuelve solicitudes) y caja etapa B
         // (retira, abre y cierra la caja del día y supervisa cierres y retiros), retiros propios desde «Cuenta desconocida»
         // divisas (crea y carga su valor en pesos), recuentos de stock, eliminar artículos, faltantes, plata apartada de módulos y
-        // personal (sueldos, horas trabajadas y su pago) y las cargas de stock de Clini.
+        // personal (sueldos, horas trabajadas y su pago), las cargas de stock de Clini y (diciembre de 2026) las compras de mercadería.
         ->and(collect($socio)->reject(fn ($c) => in_array($c, ['ordenes.pactar', 'ordenes.editar', 'ordenes.trabajar', 'ordenes.tomar',
-            'ordenes.asignar', 'ordenes.supervisar', 'solicitudes.resolver', 'caja.retirar', 'caja.cerrar', 'caja.supervisar', 'tesoreria.retiro_desconocida', 'divisas.editar', 'inventario.recuento', 'inventario.valores',
-            'inventario.eliminar', 'faltantes.gestionar', 'modulos.apartar', 'personal.gestionar', 'clini.usar'], true))->every(fn ($c) => Permisos::CAPACIDADES[$c][1] === 'ver'))->toBeTrue()
+            'ordenes.asignar', 'ordenes.supervisar', 'solicitudes.resolver', 'caja.retirar', 'caja.cerrar', 'caja.supervisar', 'tesoreria.retiro_desconocida', 'divisas.editar', 'inventario.recuento', 'inventario.contar', 'inventario.valores',
+            'inventario.eliminar', 'faltantes.gestionar', 'modulos.apartar', 'personal.gestionar', 'clini.usar', 'compras.registrar'], true))->every(fn ($c) => Permisos::CAPACIDADES[$c][1] === 'ver'))->toBeTrue()
+        ->and($socio)->toContain('compras.registrar')
         ->and($socio)->not->toContain('ventas.crear', 'cuentas.cobrar', 'ordenes.cobrar', 'ordenes.asignar_superior');
 
     $vendedor = Permisos::ROLES['vendedor'][2];
-    expect($vendedor)->toContain('ventas.crear', 'clientes.crear', 'ordenes.crear', 'inventario.ver')
-        ->not->toContain('inventario.editar', 'inventario.eliminar', 'modulos.apartar', 'ajustes.negocio', 'ajustes.sistema', 'ventas.anular', 'cuentas.anular', 'usuarios.administrar');
+    // Diciembre de 2026: el vendedor cuenta stock en el recuento, pero no lo abre ni lo cierra ni cambia precios o costos.
+    expect($vendedor)->toContain('ventas.crear', 'clientes.crear', 'ordenes.crear', 'inventario.ver', 'inventario.contar')
+        ->not->toContain('compras.registrar', 'inventario.recuento', 'inventario.valores', 'inventario.costos', 'inventario.editar', 'inventario.eliminar', 'modulos.apartar', 'ajustes.negocio', 'ajustes.sistema', 'ventas.anular', 'cuentas.anular', 'usuarios.administrar');
 
     $tecnico = Permisos::ROLES['tecnico'][2];
     expect($tecnico)->toContain('ordenes.ver', 'ordenes.trabajar', 'ordenes.importes', 'cotizaciones.crear', 'cotizaciones.aprobar')
-        ->not->toContain('inventario.precios', 'ordenes.entregar', 'inventario.eliminar', 'modulos.apartar', 'faltantes.gestionar', 'ventas.ver', 'ventas.crear', 'ordenes.cobrar', 'cuentas.ver', 'usuarios.administrar', 'clientes.ver');
+        ->not->toContain('inventario.precios', 'inventario.contar', 'ordenes.entregar', 'inventario.eliminar', 'modulos.apartar', 'faltantes.gestionar', 'ventas.ver', 'ventas.crear', 'ordenes.cobrar', 'cuentas.ver', 'usuarios.administrar', 'clientes.ver', 'compras.registrar');
 
     $asistente = Permisos::ROLES['asistente'][2];
     expect($asistente)->toContain('clientes.crear', 'ordenes.crear', 'ordenes.entregar')
-        ->not->toContain('ordenes.cobrar', 'inventario.ver', 'inventario.editar', 'cuentas.ver', 'ventas.ver', 'ventas.anular');
+        ->not->toContain('ordenes.cobrar', 'inventario.ver', 'inventario.contar', 'inventario.editar', 'cuentas.ver', 'ventas.ver', 'ventas.anular', 'compras.registrar');
 
     // Sin rol: nada. Rol desconocido guardado: nada.
     expect(Permisos::capacidades(e16Usuario(null)))->toBe([])
@@ -165,6 +167,9 @@ test('cada ruta del panel exige una capacidad, salvo una lista corta y revisada'
         'panel.preferencias.modo',
         // Sonido de las notificaciones: preferencia propia (no cambia cuáles recibe).
         'panel.preferencias.sonido',
+        // Novedades: cada uno ve las de su propia cuenta, filtradas por sus capacidades, y las marca vistas en sus
+        // preferencias (no da permisos). Activarlas exige ajustes.sistema. Ver NovedadesTest.
+        'panel.novedades', 'panel.novedades.vistas',
         // Vista de trabajo: el controlador acepta solo el rol propio y los inferiores habilitados.
         'panel.vista-previa-rol', 'panel.preferencias.vista-botones',
         // Reseteo de datos: el controlador exige el rol admin_programador sin vista previa
@@ -172,6 +177,8 @@ test('cada ruta del panel exige una capacidad, salvo una lista corta y revisada'
         'panel.reseteo.index', 'panel.reseteo.ejecutar',
         // Local cerrado: por el mismo motivo, el controlador exige rol socio o Programador. Ver LocalCerradoTest.
         'panel.ajustes.local',
+        // Límite de estrellas del taller: el controlador exige el rol Programador. Ver EstrellasTallerTest.
+        'panel.ajustes.estrellas',
         // MODO AVATAR: por el mismo motivo, el controlador exige el rol Programador y el interruptor encendido
         // en cada acción. Ver ModoAvatarTest, que recorre todas con los demás roles.
         'panel.preferencias.avatar', 'panel.avatar.index', 'panel.avatar.show', 'panel.avatar.editar', 'panel.avatar.estado', 'panel.avatar.importe',

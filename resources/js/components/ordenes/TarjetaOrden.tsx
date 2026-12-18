@@ -10,6 +10,7 @@ import { useState } from 'react';
 import { route } from 'ziggy-js';
 import { botonPrimario } from '@/components/clientes/ui';
 import RelojOrden from '@/components/ordenes/RelojOrden';
+import { BotonEstrella, ListaEstrellas } from '@/components/ordenes/Estrellas';
 import { AvisoPausa, BotonLiberar, ClienteInformadoControl } from '@/components/ordenes/Seguimiento';
 import { usePuede } from '@/lib/permisos';
 import type { TarjetaOrden as Tarjeta } from '@/types/tablero';
@@ -88,8 +89,16 @@ export default function TarjetaOrden({ t, puedeTomar = false }: { t: Tarjeta; pu
                 >
                     {t.numero}
                 </Link>
-                {t.prioridad !== 'normal' && <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${p.etiqueta}`}>{p.texto}</span>}
+                <span className="flex items-center gap-1">
+                    {t.prioridad !== 'normal' && <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${p.etiqueta}`}>{p.texto}</span>}
+                    {t.estrellas && t.sector !== 'entregados' && <BotonEstrella ordenId={t.id} numero={t.numero} estrellas={t.estrellas} compacto />}
+                </span>
             </header>
+            {t.estrellas && t.estrellas.length > 0 && (
+                <div className="mt-1">
+                    <ListaEstrellas estrellas={t.estrellas} />
+                </div>
+            )}
             {/* P01: qué es la orden para el taller (autorizada o no, espera, lista…) y su urgencia. */}
             {(t.etiqueta || lista || entregada) && (
                 <p className="mt-1 flex flex-wrap items-center gap-1.5 text-xs">
