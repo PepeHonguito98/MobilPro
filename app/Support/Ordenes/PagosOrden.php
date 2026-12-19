@@ -2,6 +2,7 @@
 
 namespace App\Support\Ordenes;
 
+use App\Models\Cliente;
 use App\Models\MedioPago;
 use App\Models\OrdenCotizacion;
 use App\Models\OrdenPago;
@@ -9,11 +10,13 @@ use App\Models\OrdenReparacion;
 use App\Models\User;
 use App\Support\Actividad\EventosNegocio;
 use App\Support\Actividad\RegistroActividad;
+use App\Support\Clientes\Billetera;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
 use App\Support\Clientes\Excedente;
 use App\Support\Esquema\Correcciones;
 use App\Support\Finanzas\Caja;
+use App\Support\Ventas\RegistroVentas;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -52,7 +55,9 @@ final class PagosOrden
             throw ValidationException::withMessages(['importe' => 'Escribí el importe del pago.']);
         }
         foreach ($lista as $p) {
-            Caja::exigirMedio($p['medio'] ?? null);
+            if (($p['medio'] ?? null) !== RegistroVentas::MEDIO_SALDO) {
+                Caja::exigirMedio($p['medio'] ?? null);
+            }
             if (! is_string($p['importe'] ?? null) || ! preg_match('/^\d{1,12}\.\d{2}$/', $p['importe']) || ! Dinero::esPositivo($p['importe'])) {
                 throw ValidationException::withMessages(['importe' => 'Escribí un importe válido.']);
             }
@@ -74,6 +79,7 @@ final class PagosOrden
                 throw ValidationException::withMessages(['importe' => 'Para registrar una seña o un pago, la orden necesita un importe de referencia: precio informado, cotización o autorización.']);
             }
             $suma = array_reduce($lista, fn ($s, $p) => Dinero::sumar($s, $p['importe']), '0.00');
+            self::exigirBilletera($orden, $lista, $suma, $r['saldo'], $migrada, $excedente);
             // Pago mayor que el saldo: el usuario elige vuelto o a cuenta del cliente (Excedente).
             $reparto = ['pagos' => $lista, 'excedente' => '0.00', 'vuelto' => '0.00', 'a_cuenta' => []];
             if (Dinero::comparar($suma, $r['saldo']) > 0 && $excedente === Excedente::CORREGIR_PRECIO) {
@@ -105,6 +111,11 @@ final class PagosOrden
             $concepto = OrdenPago::TIPOS[$tipo]." {$orden->numero}";
             $registrados = [];
             foreach ($lista as $i => $p) {
+                if ($p['medio'] === RegistroVentas::MEDIO_SALDO) {
+                    $registrados[] = self::pagarConBilletera($orden, $tipo, $p['importe'], $usuario, $operacion, $observaciones, $token !== null ? $token.($i > 0 ? ':'.$i : '') : null);
+
+                    continue;
+                }
                 $porcentaje = $migrada ? Dinero::normalizar((string) (MedioPago::query()->where('clave', $p['medio'])->value('recargo_porcentaje') ?? '0')) : '0.00';
                 $recargo = Dinero::esPositivo($porcentaje) ? Dinero::prorratear($p['importe'], $porcentaje, '100') : '0.00';
                 $total = Dinero::sumar($p['importe'], $recargo);
@@ -144,6 +155,51 @@ final class PagosOrden
 
             return $registrados;
         });
+    }
+
+    /**
+     * Pago con la billetera del cliente: no más que la billetera; si sobra, solo «usar menos billetera» o vuelto.
+     *
+     * @param  list<array{medio: string, importe: string}>  $lista
+     */
+    private static function exigirBilletera(OrdenReparacion $orden, array $lista, string $suma, string $saldoOrden, bool $migrada, ?string $excedente): void
+    {
+        $usa = array_reduce(array_filter($lista, fn ($p) => $p['medio'] === RegistroVentas::MEDIO_SALDO), fn ($s, $p) => Dinero::sumar($s, $p['importe']), '0.00');
+        if (! Dinero::esPositivo($usa)) {
+            return;
+        }
+        if (! $migrada || $orden->cliente === null) {
+            throw ValidationException::withMessages(['importe' => 'La billetera del cliente no se puede usar en esta orden.']);
+        }
+        // Pago de más con billetera: o se usa menos billetera o se da vuelto (Excedente::repartir lo aplica).
+        if (Dinero::comparar($suma, $saldoOrden) > 0 && ! in_array($excedente, [Excedente::MENOS_BILLETERA, Excedente::VUELTO], true)) {
+            throw ValidationException::withMessages(['importe' => 'El pago supera el saldo de la orden ('.Dinero::formatear($saldoOrden).'): elegí usar menos de la billetera o dar el vuelto.']);
+        }
+        // Con el cliente bloqueado: dos pagos a la vez no usan la misma plata.
+        Cliente::query()->whereKey($orden->cliente_id)->lockForUpdate()->first();
+        $disponible = Billetera::disponible($orden->cliente_id);
+        if (Dinero::comparar($usa, $disponible) > 0) {
+            throw ValidationException::withMessages(['importe' => 'El cliente tiene '.Dinero::formatear($disponible).' en su billetera.']);
+        }
+    }
+
+    /**
+     * Par «aplicacion» como en las ventas (RegistroVentas::aplicarCredito): + en la orden (la da por pagada) y − en el
+     * pago (consume la billetera). No pasa por la caja ni lleva recargo.
+     */
+    private static function pagarConBilletera(OrdenReparacion $orden, string $tipo, string $importe, User $usuario, ?string $operacion, ?string $observaciones, ?string $token): OrdenPago
+    {
+        $mas = CuentaCorriente::aplicacion($orden->cliente, $importe, 1, "Billetera aplicada a la orden {$orden->numero}", $usuario, $orden);
+        $pago = OrdenPago::create([
+            'orden_id' => $orden->id, 'tipo' => $tipo, 'medio' => RegistroVentas::MEDIO_SALDO, 'importe' => $importe,
+            'recargo_porcentaje' => '0.00', 'recargo_importe' => '0.00', 'total_cobrado' => $importe, 'operacion' => $operacion,
+            'cliente_movimiento_id' => $mas->id, 'recargo_movimiento_id' => null, 'user_id' => $usuario->id,
+            'fecha' => now(), 'observaciones' => ($o = trim((string) $observaciones)) !== '' ? mb_substr($o, 0, 255) : null, 'token' => $token,
+        ]);
+        CuentaCorriente::aplicacion($orden->cliente, $importe, -1, "Billetera: usada en la orden {$orden->numero}", $usuario, $pago);
+        EventosNegocio::pagoRegistrado($orden, $importe, RegistroVentas::MEDIO_SALDO, $usuario);
+
+        return $pago;
     }
 
     /** ¿Se puede corregir el precio al entregar? Con el precio ya aprobado y sin un reingreso por garantía abierto. */

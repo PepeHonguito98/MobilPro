@@ -13,9 +13,11 @@ use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
 use App\Support\Demo\ModoDemo;
 use App\Support\Esquema\P01Complemento;
+use App\Support\Esquema\StockProveedores;
 use App\Support\Finanzas\Caja;
 use App\Support\Finanzas\Costos;
 use App\Support\Inventario\Stock;
+use App\Support\Proveedores\CostosProveedor;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -68,21 +70,28 @@ final class TallerOrden
 
         return DB::transaction(function () use ($orden, $datos, $usuario) {
             $articulo = isset($datos['articulo_inventario_id']) ? ArticuloInventario::findOrFail($datos['articulo_inventario_id']) : null;
+            // Stock por proveedor: si el artículo tiene el proveedor elegido, el repuesto sale de su stock con su precio
+            // y su costo. Sin elegir (o con uno que el artículo no tiene), como siempre: el orden de descuento.
+            $vinculo = $articulo !== null && ! empty($datos['proveedor_id']) && StockProveedores::migrada()
+                ? DB::table('articulo_proveedor')->where('articulo_inventario_id', $articulo->id)->where('proveedor_id', (int) $datos['proveedor_id'])->first(['proveedor_id', 'precio_venta'])
+                : null;
+            $costoProveedor = $vinculo !== null ? (CostosProveedor::porProveedor([$articulo->id])[$articulo->id][(int) $vinculo->proveedor_id]['pesos'] ?? null) : null;
             $repuesto = $orden->repuestos()->create([
                 'articulo_inventario_id' => $articulo?->id,
                 'descripcion' => $articulo ? Stock::nombre($articulo) : $datos['descripcion'],
                 'cantidad' => $datos['cantidad'],
-                'precio_unitario' => $articulo?->getRawOriginal('precio_venta'),
+                'precio_unitario' => $vinculo?->precio_venta ?? $articulo?->getRawOriginal('precio_venta'),
                 // Etapa 19C: costo de ese momento (null si no tiene costo registrado). Libre: el costo indicado.
                 // Compra con un retiro de caja: el costo real de esa compra (costo_compra; no viene de formularios).
-                'costo_unitario' => $articulo ? ($datos['costo_compra'] ?? Costos::actual('articulo', $articulo->id)) : ($datos['costo'] ?? null),
+                'costo_unitario' => $articulo ? ($datos['costo_compra'] ?? $costoProveedor ?? Costos::actual('articulo', $articulo->id)) : ($datos['costo'] ?? null),
                 'estado' => ! empty($datos['prueba']) ? 'prueba' : 'usado',
                 'user_id' => $usuario->id,
                 ...self::conProveedor($datos['proveedor_id'] ?? null),
             ]);
             if ($articulo) {
                 Stock::mover($articulo, -$datos['cantidad'], 'uso_reparacion', $repuesto, $usuario,
-                    "Orden {$orden->numero}".($repuesto->estado === 'prueba' ? ' (prueba)' : ''), 'articulo_inventario_id');
+                    "Orden {$orden->numero}".($repuesto->estado === 'prueba' ? ' (prueba)' : ''), 'articulo_inventario_id',
+                    $vinculo !== null ? (int) $vinculo->proveedor_id : Stock::AUTOMATICO);
             }
 
             return $repuesto;
@@ -187,8 +196,9 @@ final class TallerOrden
             $repuesto = self::bloquear($repuesto, ['usado', 'prueba'], 'motivo', 'Este repuesto ya fue devuelto o dado de baja.');
             $repuesto->update(['estado' => 'devuelto', 'devuelto_por' => $usuario->id, 'devuelto_at' => now(), 'motivo_devolucion' => $motivo]);
             if ($repuesto->articulo_inventario_id) {
-                Stock::mover(ArticuloInventario::findOrFail($repuesto->articulo_inventario_id), $repuesto->cantidad, 'devolucion_reparacion', $repuesto, $usuario,
-                    "Orden {$repuesto->orden->numero}".($motivo !== null ? ": {$motivo}" : ''), 'motivo');
+                $articulo = ArticuloInventario::findOrFail($repuesto->articulo_inventario_id);
+                Stock::mover($articulo, $repuesto->cantidad, 'devolucion_reparacion', $repuesto, $usuario,
+                    "Orden {$repuesto->orden->numero}".($motivo !== null ? ": {$motivo}" : ''), 'motivo', deshace: Stock::originales($articulo, $repuesto, ['uso_reparacion']));
             }
         });
     }

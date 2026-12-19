@@ -16,7 +16,8 @@ import type { ReactNode } from 'react';
 import { useState } from 'react';
 import { route } from 'ziggy-js';
 import { AvisoExito, botonPrimario, inputClase } from '@/components/clientes/ui';
-import BuscadorOrdenes from '@/components/ordenes/BuscadorOrdenes';
+import BuscadorOrdenes, { CAMPOS_BUSQUEDA } from '@/components/ordenes/BuscadorOrdenes';
+import type { CampoBusqueda } from '@/components/ordenes/BuscadorOrdenes';
 import FiltroFallas, { fallasMarcadas } from '@/components/ordenes/FiltroFallas';
 import type { OpcionesFallas } from '@/components/ordenes/FiltroFallas';
 import { AvisoPausa, BotonLiberar, ClienteInformadoControl } from '@/components/ordenes/Seguimiento';
@@ -34,6 +35,8 @@ import type { IndicadorOrdenes, OrdenFila } from '@/types/operaciones';
 
 type Filtros = {
     buscar: string;
+    /** Dónde buscar; «todo» por defecto. */
+    campo: CampoBusqueda;
     estado: string;
     vista: 'abiertas' | 'atrasadas' | 'todas';
     tecnico: string;
@@ -90,7 +93,7 @@ export default function Index({
         const params = { ...filtros, page: 1, ...cambios };
         const limpios = Object.fromEntries(
             Object.entries(params).filter(
-                ([k, v]) => v !== '' && v !== null && !(k === 'vista' && v === 'abiertas') && !(k === 'orden' && v === 'atencion'),
+                ([k, v]) => v !== '' && v !== null && !(k === 'vista' && v === 'abiertas') && !(k === 'orden' && v === 'atencion') && !(k === 'campo' && v === 'todo'),
             ),
         );
         // Cambiar solo de página no recalcula indicadores ni accesos: se piden solo las órdenes.
@@ -125,13 +128,22 @@ export default function Index({
     // Con un filtro puesto, la búsqueda se hace dentro de ese filtro: se avisa y se puede quitar.
     const acotada = FILTROS_PLEGABLES.some((k) => filtros[k] !== '') || filtros.vista === 'atrasadas' || filtros.grupo !== '' || !!filtros.cargo || filtros.fallas !== '' || filtros.trabajos !== '';
     const buscando = filtros.buscar !== '';
+    const campoElegido = CAMPOS_BUSQUEDA.find((c) => c.valor === filtros.campo);
+    const dondeSeBusco = campoElegido && campoElegido.valor !== 'todo' ? ` (buscando por ${campoElegido.texto.toLowerCase()})` : '';
     const marcadas = fallasMarcadas(filtros, opciones_fallas);
 
     return (
         <AdminLayout title="Órdenes de reparación">
             <AvisoExito />
 
-            <BuscadorOrdenes valor={buscar} onCambiar={setBuscar} onBuscar={() => aplicar({ buscar })} />
+            <BuscadorOrdenes
+                valor={buscar}
+                campo={filtros.campo ?? 'todo'}
+                // Con texto escrito, cambiar dónde buscar vuelve a buscar.
+                onCampo={(campo) => aplicar({ buscar, campo })}
+                onCambiar={setBuscar}
+                onBuscar={() => aplicar({ buscar })}
+            />
 
             {/* Cuatro indicadores: cada uno lleva al listado de su grupo. Al buscar dejan lugar a los resultados. */}
             <div hidden={buscando} className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -341,7 +353,11 @@ export default function Index({
                 <VistaRegistros
                     modo={modo}
                     registros={registros}
-                    vacio={filtros.buscar ? `Ninguna orden coincide con «${filtros.buscar}».` : 'No hay órdenes con estos filtros.'}
+                    vacio={
+                        filtros.buscar
+                            ? `Ninguna orden coincide con «${filtros.buscar}»${dondeSeBusco}.`
+                            : 'No hay órdenes con estos filtros.'
+                    }
                     mosaico={(i) => <TarjetaOrden o={ordenes.data[i]} />}
                     detalles={<TablaOrdenes ordenes={ordenes.data} />}
                 />

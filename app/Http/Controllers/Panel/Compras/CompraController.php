@@ -16,11 +16,15 @@ use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
 use App\Support\Esquema\P01Complemento;
 use App\Support\Esquema\Pedidos as EsquemaPedidos;
+use App\Support\Esquema\ProveedoresMoneda;
+use App\Support\Esquema\StockProveedores;
 use App\Support\Finanzas\Costos;
+use App\Support\Finanzas\Divisas;
 use App\Support\Finanzas\Tesoreria;
 use App\Support\Impuestos\Desglose;
 use App\Support\Inventario\AltaArticulo;
 use App\Support\Inventario\Stock;
+use App\Support\Permisos\DatosEconomicos;
 use App\Support\Tesoreria\Compras;
 use App\Support\Ventas\Pedidos;
 use Illuminate\Http\JsonResponse;
@@ -107,7 +111,9 @@ class CompraController extends Controller
         return Inertia::render('Compras/Create', [
             'opciones' => [
                 'comprobantes' => collect(ProveedorMovimiento::COMPROBANTES)->map(fn ($t, $v) => ['valor' => $v, 'texto' => $t])->values(),
-                'medios' => collect(MedioPago::opciones())->map(fn ($t, $v) => ['valor' => $v, 'texto' => $t])->values(),
+                // Primero «con la caja del día» (efectivo de hoy, figura en el cierre); después cada medio.
+                'medios' => collect([Tesoreria::PAGAR_CON_CAJA => 'Sí, con el efectivo de la caja del día'] + MedioPago::opciones())
+                    ->map(fn ($t, $v) => ['valor' => $v, 'texto' => $t])->values(),
             ],
             'ahora' => now(CuentaCorriente::ZONA)->format('Y-m-d\TH:i'),
             'alicuotas' => Desglose::opciones(),
@@ -135,6 +141,7 @@ class CompraController extends Controller
             'lineas.*.descripcion' => ['nullable', 'string', 'max:120'],
             'lineas.*.cantidad' => ['required', 'integer', 'min:1', 'max:100000'],
             'lineas.*.costo_unitario' => ['required', 'string', 'max:20'],
+            'lineas.*.precio_venta' => ['nullable', 'string', 'max:20'],
             'ingresar_stock' => ['boolean'],
             'pagar_ahora' => ['nullable', 'string', 'max:30'],
         ] + Desglose::REGLAS, ['proveedor_id.required' => 'Elegí el proveedor.', 'importe.required' => 'Indicá el importe total.']);
@@ -167,6 +174,30 @@ class CompraController extends Controller
         return redirect()->route('panel.compras.index')->with('success', $texto.(! empty($d['ingresar_stock']) && ($d['lineas'] ?? []) !== [] ? ' Los ítems entraron al stock.' : '').' Compra #'.$compra->id.'.');
     }
 
+    /**
+     * Precio de venta y costo de unos artículos con un proveedor, para completar las líneas de la compra.
+     * Precio solo con «inventario.precios» y costo solo con «inventario.costos» (DatosEconomicos).
+     */
+    public function preciosProveedor(Request $request): JsonResponse
+    {
+        $d = $request->validate(['proveedor_id' => ['required', 'integer'], 'articulos' => ['required', 'array', 'max:50'], 'articulos.*' => ['integer']]);
+        if (! StockProveedores::migrada()) {
+            return response()->json([]);
+        }
+        $verPrecios = DatosEconomicos::mostrarPrecios($request->user());
+        $verCostos = DatosEconomicos::mostrarCostos($request->user());
+        $moneda = ProveedoresMoneda::migrada() ? DB::table('proveedores')->where('id', $d['proveedor_id'])->value('moneda') : null;
+        $enPesos = $moneda === null || $moneda === '' || $moneda === Divisas::PRINCIPAL;
+        $filas = DB::table('articulo_proveedor')->where('proveedor_id', $d['proveedor_id'])->whereIn('articulo_inventario_id', $d['articulos'])
+            ->get(['articulo_inventario_id', 'precio_venta', 'coste_usdt']);
+
+        return response()->json($filas->mapWithKeys(fn ($f) => [(int) $f->articulo_inventario_id => [
+            'precio' => $verPrecios && $f->precio_venta !== null ? Dinero::normalizar((string) $f->precio_venta) : null,
+            // El costo se carga en pesos: solo se sugiere si el proveedor trabaja en pesos.
+            'costo' => $verCostos && $enPesos && $f->coste_usdt !== null ? Dinero::normalizar((string) $f->coste_usdt) : null,
+        ]]));
+    }
+
     /** Alta rápida de un artículo desde Nueva compra (nace con stock 0: lo suma la compra). */
     public function articuloNuevo(ArticuloInventarioRequest $request): JsonResponse
     {
@@ -189,7 +220,21 @@ class CompraController extends Controller
     {
         return ['id' => $pedido->id, 'numero' => $pedido->numero, 'cliente' => $pedido->cliente?->nombreCompleto() ?? '',
             'lineas' => $pedido->items->filter(fn ($i) => $i->reservado < $i->cantidad)
-                ->map(fn ($i) => ['tipo' => 'articulo', 'id' => $i->articulo_inventario_id, 'descripcion' => $i->descripcion, 'cantidad' => $i->cantidad - $i->reservado])->values()->all()];
+                ->map(fn ($i) => ['tipo' => 'articulo', 'id' => $i->articulo_inventario_id, 'descripcion' => $i->descripcion, 'cantidad' => $i->cantidad - $i->reservado])->values()->all(),
+            // Si todo lo que falta es del mismo proveedor elegido en el pedido, la compra arranca con él.
+            'proveedor' => self::proveedorDelPedido($pedido)];
+    }
+
+    /** @return array{id: int, nombre: string}|null */
+    private static function proveedorDelPedido(Pedido $pedido): ?array
+    {
+        $ids = $pedido->items->filter(fn ($i) => $i->reservado < $i->cantidad)->map(fn ($i) => $i->proveedor_id ?? null)->unique()->values();
+        if ($ids->count() !== 1 || $ids[0] === null) {
+            return null;
+        }
+        $p = Proveedor::query()->find($ids[0], ['id', 'nombre']);
+
+        return $p === null ? null : ['id' => $p->id, 'nombre' => $p->nombre];
     }
 
     private static function fecha(mixed $valor): string

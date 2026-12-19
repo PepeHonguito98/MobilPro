@@ -9,6 +9,7 @@ use App\Models\ClienteContacto;
 use App\Models\ClienteDatosFiscales;
 use App\Models\ClienteMovimiento;
 use App\Models\MedioPago;
+use App\Support\Clientes\Billetera;
 use App\Support\Clientes\CategoriaCliente;
 use App\Support\Clientes\Contactos;
 use App\Support\Clientes\CuentaCorriente;
@@ -74,6 +75,8 @@ class ClienteController extends Controller
                 'nombre_completo' => $c->nombreCompleto(),
                 'contacto' => $c->contactoPrincipal ? Contactos::paraMostrar($c->contactoPrincipal) : null,
                 'cuenta' => $verCuentas ? CuentaCorriente::resumen($c->saldo, (int) $c->cantidad_movimientos) : null,
+                // Separada: a favor y lo que debe (solo si tiene movimientos).
+                'billetera' => $verCuentas && (int) $c->cantidad_movimientos > 0 ? Billetera::resumen($c->id) : null,
                 'dado_de_baja' => $c->trashed(),
             ]);
 
@@ -141,6 +144,8 @@ class ClienteController extends Controller
             'fiscal' => $cliente->datosFiscales ? self::fiscalParaMostrar($cliente->datosFiscales) : null,
             // Etapa 16A: la cuenta corriente solo con "cuentas.ver".
             'cuenta' => VistaPreviaRol::muestra($request->user(), 'cuentas.ver') ? CuentaCorriente::resumenDe($cliente) : null,
+            // Billetera: dinero a favor para pagar, con lo pendiente y las señas aparte.
+            'billetera' => VistaPreviaRol::muestra($request->user(), 'cuentas.ver') ? Billetera::de($cliente->id) : null,
             'movimientos' => VistaPreviaRol::muestra($request->user(), 'cuentas.ver') ? CuentaCorriente::historial($cliente, $filtros) : null,
             'filtros' => $filtros,
             'ahora' => now(CuentaCorriente::ZONA)->format('Y-m-d\TH:i'),

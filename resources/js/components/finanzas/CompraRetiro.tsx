@@ -18,6 +18,7 @@ import type { ProveedorElegido } from '@/components/ordenes/SelectorProveedor';
 import BuscadorProducto from '@/components/operaciones/BuscadorProducto';
 import { enviarJson } from '@/lib/http';
 import { soloImporte } from '@/lib/importe';
+import { usePuede } from '@/lib/permisos';
 import { moneda } from '@/types/clientes';
 import type { DispositivoOpcion, MarcaOpcion } from '@/types/inventario';
 
@@ -31,11 +32,13 @@ type Linea = {
     orden_id: string;
     prueba: boolean;
     proveedor: ProveedorElegido | null;
+    /** Precio de venta con ese proveedor (vacío = no se cambia). Solo con «inventario.valores». */
+    precio_venta: string;
 };
 
 const CATEGORIAS_LIBRES = ['insumo', 'accesorio', 'otro'];
 
-const lineaVacia = (): Linea => ({ articulo: null, cantidad: '1', importe: '', orden_id: '', prueba: false, proveedor: null });
+const lineaVacia = (): Linea => ({ articulo: null, cantidad: '1', importe: '', orden_id: '', prueba: false, proveedor: null, precio_venta: '' });
 
 export default function ModalCompraRetiro({
     retiro,
@@ -57,8 +60,9 @@ export default function ModalCompraRetiro({
     const [lineas, setLineas] = useState<Linea[]>([lineaVacia()]);
     const [altaEn, setAltaEn] = useState<number | null>(null);
     const [vuelto, setVuelto] = useState('');
+    const cambiaPrecios = usePuede()('inventario.valores');
     const form = useForm<{
-        lineas: { articulo_inventario_id: number | null; cantidad: string; importe: string; orden_id: string | null; prueba: boolean; proveedor_id: number | null }[];
+        lineas: { articulo_inventario_id: number | null; cantidad: string; importe: string; orden_id: string | null; prueba: boolean; proveedor_id: number | null; precio_venta: string }[];
         vuelto: string;
     }>({ lineas: [], vuelto: '' });
     const errores = form.errors as Record<string, string>;
@@ -78,6 +82,7 @@ export default function ModalCompraRetiro({
                 orden_id: l.orden_id === '' ? null : l.orden_id,
                 prueba: l.orden_id !== '' && l.prueba,
                 proveedor_id: l.proveedor?.id ?? null,
+                precio_venta: cambiaPrecios ? l.precio_venta : '',
             })),
             vuelto,
         }));
@@ -155,6 +160,17 @@ export default function ModalCompraRetiro({
                             <Campo label="Pagado (total)">
                                 <input inputMode="decimal" value={l.importe} onChange={(e) => cambiar(i, { importe: soloImporte(e.target.value) })} className={inputClase} />
                             </Campo>
+                            {cambiaPrecios && l.orden_id === '' && (
+                                <Campo label="Precio de venta (opcional)" error={errores[`lineas.${i}.precio_venta`]}>
+                                    <input
+                                        inputMode="decimal"
+                                        value={l.precio_venta}
+                                        placeholder="Sin cambiar"
+                                        onChange={(e) => cambiar(i, { precio_venta: soloImporte(e.target.value) })}
+                                        className={inputClase}
+                                    />
+                                </Campo>
+                            )}
                             {ordenes.length > 0 && (
                                 <Campo label="¿Para una orden?">
                                     <select value={l.orden_id} onChange={(e) => cambiar(i, { orden_id: e.target.value })} className={inputClase}>

@@ -8,6 +8,8 @@ import type { FormEvent } from 'react';
 import { PackageCheck } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { route } from 'ziggy-js';
+import BilleteraCliente, { armarConBilletera, MEDIO_BILLETERA, useBilletera } from '@/components/clientes/BilleteraCliente';
+import type { DatosBilletera } from '@/components/clientes/BilleteraCliente';
 import { Campo, Modal, botonPrimario, botonSecundario, inputClase } from '@/components/clientes/ui';
 import AvisoMargen from '@/components/finanzas/AvisoMargen';
 import LineasPago, { textoCuenta } from '@/components/finanzas/LineasPago';
@@ -20,7 +22,7 @@ import { ResumenConfirmacion, ResumenPagosPanel, filasOrden, nuevoToken, useEnvi
 import { usePuede } from '@/lib/permisos';
 import { moneda } from '@/types/clientes';
 import { centavos } from '@/types/operaciones';
-import type { OpcionesOrden, OrdenDetalle, Totales } from '@/types/operaciones';
+import type { OpcionesOrden, OrdenDetalle, ResumenPagos, Totales } from '@/types/operaciones';
 import { soloImporte } from '@/lib/importe';
 
 /** Etapa 16B: sin "ordenes.importes" los totales llegan en null; los modales de cobro no se abren. */
@@ -113,6 +115,53 @@ function Resumen({ label, valor, clase = '' }: { label: string; valor: string; c
 }
 
 /** «15.000,50» → 15000.5 (para la vista previa; el servidor vuelve a calcular todo). */
+/** Medios de cobro y, si el cliente tiene dinero a favor, su billetera (Laravel vuelve a controlar el disponible). */
+function conBilletera(medios: { valor: string; texto: string }[], billetera: DatosBilletera | null): { valor: string; texto: string }[] {
+    return billetera && Number(billetera.billetera) > 0 ? [...medios, { valor: 'saldo', texto: `Billetera (${moneda(billetera.billetera)})` }] : medios;
+}
+
+/**
+ * La billetera en el cobro de la orden, igual que en Nueva venta: el botón arma el pago con la billetera (y el resto en
+ * efectivo) y elegir «Billetera» como medio completa el importe. aCobrar en centavos.
+ */
+function usoBilletera(billetera: DatosBilletera | null, aCobrar: number, setLineas: (l: LineaPago[]) => void) {
+    const disponible = billetera ? centavos(billetera.billetera) : 0;
+    const aCentavos = (t: string) => Math.round(aNumero(t) * 100);
+    const alElegirMedio = (lista: LineaPago[], i: number, medio: string) =>
+        medio === MEDIO_BILLETERA && disponible > 0 ? armarConBilletera(lista, i, disponible, aCobrar, aCentavos) : null;
+    const accion =
+        disponible > 0 && aCobrar <= 0 ? (
+            <span className="text-sm font-medium text-gray-600">Nada que cobrar: la orden ya está pagada</span>
+        ) : disponible > 0 ? (
+            <button
+                type="button"
+                onClick={() => setLineas(armarConBilletera([{ medio: MEDIO_BILLETERA, importe: '' }], 0, disponible, aCobrar, aCentavos))}
+                className={botonPrimario}
+            >
+                Usar billetera para pagar
+            </button>
+        ) : undefined;
+    return { alElegirMedio, accion };
+}
+
+/** Orden sin nada pendiente: lo dice, con lo cobrado, en lugar de mostrar «$ 0» y un botón apagado. */
+function AvisoSinCobro({ resumen, reingreso }: { resumen: ResumenPagos | null | undefined; reingreso: boolean }) {
+    const pagada = !!resumen && centavos(resumen.pagado) > 0;
+    return (
+        <div role="status" className="rounded-lg border border-green-200 bg-green-50 px-3 py-2">
+            <p className="text-sm font-medium text-green-800">
+                {pagada ? '✓ Esta orden ya está pagada: no hay nada que cobrar.' : 'No hay nada que cobrar en esta orden.'}
+            </p>
+            {pagada && resumen?.total != null && (
+                <p className="text-xs text-green-700">
+                    Cobrado {moneda(resumen.pagado)} de {moneda(resumen.total)}
+                </p>
+            )}
+            {reingreso && <p className="text-xs text-green-700">Reingreso por garantía: sin cargo nuevo.</p>}
+        </div>
+    );
+}
+
 function aNumero(v: string): number {
     const t = v.trim().replace(/\s/g, '');
     const n = /^\d{1,3}(\.\d{3})+(,\d{1,2})?$/.test(t) ? t.replace(/\./g, '').replace(',', '.') : t.replace(',', '.');
@@ -141,6 +190,9 @@ function ModalPago({ orden, opciones, onClose }: { orden: OrdenDetalle; opciones
     });
     const [revisando, setRevisando] = useState(false);
     const envio = useEnvioUnico();
+    const billetera = useBilletera(orden.cliente_id);
+    const medios = conBilletera(opciones.medios_pago, billetera);
+    const conBilleteraUso = usoBilletera(billetera, centavos(saldo), (l) => setData('pagos', l));
     const recargos = opciones.recargos_medios ?? {};
     const lineas = data.pagos.map((p) => {
         const importe = aNumero(p.importe);
@@ -153,8 +205,9 @@ function ModalPago({ orden, opciones, onClose }: { orden: OrdenDetalle; opciones
     // Pago mayor que el saldo: se elige vuelto o a cuenta del cliente (Excedente en el servidor).
     const sobra = r?.saldo != null && centavos(r.saldo) > 0 ? Math.max(0, Math.round(suma * 100) - centavos(r.saldo)) : 0;
     const efectivo = Math.round(lineas.filter((l) => l.medio === 'efectivo').reduce((s, l) => s + l.importe, 0) * 100);
-    const supera = r?.saldo != null && suma > Number(r.saldo) + 0.004 && (sobra === 0 || !excedenteValido(data.excedente, sobra, efectivo, true));
-    const nombreMedio = (m: string) => opciones.medios_pago.find((x) => x.valor === m)?.texto ?? m;
+    const conBilleteraPago = Math.round(lineas.filter((l) => l.medio === 'saldo').reduce((s, l) => s + l.importe, 0) * 100);
+    const supera = r?.saldo != null && suma > Number(r.saldo) + 0.004 && (sobra === 0 || !excedenteValido(data.excedente, sobra, efectivo, true, false, conBilleteraPago));
+    const nombreMedio = (m: string) => medios.find((x) => x.valor === m)?.texto ?? m;
     const fmt = (n: number) => moneda(n.toFixed(2));
     const enviar = (e: FormEvent) => {
         e.preventDefault();
@@ -186,10 +239,13 @@ function ModalPago({ orden, opciones, onClose }: { orden: OrdenDetalle; opciones
                     ))}
                 </div>
                 {err.tipo && <p className="text-xs text-red-600">{err.tipo}</p>}
+                {r?.saldo != null && centavos(r.saldo) <= 0 && <AvisoSinCobro resumen={r} reingreso={!!orden.reingreso?.abierto} />}
+                <BilleteraCliente datos={billetera} compacta destacada accion={conBilleteraUso.accion} />
                 <LineasPago
                     lineas={data.pagos}
                     onChange={(l) => setData('pagos', l)}
-                    medios={opciones.medios_pago}
+                    alElegirMedio={conBilleteraUso.alElegirMedio}
+                    medios={medios}
                     cuentas={opciones.cuentas_cobro}
                     pideLlegada={opciones.pide_llegada}
                     errores={err}
@@ -219,6 +275,7 @@ function ModalPago({ orden, opciones, onClose }: { orden: OrdenDetalle; opciones
                         conCliente
                         valor={data.excedente}
                         onChange={(v) => setData('excedente', v)}
+                        billetera={conBilleteraPago}
                         error={err.excedente}
                     />
                 )}
@@ -439,6 +496,8 @@ export function ModalEntrega({ orden, opciones, onClose }: { orden: OrdenDetalle
         ] as LineaPago[],
     });
     const err = errors as Record<string, string | undefined>;
+    const billetera = useBilletera(cobra && orden.totales !== null ? orden.cliente_id : null);
+    const conBilleteraUso = usoBilletera(billetera, pendiente, (l) => setData('pagos', l));
     const delTecnico = orden.reparacion.trabajo?.trim() || null;
     // Cobro mayor que lo pendiente: vuelto o a cuenta del cliente.
     const cobrado = data.pagos.reduce((s, p) => s + Math.round(aNumero(p.importe) * 100), 0);
@@ -447,7 +506,8 @@ export function ModalEntrega({ orden, opciones, onClose }: { orden: OrdenDetalle
     // Corrección de costo: con el precio ya aprobado, permiso para cotizar y sin un reingreso por garantía abierto.
     const resumenPagos = orden.pagos_resumen;
     const corregible = apruebaPrecio && resumenPagos?.total != null && Number(resumenPagos.cargado_base) > 0 && !orden.reingreso?.abierto;
-    const excedenteOk = sobraEntrega === 0 || excedenteValido(data.excedente, sobraEntrega, efectivoEntrega, true, corregible);
+    const billeteraEntrega = data.pagos.filter((p) => p.medio === 'saldo').reduce((s, p) => s + Math.round(aNumero(p.importe) * 100), 0);
+    const excedenteOk = sobraEntrega === 0 || excedenteValido(data.excedente, sobraEntrega, efectivoEntrega, true, corregible, billeteraEntrega);
     const enviar = (ev: FormEvent) => {
         ev.preventDefault();
         post(route('panel.ordenes.entrega', orden.id), { preserveScroll: true, onSuccess: onClose });
@@ -513,7 +573,8 @@ export function ModalEntrega({ orden, opciones, onClose }: { orden: OrdenDetalle
                         />
                     </Campo>
                 </div>
-                {orden.totales !== null && (
+                {orden.totales !== null && pendiente <= 0 && <AvisoSinCobro resumen={resumenPagos} reingreso={!!orden.reingreso?.abierto} />}
+                {orden.totales !== null && pendiente > 0 && (
                     <div className="rounded-lg bg-gray-50 p-3">
                         <p className="text-sm text-gray-700">
                             Pendiente de esta orden:{' '}
@@ -522,14 +583,16 @@ export function ModalEntrega({ orden, opciones, onClose }: { orden: OrdenDetalle
                             </span>
                         </p>
                         {cobra ? (
-                            <div className="mt-2">
+                            <div className="mt-2 space-y-2">
+                                <BilleteraCliente datos={billetera} compacta destacada accion={conBilleteraUso.accion} />
                                 <LineasPago
                                     lineas={data.pagos}
                                     onChange={(l) => setData('pagos', l)}
-                                    medios={opciones.medios_pago}
+                                    alElegirMedio={conBilleteraUso.alElegirMedio}
+                                    medios={conBilletera(opciones.medios_pago, billetera)}
                                     cuentas={opciones.cuentas_cobro}
                                     pideLlegada={opciones.pide_llegada}
-                                    errores={{ ...err, importe: err.pago_importe, medio: err.pago_medio }}
+                                    errores={{ ...err, importe: err.pago_importe ?? err.importe, medio: err.pago_medio ?? err.medio }}
                                     etiquetaImporte="Cobrar ahora $ (opcional)"
                                 />
                             </div>
@@ -545,6 +608,7 @@ export function ModalEntrega({ orden, opciones, onClose }: { orden: OrdenDetalle
                                     precioCorregido={corregible ? centavos(resumenPagos?.total ?? '0') + sobraEntrega : null}
                                     valor={data.excedente}
                                     onChange={(v) => setData('excedente', v)}
+                                    billetera={billeteraEntrega}
                                     error={err.excedente}
                                 />
                             </div>

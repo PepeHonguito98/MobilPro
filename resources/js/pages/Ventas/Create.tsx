@@ -17,8 +17,11 @@ import { Campo, Modal, botonPrimario, botonSecundario, inputClase } from '@/comp
 import AvisoMargen from '@/components/finanzas/AvisoMargen';
 import DesgloseImpuesto, { SIN_IMPUESTO, calcularDesglose, eleccionIncompleta } from '@/components/finanzas/DesgloseImpuesto';
 import type { AlicuotaOpcion, EleccionImpuesto } from '@/components/finanzas/DesgloseImpuesto';
+import BilleteraCliente, { armarConBilletera, useBilletera } from '@/components/clientes/BilleteraCliente';
 import BuscadorCliente from '@/components/operaciones/BuscadorCliente';
 import BuscadorProducto from '@/components/operaciones/BuscadorProducto';
+import SelectorProveedor from '@/components/ordenes/SelectorProveedor';
+import type { ProveedorElegido } from '@/components/ordenes/SelectorProveedor';
 import ExcedentePago, { excedenteValido, textoExcedente } from '@/components/operaciones/ExcedentePago';
 import type { DestinoExcedente } from '@/components/operaciones/ExcedentePago';
 import Seccion from '@/components/ui/Seccion';
@@ -59,7 +62,17 @@ type Props = {
 type LineaProducto = Omit<ProductoOpcion, 'tipo'> & { tipo: ProductoOpcion['tipo'] | 'otro' };
 
 /** existentes: unidades que hay antes de vender (solo si el producto está pendiente de recuento). */
-type Item = { producto: LineaProducto; cantidad: number; precio: string; existentes?: string };
+/** proveedor_id: proveedor elegido (sin elegir, el stock sale del preferido); precio_lista: el precio sin elegir. */
+type Item = {
+    producto: LineaProducto;
+    cantidad: number;
+    precio: string;
+    existentes?: string;
+    proveedor_id?: number | null;
+    precio_lista?: string | null;
+    /** Pedido: proveedor elegido con el buscador (cualquiera o uno nuevo). */
+    proveedor?: ProveedorElegido | null;
+};
 
 const OTRO = 'otro';
 const EQUIPOS = 'equipos';
@@ -99,21 +112,24 @@ export default function Create({ medios, cuentas_cobro = [], pide_llegada = fals
     const total = desglose?.total ?? totalBase;
     const pagado = pagos.reduce((s, p) => s + centavos(importeDesdeEntrada(p.importe) ?? '0'), 0);
     const falta = total - pagado;
-    // Etapa 22: saldo a favor del cliente como medio de pago (el servidor vuelve a verificar el disponible).
-    const aFavor = !esPedido && saldo_habilitado && cliente?.cuenta ? centavos(cliente.cuenta.a_favor) : 0;
+    // Billetera del cliente como medio de pago: todo su dinero a favor, sin descontar lo que debe (el servidor vuelve a
+    // verificar el disponible).
+    const billetera = useBilletera(!esPedido && saldo_habilitado ? cliente?.id : null);
+    const aFavor = billetera ? centavos(billetera.billetera) : 0;
     const usadoSaldo = pagos.filter((p) => p.medio === 'saldo').reduce((s, p) => s + centavos(importeDesdeEntrada(p.importe) ?? '0'), 0);
-    const sobra = !esPedido && falta < 0 && usadoSaldo === 0 ? -falta : 0;
+    // Pago de más (también con billetera: ahí se elige usar menos billetera o dar vuelto).
+    const sobra = !esPedido && falta < 0 ? -falta : 0;
     const efectivo = pagos.filter((p) => p.medio === 'efectivo').reduce((s, p) => s + centavos(importeDesdeEntrada(p.importe) ?? '0'), 0);
-    const excedenteOk = sobra === 0 || excedenteValido(destinoExcedente, sobra, efectivo, !!cliente);
+    const excedenteOk = sobra === 0 || excedenteValido(destinoExcedente, sobra, efectivo, !!cliente, false, usadoSaldo);
     const opcionesMedio: [string, string][] = [
         ...Object.entries(medios),
-        ...(aFavor > 0 ? ([['saldo', `Saldo a favor (disponible ${moneda(desdeCentavos(aFavor))})`]] as [string, string][]) : []),
+        ...(aFavor > 0 ? ([['saldo', 'Billetera']] as [string, string][]) : []),
     ];
     const elegirCliente = (c: ClienteElegido | null) => {
         setCliente(c);
         if (!c) setDestinoExcedente((d) => (d === 'a_cuenta' ? null : d));
-        const disponible = saldo_habilitado && c?.cuenta ? centavos(c.cuenta.a_favor) : 0;
-        if (disponible <= 0) setPagos((actual) => actual.map((p) => (p.medio === 'saldo' ? { ...p, medio: 'efectivo' } : p)));
+        // Otro cliente, otra billetera: lo que se iba a pagar con la anterior vuelve a efectivo.
+        if (c?.id !== cliente?.id) setPagos((actual) => actual.map((p) => (p.medio === 'saldo' ? { ...p, medio: 'efectivo' } : p)));
     };
 
     const agregar = (p: ProductoOpcion) => {
@@ -122,7 +138,7 @@ export default function Create({ medios, cuentas_cobro = [], pide_llegada = fals
             if (existe) {
                 return actual.map((i) => (i.producto.clave === p.clave ? { ...i, cantidad: Math.min(i.cantidad + 1, maximo(i)) } : i));
             }
-            return [...actual, { producto: p, cantidad: 1, precio: esPedido && p.precio ? p.precio.replace('.', ',') : '' }];
+            return [...actual, { producto: p, cantidad: 1, precio: esPedido && p.precio ? p.precio.replace('.', ',') : '', proveedor_id: null, precio_lista: p.precio }];
         });
     };
 
@@ -155,7 +171,26 @@ export default function Create({ medios, cuentas_cobro = [], pide_llegada = fals
     };
     // Pendiente de recuento: el tope es lo que se contó (el stock del sistema puede estar mal).
     const maximo = (i: Item) =>
-        esPedido || i.producto.tipo === OTRO ? 999 : i.producto.recuento_pendiente ? Math.max(1, Number(i.existentes) || 999) : (i.producto.stock ?? 1);
+        esPedido || i.producto.tipo === OTRO
+            ? 999
+            : i.producto.recuento_pendiente
+              ? Math.max(1, Number(i.existentes) || 999)
+              : (i.producto.stock ?? 1);
+    // Elegir el proveedor de una línea (cualquiera del registro, o uno nuevo). Si el artículo ya tiene precio con él, la
+    // línea pasa a tener ese precio (en un pedido, el precio pactado, que sigue editable). El stock sale primero de él.
+    const elegirProveedorLinea = (n: number, p: ProveedorElegido | null) =>
+        setItems((actual) =>
+            actual.map((x, j) => {
+                if (j !== n) return x;
+                const suyo = p ? (x.producto.proveedores?.find((f) => f.id === p.id)?.precio ?? null) : null;
+                if (esPedido) {
+                    return { ...x, proveedor: p, proveedor_id: p?.id ?? null, precio: suyo ? suyo.replace('.', ',') : x.precio };
+                }
+                // Equipos y «Otro»: el proveedor solo queda anotado; el precio no cambia.
+                const precio = x.producto.tipo === 'articulo' && x.precio_lista !== null ? (suyo ?? x.precio_lista ?? null) : x.producto.precio;
+                return { ...x, proveedor: p, proveedor_id: p?.id ?? null, producto: { ...x.producto, precio } };
+            }),
+        );
     const faltaConteo = !esPedido && items.some((i) => i.producto.recuento_pendiente && (i.existentes ?? '') === '');
 
     const cambiarModo = (nuevo: 'venta' | 'pedido') => {
@@ -177,7 +212,7 @@ export default function Create({ medios, cuentas_cobro = [], pide_llegada = fals
     const datosPedido = () => ({
         cliente_id: cliente?.id ?? null,
         observaciones: data.observaciones,
-        lineas: items.map((i) => ({ id: i.producto.id, cantidad: i.cantidad, precio: importeDesdeEntrada(i.precio) })),
+        lineas: items.map((i) => ({ id: i.producto.id, cantidad: i.cantidad, precio: importeDesdeEntrada(i.precio), ...(i.proveedor_id ? { proveedor_id: i.proveedor_id } : {}) })),
         pagos: pagos.filter((p) => p.importe.trim() !== ''),
     });
     const datosVenta = () => ({
@@ -185,12 +220,19 @@ export default function Create({ medios, cuentas_cobro = [], pide_llegada = fals
         cliente_id: cliente?.id ?? null,
         lineas: items.map((i) =>
             i.producto.tipo === OTRO
-                ? { tipo: OTRO, descripcion: i.producto.nombre, cantidad: i.cantidad, precio: importeDesdeEntrada(i.precio) ?? i.precio }
+                ? {
+                      tipo: OTRO,
+                      descripcion: i.producto.nombre,
+                      cantidad: i.cantidad,
+                      precio: importeDesdeEntrada(i.precio) ?? i.precio,
+                      ...(i.proveedor_id ? { proveedor_id: i.proveedor_id } : {}),
+                  }
                 : {
                       tipo: i.producto.tipo,
                       id: i.producto.id,
                       cantidad: i.cantidad,
                       precio: i.producto.precio === null ? i.precio : null,
+                      ...(i.proveedor_id ? { proveedor_id: i.proveedor_id } : {}),
                       ...(i.producto.recuento_pendiente ? { existentes: i.existentes === '' || i.existentes === undefined ? null : Number(i.existentes) } : {}),
                   },
         ),
@@ -212,6 +254,13 @@ export default function Create({ medios, cuentas_cobro = [], pide_llegada = fals
         }
     };
 
+    // Billetera: la línea n pasa a pagarse con la billetera por lo que alcance (lo que queda de la billetera, sin pasar
+    // lo que falta cobrar). Si así no se llega al total y es la única línea, el resto va en efectivo.
+    const aplicarBilletera = (lista: typeof pagos, n: number): typeof pagos =>
+        armarConBilletera(lista, n, aFavor, total, (t) => centavos(importeDesdeEntrada(t) ?? '0'));
+    // Botón del recuadro: el pago se arma de nuevo, primero con la billetera.
+    const usarBilletera = () => setPagos(aplicarBilletera([{ medio: 'saldo', importe: '' }], 0));
+
     const erroresLineas = Object.entries(err).filter(([k]) => k.startsWith('lineas'));
     const sinPrecio = !esPedido && items.some((i) => i.producto.precio === null && !importeDesdeEntrada(i.precio));
 
@@ -228,6 +277,7 @@ export default function Create({ medios, cuentas_cobro = [], pide_llegada = fals
                       descripcion: i.producto.nombre,
                       cantidad: i.cantidad,
                       precio: i.producto.precio === null ? importeDesdeEntrada(i.precio) : null,
+                      ...(i.proveedor_id ? { proveedor_id: i.proveedor_id } : {}),
                   })),
                   descuento: desdeCentavos(desc),
                   alicuota_id: impuesto.alicuota_id === '' ? null : Number(impuesto.alicuota_id),
@@ -250,6 +300,22 @@ export default function Create({ medios, cuentas_cobro = [], pide_llegada = fals
 
     return (
         <AdminLayout title={esPedido ? 'Nuevo pedido' : 'Nueva venta'}>
+            {/* Billetera del cliente, arriba y a la vista: su dinero a favor y, aparte, lo que debe. */}
+            {cliente && !esPedido && saldo_habilitado && (billetera === null || aFavor > 0 || billetera.pendientes.length > 0) && (
+                <div className="mx-auto mb-4 max-w-6xl">
+                    <BilleteraCliente
+                        datos={billetera}
+                        destacada
+                        accion={
+                            aFavor > 0 && (
+                                <button type="button" onClick={usarBilletera} disabled={total <= 0} className={`${botonPrimario} disabled:opacity-50`}>
+                                    {total > 0 ? 'Usar billetera para pagar' : 'Agregá productos para usarla'}
+                                </button>
+                            )
+                        }
+                    />
+                </div>
+            )}
             <div className="mx-auto grid max-w-6xl grid-cols-1 gap-4 lg:grid-cols-[1fr_22rem]">
                 <div className="space-y-4">
                     <section className="rounded-2xl border border-gray-200 bg-white p-5">
@@ -367,6 +433,20 @@ export default function Create({ medios, cuentas_cobro = [], pide_llegada = fals
                                                     : `${i.producto.categoria ?? (i.producto.tipo === 'equipo' ? 'Equipo' : 'Módulo')} · stock ${i.producto.stock ?? 0}`}
                                                 {i.producto.detalle && ` · ${i.producto.detalle}`}
                                             </p>
+                                            <div className="mt-1 max-w-xs text-xs">
+                                                <SelectorProveedor
+                                                    valor={i.proveedor ?? null}
+                                                    onChange={(p) => elegirProveedorLinea(n, p)}
+                                                    urlBuscar="panel.pedidos.proveedores"
+                                                    urlCrear="panel.pedidos.proveedor_nuevo"
+                                                />
+                                            </div>
+                                            {(i.producto.proveedores?.length ?? 0) > 0 && (
+                                                <p className="mt-1 text-[11px] text-gray-500">
+                                                    Stock por proveedor:{' '}
+                                                    {i.producto.proveedores!.map((f) => `${f.preferido ? '★ ' : ''}${f.nombre} ${f.stock}`).join(' · ')}
+                                                </p>
+                                            )}
                                         </div>
                                         <label className="text-xs text-gray-500">
                                             Cantidad
@@ -531,7 +611,11 @@ export default function Create({ medios, cuentas_cobro = [], pide_llegada = fals
                                     <select
                                         value={p.medio}
                                         onChange={(e) =>
-                                            setPagos(pagos.map((x, j) => (j === n ? { ...x, medio: e.target.value, cuenta_financiera_id: '', llegada: '' as Llegada } : x)))
+                                            setPagos(
+                                                e.target.value === 'saldo'
+                                                    ? aplicarBilletera(pagos, n)
+                                                    : pagos.map((x, j) => (j === n ? { ...x, medio: e.target.value, cuenta_financiera_id: '', llegada: '' as Llegada } : x)),
+                                            )
                                         }
                                         aria-label="Medio de pago"
                                         className={inputClase}
@@ -610,7 +694,7 @@ export default function Create({ medios, cuentas_cobro = [], pide_llegada = fals
                                     </button>
                                 )}
                             </div>
-                            {usadoSaldo > aFavor && <p className="text-xs text-red-500">El saldo a favor usado supera el disponible.</p>}
+                            {usadoSaldo > aFavor && <p className="text-xs text-red-500">Lo que se paga con la billetera supera lo disponible.</p>}
                             {sobra > 0 && (
                                 <ExcedentePago
                                     excedente={sobra}
@@ -618,6 +702,7 @@ export default function Create({ medios, cuentas_cobro = [], pide_llegada = fals
                                     conCliente={!!cliente}
                                     valor={destinoExcedente}
                                     onChange={setDestinoExcedente}
+                                    billetera={usadoSaldo}
                                     error={err.excedente}
                                 />
                             )}
@@ -708,7 +793,7 @@ export default function Create({ medios, cuentas_cobro = [], pide_llegada = fals
                             .filter((p) => p.importe.trim() !== '')
                             .map(
                                 (p) =>
-                                    `${p.medio === 'saldo' ? 'Saldo a favor' : medios[p.medio]} ${moneda(importeDesdeEntrada(p.importe) ?? '0')}${textoCuenta(cuentas_cobro, p.medio, p.cuenta_financiera_id)}${p.medio === MEDIO_TRANSFERENCIA ? textoLlegada(p.llegada) : ''}`,
+                                    `${p.medio === 'saldo' ? 'Billetera del cliente' : medios[p.medio]} ${moneda(importeDesdeEntrada(p.importe) ?? '0')}${textoCuenta(cuentas_cobro, p.medio, p.cuenta_financiera_id)}${p.medio === MEDIO_TRANSFERENCIA ? textoLlegada(p.llegada) : ''}`,
                             )
                             .join(' + ') || (esPedido ? 'sin seña' : 'sin pago ahora')}
                         {!esPedido && falta > 0 && ` · queda debiendo ${moneda(desdeCentavos(falta))}`}

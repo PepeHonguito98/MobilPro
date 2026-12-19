@@ -7,21 +7,26 @@ use App\Models\Cliente;
 use App\Models\ClienteMovimiento;
 use App\Models\EquipoVenta;
 use App\Models\MedioPago;
+use App\Models\Pedido;
 use App\Models\User;
 use App\Models\Venta;
 use App\Models\VentaDetalle;
 use App\Models\VentaPago;
 use App\Support\Actividad\EventosNegocio;
+use App\Support\Clientes\Billetera;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
 use App\Support\Clientes\Excedente;
 use App\Support\Esquema\Etapa22;
+use App\Support\Esquema\StockProveedores;
 use App\Support\Finanzas\Caja;
 use App\Support\Finanzas\Costos;
 use App\Support\Impuestos\Desglose;
 use App\Support\Inventario\Recuentos;
 use App\Support\Inventario\Stock;
+use App\Support\Inventario\ValoresArticulo;
 use App\Support\Numerador;
+use App\Support\Proveedores\CostosProveedor;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -40,14 +45,14 @@ use Illuminate\Validation\ValidationException;
 final class RegistroVentas
 {
     /** Etapa 22: medios internos (no son dinero: no pasan por la caja). */
-    public const MEDIO_SALDO = 'saldo';
+    public const MEDIO_SALDO = Excedente::MEDIO_BILLETERA;
 
     public const MEDIO_CAMBIO = 'cambio';
 
     /** Complemento P01: línea «Otro» (descripción escrita, sin producto del inventario ni stock). */
     public const LINEA_OTRO = 'otro';
 
-    public const MEDIOS_INTERNOS = [self::MEDIO_SALDO => 'Saldo a favor', self::MEDIO_CAMBIO => 'Crédito por cambio'];
+    public const MEDIOS_INTERNOS = [self::MEDIO_SALDO => 'Billetera del cliente', self::MEDIO_CAMBIO => 'Crédito por cambio'];
 
     /**
      * @param  array{cliente_id?: ?int, lineas: array<array{tipo: string, id: int, cantidad: int, precio?: ?string}>, descuento?: ?string,
@@ -66,8 +71,9 @@ final class RegistroVentas
             // «indice» conserva la posición original de la primera aparición (para marcar la línea correcta).
             $lineas = collect($datos['lineas'])
                 ->map(fn ($l, $n) => $l + ['indice' => $n])
-                ->groupBy(fn ($l, $n) => $l['tipo'] === self::LINEA_OTRO ? sprintf('%s:%05d', self::LINEA_OTRO, $n) : $l['tipo'].':'.$l['id'])
+                ->groupBy(fn ($l, $n) => $l['tipo'] === self::LINEA_OTRO ? sprintf('%s:%05d', self::LINEA_OTRO, $n) : $l['tipo'].':'.$l['id'].':'.($l['proveedor_id'] ?? ''))
                 ->map(fn ($grupo) => ['tipo' => $grupo[0]['tipo'], 'id' => (int) ($grupo[0]['id'] ?? 0), 'cantidad' => $grupo->sum('cantidad'), 'precio' => $grupo[0]['precio'] ?? null,
+                    'proveedor_id' => ($grupo[0]['proveedor_id'] ?? null) === null || $grupo[0]['proveedor_id'] === '' ? null : (int) $grupo[0]['proveedor_id'],
                     'descripcion' => $grupo[0]['descripcion'] ?? null, 'indice' => $grupo[0]['indice'],
                     'existentes' => $grupo->pluck('existentes')->first(fn ($e) => $e !== null && $e !== '')])
                 ->sortKeys()->values();
@@ -77,6 +83,9 @@ final class RegistroVentas
             foreach ($lineas as $i => $l) {
                 if ($l['tipo'] === self::LINEA_OTRO) {
                     $descripcion = trim(preg_replace('/\s+/u', ' ', (string) $l['descripcion']));
+                    if ($l['proveedor_id'] !== null && (! StockProveedores::migrada() || ! DB::table('proveedores')->where('id', $l['proveedor_id'])->exists())) {
+                        throw ValidationException::withMessages(["lineas.{$l['indice']}" => 'El proveedor elegido ya no existe: elegí otro.']);
+                    }
                     $precio = $l['precio'] ?? null;
                     if ($descripcion === '') {
                         throw ValidationException::withMessages(["lineas.{$l['indice']}" => 'Escribí qué se vende en la línea «Otro».']);
@@ -96,6 +105,18 @@ final class RegistroVentas
                     throw ValidationException::withMessages(["lineas.{$l['indice']}" => 'El artículo «'.Stock::nombre($producto).'» está inactivo.']);
                 }
                 $precio = $producto->getRawOriginal('precio_venta');
+                // Proveedor elegido: cualquiera del registro. En un artículo que ya lo tiene, su precio de venta.
+                if ($l['proveedor_id'] !== null) {
+                    if (! StockProveedores::migrada() || ! DB::table('proveedores')->where('id', $l['proveedor_id'])->exists()) {
+                        throw ValidationException::withMessages(["lineas.{$l['indice']}" => 'El proveedor elegido ya no existe: elegí otro.']);
+                    }
+                    $suyo = $producto instanceof ArticuloInventario
+                        ? DB::table('articulo_proveedor')->where('articulo_inventario_id', $producto->id)->where('proveedor_id', $l['proveedor_id'])->value('precio_venta')
+                        : null;
+                    if ($suyo !== null) {
+                        $precio = (string) $suyo;
+                    }
+                }
                 if ($pedidoId !== null && ($l['precio'] ?? null) !== null && Dinero::esPositivo($l['precio'])) {
                     $precio = $l['precio'];
                 }
@@ -150,18 +171,23 @@ final class RegistroVentas
             if (Dinero::esPositivo($usaSaldo)) {
                 Etapa22::exigir();
                 if ($cliente === null) {
-                    throw ValidationException::withMessages(['pagos' => 'El saldo a favor solo se usa en ventas con cliente.']);
+                    throw ValidationException::withMessages(['pagos' => 'La billetera solo se usa en ventas con cliente.']);
                 }
                 // Disponible ANTES del cargo de esta venta, con la cuenta bloqueada.
                 Cliente::query()->whereKey($cliente->id)->lockForUpdate()->first();
-                $disponible = Devoluciones::saldoDisponible($cliente->id);
+                // Billetera: todo su dinero a favor, sin descontar lo que debe de otras operaciones. Al entregar un
+                // pedido suma su propia seña.
+                $disponible = Billetera::disponible($cliente->id, $pedidoId !== null ? Pedido::query()->find($pedidoId) : null);
                 if (Dinero::comparar($usaSaldo, $disponible) > 0) {
-                    throw ValidationException::withMessages(['pagos' => 'El cliente tiene '.Dinero::formatear($disponible).' de saldo a favor.']);
+                    throw ValidationException::withMessages(['pagos' => 'El cliente tiene '.Dinero::formatear($disponible).' en su billetera.']);
                 }
             }
             $pagado = $pagos->reduce(fn ($s, $p) => Dinero::sumar($s, $p['importe']), '0.00');
-            if (Dinero::esPositivo($usaSaldo) && Dinero::comparar($pagado, $total) > 0) {
-                throw ValidationException::withMessages(['pagos' => 'Con saldo a favor los pagos no pueden superar el total de la venta.']);
+            // Con billetera y pago de más: o se usa menos billetera o se da vuelto («a cuenta» sería lo mismo que usar menos
+            // billetera, con un ida y vuelta por la caja).
+            if (Dinero::esPositivo($usaSaldo) && Dinero::comparar($pagado, $total) > 0
+                && ! in_array($datos['excedente'] ?? null, [Excedente::MENOS_BILLETERA, Excedente::VUELTO], true)) {
+                throw ValidationException::withMessages(['pagos' => 'El pago supera el total en '.Dinero::formatear(Dinero::restar($pagado, $total)).': elegí usar menos de la billetera o dar el vuelto.']);
             }
             // Pago mayor que el total: vuelto o a cuenta del cliente, según lo que se eligió.
             $reparto = ['pagos' => $pagos->all(), 'excedente' => '0.00', 'vuelto' => '0.00', 'a_cuenta' => []];
@@ -199,6 +225,7 @@ final class RegistroVentas
                 if ($producto === null) {
                     // Línea «Otro»: solo queda escrita en el detalle (sin producto, costo ni movimiento de stock).
                     $venta->detalles()->create([
+                        ...(($l['proveedor_id'] ?? null) !== null ? ['proveedor_id' => $l['proveedor_id']] : []),
                         'producto_tipo' => self::LINEA_OTRO,
                         'producto_id' => null,
                         'descripcion' => $l['descripcion'],
@@ -211,7 +238,11 @@ final class RegistroVentas
 
                     continue;
                 }
+                $conProveedor = ($l['proveedor_id'] ?? null) !== null;
+                // Stock por proveedor: solo los artículos del inventario. En un equipo el proveedor queda anotado.
+                $deArticulo = $conProveedor && $producto instanceof ArticuloInventario;
                 $venta->detalles()->create([
+                    ...($conProveedor ? ['proveedor_id' => $l['proveedor_id']] : []),
                     'producto_tipo' => $l['tipo'],
                     'producto_id' => $producto->id,
                     'descripcion' => Stock::nombre($producto),
@@ -220,13 +251,32 @@ final class RegistroVentas
                     'precio_unitario' => $precio,
                     'subtotal' => $importe,
                     // Etapa 19C: costo de ese momento (null si el ítem no tiene costo registrado).
-                    'costo_unitario' => Costos::actual($l['tipo'], $producto->id),
+                    // Con un proveedor elegido, su costo en pesos (si lo tiene).
+                    'costo_unitario' => ($deArticulo ? (CostosProveedor::porProveedor([$producto->id])[$producto->id][$l['proveedor_id']]['pesos'] ?? null) : null)
+                        ?? Costos::actual($l['tipo'], $producto->id),
                 ]);
                 if (($l['recuento'] ?? null) !== null) {
                     // Primero el conteo (ajusta el stock a lo que hay) y después la venta lo descuenta.
                     Recuentos::contar($l['recuento'], $producto, (int) $l['existentes'], $usuario, 'venta', $venta, "lineas.{$i}.existentes");
                 }
-                Stock::mover($producto, -$l['cantidad'], 'venta', $venta, $usuario, "Venta {$venta->numero}", "lineas.{$i}");
+                // Con un proveedor elegido sale primero lo que hay de él; lo que falte, en el orden de siempre.
+                $deEl = $deArticulo ? min($l['cantidad'], (int) DB::table('stock_proveedor')->where('articulo_inventario_id', $producto->id)
+                    ->where('proveedor_id', $l['proveedor_id'])->value('cantidad')) : 0;
+                if ($deEl > 0) {
+                    Stock::mover($producto, -$deEl, 'venta', $venta, $usuario, "Venta {$venta->numero}", "lineas.{$i}", $l['proveedor_id']);
+                }
+                if ($l['cantidad'] - $deEl > 0) {
+                    Stock::mover($producto, -($l['cantidad'] - $deEl), 'venta', $venta, $usuario, "Venta {$venta->numero}", "lineas.{$i}");
+                }
+                // El proveedor elegido queda en el artículo y pasa a ser el preferido (si tiene precio, el artículo toma
+                // el suyo). Al entregar un pedido el proveedor es el de su compra, no una elección: el preferido no cambia.
+                if ($deArticulo && $pedidoId === null && Stock::proveedorPrincipal($producto->id) !== $l['proveedor_id']) {
+                    if (! DB::table('articulo_proveedor')->where('articulo_inventario_id', $producto->id)->where('proveedor_id', $l['proveedor_id'])->exists()) {
+                        DB::table('articulo_proveedor')->insert(['articulo_inventario_id' => $producto->id, 'proveedor_id' => $l['proveedor_id'], 'preferido' => false,
+                            'created_at' => now(), 'updated_at' => now()]);
+                    }
+                    ValoresArticulo::elegirProveedor($producto, $l['proveedor_id'], $usuario);
+                }
             }
 
             if ($cliente && Dinero::esPositivo($total)) {
@@ -265,11 +315,10 @@ final class RegistroVentas
                 Etapa22::exigir();
                 Cliente::query()->whereKey($venta->cliente_id)->lockForUpdate()->first();
                 $t = CuentaCorriente::totalesDeOrigen($venta);
-                // Saldo a favor sin contar esta venta (su deuda no consume el saldo que se quiere usar).
-                $disponible = Dinero::restar(Dinero::sumar(CuentaCorriente::saldo($venta->cliente_id), $t['pendiente']), $t['a_favor']);
-                $tope = Dinero::minimo(Dinero::comparar($disponible, '0') > 0 ? $disponible : '0.00', $t['pendiente']);
+                // La billetera no descuenta lo que debe (tampoco esta venta).
+                $tope = Dinero::minimo(Billetera::disponible($venta->cliente_id), $t['pendiente']);
                 if (Dinero::comparar($importe, $tope) > 0) {
-                    throw ValidationException::withMessages(['importe' => 'Con saldo a favor se pueden aplicar hasta '.Dinero::formatear($tope).'.']);
+                    throw ValidationException::withMessages(['importe' => 'Con la billetera del cliente se pueden aplicar hasta '.Dinero::formatear($tope).'.']);
                 }
             }
             self::guardarPago($venta, $venta->cliente, $medio, $importe, $usuario, null, null, $cuentaId, $llegada);
@@ -296,7 +345,8 @@ final class RegistroVentas
                 foreach ($venta->detalles as $d) {
                     $pendiente = $d->cantidad - $d->cantidad_devuelta;
                     if ($pendiente > 0 && ($producto = $d->producto())) {
-                        Stock::mover($producto, $pendiente, 'anulacion_venta', $venta, $usuario, "Anulación {$venta->numero}");
+                        Stock::mover($producto, $pendiente, 'anulacion_venta', $venta, $usuario, "Anulación {$venta->numero}",
+                            deshace: Stock::originales($producto, $venta, ['venta']));
                     }
                 }
             }
@@ -377,7 +427,8 @@ final class RegistroVentas
                 $detalle->increment('cantidad_devuelta', (int) $item['cantidad']);
                 $devolucion->detalles()->create(['venta_detalle_id' => $detalle->id, 'cantidad' => $item['cantidad'], 'destino' => $item['destino'], 'importe' => $valor]);
                 if ($item['destino'] === 'stock' && ($producto = $detalle->producto())) {
-                    Stock::mover($producto, (int) $item['cantidad'], 'devolucion_venta', $devolucion, $usuario, "Devolución {$venta->numero}");
+                    Stock::mover($producto, (int) $item['cantidad'], 'devolucion_venta', $devolucion, $usuario, "Devolución {$venta->numero}",
+                        deshace: Stock::originales($producto, $venta, ['venta']));
                 }
             }
             $devolucion->update(['importe' => $importe]);
@@ -435,7 +486,7 @@ final class RegistroVentas
     {
         $pago = $venta->pagos()->create(['medio' => $medio, 'importe' => $importe, 'movimiento_id' => null, 'user_id' => $usuario->id]);
         if ($cliente) {
-            $texto = $medio === self::MEDIO_SALDO ? 'Saldo a favor aplicado' : 'Crédito por cambio aplicado';
+            $texto = $medio === self::MEDIO_SALDO ? 'Billetera aplicada' : 'Crédito por cambio aplicado';
             $mas = CuentaCorriente::aplicacion($cliente, $importe, 1, "{$texto} a la venta {$venta->numero}", $usuario, $venta);
             CuentaCorriente::aplicacion($cliente, $importe, -1, "{$texto}: usado en la venta {$venta->numero}", $usuario, $pago);
             $pago->update(['movimiento_id' => $mas->id]);

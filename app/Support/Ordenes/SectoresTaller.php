@@ -148,9 +148,12 @@ final class SectoresTaller
     public static function tarjeta(OrdenReparacion $o, User $usuario): array
     {
         $cot = $o->cotizacion_estado ?? null;
+        $pausada = Pausas::abierta($o) !== null;
 
         return TableroTaller::tarjeta($o, $usuario) + [
-            'sector' => self::sector($o->estado, $cot, $o->tecnico_id, Pausas::abierta($o) !== null),
+            'sector' => self::sector($o->estado, $cot, $o->tecnico_id, $pausada),
+            // Cotizada: presupuesto enviado que espera la respuesta del cliente (grupo propio en «En espera»).
+            'cotizada' => ! $pausada && $o->estado === 'esperando_aprobacion' && in_array($cot, ['enviada', 'pendiente'], true),
             'etiqueta' => self::etiqueta($o, $cot),
             'urgencia' => self::urgencia($o),
             'autorizada' => $o->autorizacion_previa_importe !== null || $cot === 'aprobada'

@@ -34,6 +34,8 @@ export type TarjetaOrden = {
     etiqueta?: string;
     urgencia?: 'vencida' | 'proxima' | 'en_termino' | 'sin_fecha';
     autorizada?: boolean;
+    /** Presupuesto enviado que espera la respuesta del cliente. */
+    cotizada?: boolean;
     material?: string | null;
     entregada_a_las?: string;
     entregada_por?: string | null;

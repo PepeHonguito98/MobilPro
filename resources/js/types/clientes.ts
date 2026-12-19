@@ -13,6 +13,9 @@ export type Cuenta = {
     movimientos: number;
 };
 
+/** Cuenta separada (Billetera::resumen): lo que tiene a favor y lo que debe, sin descontar uno del otro. */
+export type ResumenBilletera = { a_favor: string; debe: string; senas: string };
+
 export type AccionContacto = { tipo: 'llamar' | 'whatsapp' | 'email' | 'enlace'; texto: string; url: string };
 
 export type Contacto = {
@@ -37,6 +40,8 @@ export type ClienteListado = {
     contacto: Contacto | null;
     /** null sin la capacidad "cuentas.ver" (etapa 16A). */
     cuenta: Cuenta | null;
+    /** La cuenta separada (a favor / debe); null sin «cuentas.ver» o sin movimientos. */
+    billetera?: ResumenBilletera | null;
     dado_de_baja: boolean;
 };
 

@@ -8,11 +8,13 @@ use App\Models\OrdenReparacion;
 use App\Models\User;
 use App\Models\Venta;
 use App\Support\Clientes\Dinero;
+use App\Support\Esquema\StockProveedores;
 use App\Support\Impuestos\Desglose;
 use App\Support\Inventario\Stock;
 use App\Support\Permisos\DatosEconomicos;
 use App\Support\Proveedores\CostosProveedor;
 use App\Support\Ventas\RegistroVentas;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Aviso de costo y margen de contribución (precio − costo) al cotizar, entregar y vender. Solo informa: nunca impide
@@ -107,6 +109,11 @@ final class Margen
             'equipo' => EquipoVenta::query()->with('dispositivo.marca')->whereKey($ids('equipo'))->get()->keyBy('id'),
         ];
         $costos = ['articulo' => CostosProveedor::actuales($ids('articulo')), 'equipo' => Costos::actuales('equipo', $ids('equipo'))];
+        // Líneas con un proveedor elegido: su precio y su costo (como al confirmar la venta).
+        $conProveedor = StockProveedores::migrada() && $lineas->contains(fn ($l) => ! empty($l['proveedor_id']));
+        $costosProveedor = $conProveedor ? CostosProveedor::porProveedor($ids('articulo')) : [];
+        $preciosProveedor = $conProveedor ? DB::table('articulo_proveedor')->whereIn('articulo_inventario_id', $ids('articulo'))->whereNotNull('precio_venta')
+            ->get()->mapWithKeys(fn ($v) => ["{$v->articulo_inventario_id}:{$v->proveedor_id}" => (string) $v->precio_venta])->all() : [];
 
         $subtotal = '0.00';
         $costo = null;
@@ -117,12 +124,15 @@ final class Margen
             if ($producto === null && $l['tipo'] !== RegistroVentas::LINEA_OTRO) {
                 return null;
             }
-            $precio = $producto?->getRawOriginal('precio_venta') ?? $l['precio'] ?? null;
+            $proveedor = $l['tipo'] === 'articulo' && ! empty($l['proveedor_id']) ? (int) $l['proveedor_id'] : null;
+            $precio = ($proveedor !== null ? ($preciosProveedor["{$producto->id}:{$proveedor}"] ?? null) : null)
+                ?? $producto?->getRawOriginal('precio_venta') ?? $l['precio'] ?? null;
             if ($precio === null) {
                 return null;
             }
             $subtotal = Dinero::sumar($subtotal, Dinero::multiplicar($cantidad, Dinero::normalizar((string) $precio)));
-            $unitario = $producto === null ? null : ($costos[$l['tipo']][$producto->id] ?? null);
+            $unitario = $producto === null ? null : (($proveedor !== null ? ($costosProveedor[$producto->id][$proveedor]['pesos'] ?? null) : null)
+                ?? $costos[$l['tipo']][$producto->id] ?? null);
             if ($unitario === null) {
                 $faltan[] = $producto === null ? (string) ($l['descripcion'] ?? 'Otro') : Stock::nombre($producto);
             } else {

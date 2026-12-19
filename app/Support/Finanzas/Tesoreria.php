@@ -14,9 +14,11 @@ use App\Models\User;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
 use App\Support\Demo\ModoDemo;
+use App\Support\Esquema\EtapaBCaja;
 use App\Support\Esquema\EtapaCCompras;
 use App\Support\Esquema\RetirosMercaderia;
 use App\Support\Impuestos\Desglose;
+use App\Support\Inventario\IngresoProveedor;
 use App\Support\Tesoreria\Bolsillo;
 use App\Support\Tesoreria\Compras;
 use App\Support\Tesoreria\Cuentas;
@@ -285,6 +287,21 @@ final class Tesoreria
 
     // ------------------------------------------------------------------ 19D Proveedores
 
+    /** «¿Se pagó en el momento?»: con el efectivo de la caja del día (en lugar de un medio). */
+    public const PAGAR_CON_CAJA = 'caja';
+
+    /** Pagar con la caja del día exige la caja de hoy abierta (sin cierre en curso ni cerrada). */
+    private static function exigirCajaAbierta(): void
+    {
+        if (! EtapaBCaja::migrada()) {
+            return;
+        }
+        $j = Jornadas::vigente();
+        if ($j === null || $j->estado !== 'abierta' || $j->fecha->format('Y-m-d') !== Jornadas::hoy()) {
+            throw ValidationException::withMessages(['pagar_ahora' => 'Para pagar con la caja del día, primero abrí la caja de hoy.']);
+        }
+    }
+
     /**
      * Compra, pago, devolución o nota de crédito. El pago sale de la caja (con medio).
      * Una compra puede traer líneas con costo unitario: actualizan el costo de cada ítem (no el precio de venta).
@@ -312,6 +329,12 @@ final class Tesoreria
             Caja::exigirMedio($d['medio'] ?? null);
         }
         $pagarAhora = $tipo === 'compra' && ($d['pagar_ahora'] ?? null) !== null && $d['pagar_ahora'] !== '' ? (string) $d['pagar_ahora'] : null;
+        // Con la caja del día: un pago en efectivo, ahora, que figura en el cierre de hoy. Exige la caja abierta.
+        $conCaja = $pagarAhora === self::PAGAR_CON_CAJA;
+        if ($conCaja) {
+            self::exigirCajaAbierta();
+            $pagarAhora = Jornadas::EFECTIVO;
+        }
         if ($pagarAhora !== null) {
             if (! in_array($pagarAhora, MedioPago::claves(), true)) {
                 throw ValidationException::withMessages(['pagar_ahora' => 'Elegí con qué medio se pagó la compra.']);
@@ -324,7 +347,7 @@ final class Tesoreria
         $desglose = $tipo === 'compra' ? Desglose::plan($importe, $d['alicuota_id'] ?? null, $d['importe_modo'] ?? null) : null;
         $importe = $desglose['total'] ?? $importe;
 
-        return DB::transaction(function () use ($p, $d, $u, $tipo, $importe, $desglose, $pagarAhora, $cuenta, $divisa) {
+        return DB::transaction(function () use ($p, $d, $u, $tipo, $importe, $desglose, $pagarAhora, $conCaja, $cuenta, $divisa) {
             $descripcion = trim((string) ($d['descripcion'] ?? ProveedorMovimiento::TIPOS[$tipo]['texto']));
             if ($tipo === 'pago' && ($d['compra_id'] ?? null) !== null && EtapaCCompras::migrada()) {
                 $compra = Compras::pendientes($p->id, true, true)->firstWhere('id', (int) $d['compra_id'])
@@ -335,7 +358,7 @@ final class Tesoreria
                 $detalle = " · {$divisa['moneda']} {$divisa['importe_moneda']} a ".Dinero::formatear($divisa['cotizacion']);
                 $descripcion = mb_substr($descripcion, 0, 255 - mb_strlen($detalle)).$detalle;
             }
-            $lineas = $tipo === 'compra' ? self::lineasCompra($d['lineas'] ?? []) : null;
+            $lineas = $tipo === 'compra' ? self::lineasCompra($d['lineas'] ?? [], $u) : null;
             $m = ProveedorMovimiento::create([
                 'proveedor_id' => $p->id, 'tipo' => $tipo, 'fecha' => CuentaCorriente::fecha($d['fecha'] ?? null),
                 'vencimiento' => $tipo === 'compra' ? ($d['vencimiento'] ?? null) : null,
@@ -360,7 +383,7 @@ final class Tesoreria
                 if (($lineas ?? []) === []) {
                     throw ValidationException::withMessages(['lineas' => 'Para ingresar al stock, agregá los ítems comprados.']);
                 }
-                Compras::ingresarStock($m, $lineas, $p->nombre, $u);
+                Compras::ingresarStock($m, $lineas, $p->nombre, $u, $p->id);
             }
             if ($m->efecto < 0) {
                 $elegidas = array_key_exists('imputaciones', $d) && is_array($d['imputaciones']) && $d['imputaciones'] !== [] ? $d['imputaciones'] : null;
@@ -368,8 +391,8 @@ final class Tesoreria
             }
             if ($pagarAhora !== null) {
                 // Un único pago, imputado a esta compra: un solo movimiento de proveedor y uno de caja.
-                $pago = self::movimientoProveedor($p, ['tipo' => 'pago', 'importe' => $importe, 'medio' => $pagarAhora, 'fecha' => $d['fecha'] ?? null,
-                    'descripcion' => 'Pago de la compra'.($m->comprobante_numero ? " {$m->comprobante_numero}" : ''),
+                $pago = self::movimientoProveedor($p, ['tipo' => 'pago', 'importe' => $importe, 'medio' => $pagarAhora, 'fecha' => $conCaja ? null : ($d['fecha'] ?? null),
+                    'descripcion' => 'Pago de la compra'.($m->comprobante_numero ? " {$m->comprobante_numero}" : '').($conCaja ? ' con la caja del día' : ''),
                     'imputaciones' => [['compra_id' => $m->id, 'importe' => $importe]]], $u);
                 unset($pago);
             }
@@ -472,8 +495,8 @@ final class Tesoreria
         return $archivo->store("{$prefijo}finanzas/{$carpeta}/".now()->format('Y/m'), 'local');
     }
 
-    /** @return list<array{tipo: string, id: int, descripcion: string, cantidad: int, costo_unitario: string}> */
-    private static function lineasCompra(array $lineas): array
+    /** @return list<array{tipo: string, id: int, descripcion: string, cantidad: int, costo_unitario: string, precio_venta?: string}> */
+    private static function lineasCompra(array $lineas, User $u): array
     {
         $res = [];
         foreach (array_slice($lineas, 0, 50) as $i => $l) {
@@ -483,8 +506,10 @@ final class Tesoreria
             if (! array_key_exists($tipo, Costos::TIPOS) || $id <= 0 || $costo === null) {
                 throw ValidationException::withMessages(["lineas.{$i}.costo_unitario" => 'Cada línea necesita el ítem y su costo unitario.']);
             }
+            // Precio de venta con este proveedor (opcional, solo artículos): queda como el suyo al ingresar.
+            $precio = $tipo === 'articulo' ? IngresoProveedor::precioDeLinea($l['precio_venta'] ?? null, "lineas.{$i}.precio_venta", $u) : null;
             $res[] = ['tipo' => $tipo, 'id' => $id, 'descripcion' => mb_substr((string) ($l['descripcion'] ?? ''), 0, 120),
-                'cantidad' => max(1, (int) ($l['cantidad'] ?? 1)), 'costo_unitario' => $costo];
+                'cantidad' => max(1, (int) ($l['cantidad'] ?? 1)), 'costo_unitario' => $costo, ...($precio !== null ? ['precio_venta' => $precio] : [])];
         }
 
         return $res;

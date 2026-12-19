@@ -226,6 +226,7 @@ class JornadaController extends Controller
             'lineas.*.orden_id' => ['nullable', 'integer'],
             'lineas.*.prueba' => ['nullable', 'boolean'],
             'lineas.*.proveedor_id' => ['nullable', 'integer'],
+            'lineas.*.precio_venta' => ['nullable', 'string', 'max:20'],
         ], ['lineas.*.articulo_inventario_id.required' => 'Elegí el artículo comprado.', 'lineas.*.importe.required' => 'Escribí cuánto se pagó.']);
         Retiros::registrarCompra($retiro, $d['lineas'], $request->user(), $d['vuelto'] ?? null);
         $rendido = $retiro->fresh()->estado() === 'rendido';

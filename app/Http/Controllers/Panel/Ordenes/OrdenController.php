@@ -57,6 +57,8 @@ class OrdenController extends Controller
     {
         $filtros = [
             'buscar' => trim((string) $request->query('buscar', '')),
+            // Dónde buscar: cliente, orden, equipo o todo (por defecto).
+            'campo' => in_array($request->query('campo'), OrdenReparacion::CAMPOS_BUSQUEDA, true) ? $request->query('campo') : 'todo',
             'estado' => array_key_exists((string) $request->query('estado'), OrdenReparacion::ESTADOS) ? (string) $request->query('estado') : '',
             'vista' => in_array($request->query('vista'), ['abiertas', 'atrasadas', 'todas'], true) ? $request->query('vista') : 'abiertas',
             'tecnico' => (string) (int) $request->query('tecnico', 0) === '0' ? '' : (string) (int) $request->query('tecnico'),
@@ -76,7 +78,7 @@ class OrdenController extends Controller
         $ordenes = OrdenReparacion::query()
             ->with(['cliente:id,nombre,apellido,deleted_at', 'dispositivo.marca:id,nombre', 'tecnico:id,name', 'tiposTrabajo:id,nombre', 'cotizaciones', 'entrega',
                 ...(MejorasOrdenes::migrada() ? ['pausaAbierta', 'informadoPor:id,name'] : [])])
-            ->buscar($filtros['buscar'])
+            ->buscar($filtros['buscar'], $filtros['campo'])
             ->when($filtros['estado'] !== '', fn ($q) => $q->where('estado', $filtros['estado']))
             ->when($filtros['grupo'] !== '', fn ($q) => $q->whereIn('estado', OrdenReparacion::GRUPOS[$filtros['grupo']]['estados']))
             ->tap(fn ($q) => $fallas->aplicar($q))
@@ -112,7 +114,7 @@ class OrdenController extends Controller
             ])->values(),
             'opciones_fallas' => FiltroFallas::opciones(),
             // Buscando en «En el taller»: cuántas entregadas o abandonadas también coinciden (para verlas en el historial).
-            'entregadas_coinciden' => $soloTaller && $filtros['buscar'] !== '' ? OrdenReparacion::query()->buscar($filtros['buscar'])
+            'entregadas_coinciden' => $soloTaller && $filtros['buscar'] !== '' ? OrdenReparacion::query()->buscar($filtros['buscar'], $filtros['campo'])
                 ->whereIn('estado', self::FUERA_DEL_TALLER)->tap(fn ($q) => $fallas->aplicar($q))
                 ->when($filtros['tecnico'] !== '', fn ($q) => $q->where('tecnico_id', (int) $filtros['tecnico']))->count() : 0,
             'atrasadas' => OrdenReparacion::query()->atrasadas()->count(),

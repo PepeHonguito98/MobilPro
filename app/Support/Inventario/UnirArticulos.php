@@ -10,6 +10,7 @@ use App\Support\Actividad\RegistroActividad;
 use App\Support\Clientes\Dinero;
 use App\Support\Esquema\ArticuloFotos;
 use App\Support\Esquema\Pedidos as EsquemaPedidos;
+use App\Support\Esquema\StockProveedores;
 use App\Support\Finanzas\Costos;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -68,9 +69,16 @@ final class UnirArticulos
             }
 
             if ($c->stock > 0) {
-                $cantidad = $c->stock;
-                Stock::mover($c, -$cantidad, 'ajuste_manual', null, $usuario, "Unido al artículo n.º {$q->id}: era el mismo producto");
-                Stock::mover($q, $cantidad, 'ajuste_manual', null, $usuario, "Stock del artículo n.º {$c->id}, que era el mismo producto");
+                // Stock por proveedor: cada renglón de la copia pasa al mismo proveedor del que queda.
+                $renglones = StockProveedores::migrada() ? Stock::porProveedor($c->id, (int) $c->stock) : [Stock::AUTOMATICO => (int) $c->stock];
+                foreach ($renglones as $clave => $cantidad) {
+                    if ($cantidad <= 0) {
+                        continue;
+                    }
+                    $proveedor = StockProveedores::migrada() ? Stock::proveedorDeClave((string) $clave) : Stock::AUTOMATICO;
+                    Stock::mover($c, -$cantidad, 'ajuste_manual', null, $usuario, "Unido al artículo n.º {$q->id}: era el mismo producto", proveedor: $proveedor);
+                    Stock::mover($q, $cantidad, 'ajuste_manual', null, $usuario, "Stock del artículo n.º {$c->id}, que era el mismo producto", proveedor: $proveedor);
+                }
             }
             $anterior = self::precio($q);
             $q->update(['precio_venta' => $plan['precio'], 'en_camino' => $plan['en_camino'], 'stock_minimo' => $plan['stock_minimo']]);

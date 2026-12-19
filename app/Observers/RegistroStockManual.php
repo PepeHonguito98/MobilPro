@@ -2,7 +2,9 @@
 
 namespace App\Observers;
 
+use App\Models\ArticuloInventario;
 use App\Models\InventarioMovimiento;
+use App\Support\Inventario\Stock;
 use Illuminate\Database\Eloquent\Model;
 
 /**
@@ -39,7 +41,7 @@ class RegistroStockManual
         if ($cantidad === 0) {
             return;
         }
-        InventarioMovimiento::create([
+        $movimiento = InventarioMovimiento::create([
             'inventariable_type' => $item->getMorphClass(),
             'inventariable_id' => $item->getKey(),
             'tipo' => 'ajuste_manual',
@@ -49,5 +51,9 @@ class RegistroStockManual
             'user_id' => auth()->id(),
             'observaciones' => $antes === null ? 'Carga inicial de stock' : 'Cambio desde el formulario',
         ]);
+        // Stock por proveedor: el cambio también se reparte entre los renglones del artículo.
+        if ($item instanceof ArticuloInventario) {
+            Stock::repartirManual($item, (int) $antes, $cantidad, $movimiento);
+        }
     }
 }

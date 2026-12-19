@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Panel\Clientes;
 use App\Http\Controllers\Controller;
 use App\Models\Cliente;
 use App\Models\ClienteContacto;
+use App\Support\Clientes\Billetera;
 use App\Support\Clientes\CategoriaCliente;
 use App\Support\Clientes\Contactos;
 use App\Support\Clientes\CuentaCorriente;
@@ -31,6 +32,15 @@ class ClienteBusquedaController extends Controller
 
         return response()->json(Cliente::query()->select('clientes.*')->conCuenta()->with('contactos')->buscar($texto)
             ->orderBy('apellido')->orderBy('nombre')->limit(15)->get()->map(fn (Cliente $c) => self::resumen($c)));
+    }
+
+    /** Billetera del cliente. Solo para quien vende, cobra órdenes o ve cuentas (son importes). */
+    public function billetera(Request $request, Cliente $cliente): JsonResponse
+    {
+        $u = $request->user();
+        abort_unless($u->can('ventas.crear') || $u->can('ordenes.cobrar') || $u->can('cuentas.ver'), 403);
+
+        return response()->json(Billetera::de($cliente->id));
     }
 
     public function rapido(Request $request): JsonResponse
@@ -75,6 +85,8 @@ class ClienteBusquedaController extends Controller
             'categoria' => $c->categoria ?? 'minorista',
             'contactos' => $c->contactos->map(fn (ClienteContacto $x) => Contactos::paraMostrar($x))->values(),
             'cuenta' => CuentaCorriente::resumen($c->saldo ?? 0, (int) ($c->cantidad_movimientos ?? 0)),
+            // La cuenta separada: lo que tiene a favor y lo que debe, sin descontar uno del otro.
+            'billetera' => (int) ($c->cantidad_movimientos ?? 0) > 0 ? Billetera::resumen($c->id) : null,
         ];
     }
 }

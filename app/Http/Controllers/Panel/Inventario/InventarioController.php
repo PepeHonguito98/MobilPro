@@ -144,4 +144,35 @@ class InventarioController extends Controller
 
         return back()->with('success', "Proveedor elegido: {$nombre}.");
     }
+
+    /** Agrega cualquier proveedor del registro al artículo, con su precio opcional. */
+    public function agregarProveedor(Request $request, ArticuloInventario $articulo): RedirectResponse
+    {
+        $datos = $request->validate(['proveedor_id' => ['required', 'integer'], 'precio' => ['nullable', 'string', 'max:20']], ['proveedor_id.*' => 'Elegí un proveedor.']);
+        $nombre = ValoresArticulo::agregarProveedor($articulo, (int) $datos['proveedor_id'], $datos['precio'] ?? null, $request->user());
+
+        return back()->with('success', "Proveedor agregado: {$nombre}.");
+    }
+
+    /** Precio de venta del artículo con uno de sus proveedores («inventario.valores»). */
+    public function precioProveedor(Request $request, ArticuloInventario $articulo): RedirectResponse
+    {
+        $datos = $request->validate(['proveedor_id' => ['required', 'integer'], 'precio' => ['required', 'string', 'max:20']],
+            ['proveedor_id.*' => 'Elegí un proveedor.', 'precio.required' => 'Escribí el precio.']);
+        ValoresArticulo::precioProveedor($articulo, (int) $datos['proveedor_id'], $datos['precio'], $request->user());
+
+        return back()->with('success', 'Precio guardado.');
+    }
+
+    /** Pasa unidades de un proveedor a otro del mismo artículo (vacío = «Sin proveedor»), con motivo. */
+    public function pasarStock(Request $request, ArticuloInventario $articulo): RedirectResponse
+    {
+        $datos = $request->validate([
+            'de' => ['nullable', 'integer'], 'a' => ['nullable', 'integer'],
+            'cantidad' => ['required', 'integer', 'min:1', 'max:100000'], 'motivo' => ['required', 'string', 'max:200'],
+        ], ['cantidad.*' => 'Indicá cuántas unidades pasan.', 'motivo.required' => 'Indicá el motivo.']);
+        ValoresArticulo::pasarStock($articulo, $datos['de'] ?? null, $datos['a'] ?? null, (int) $datos['cantidad'], $datos['motivo'], $request->user());
+
+        return back()->with('success', 'Stock pasado de proveedor.');
+    }
 }

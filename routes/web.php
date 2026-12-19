@@ -184,6 +184,12 @@ Route::get('/panel/inventario/recuentos/{recuento}', [RecuentoController::class,
 // Modo edición de la tabla: precio de venta o costo de un artículo (doble clic en la celda). Socio y Programador.
 Route::patch('/panel/inventario/{articulo}/valores', [InventarioController::class, 'valores'])->whereNumber('articulo')->can('inventario.valores')->name('panel.inventario.valores');
 Route::put('/panel/inventario/{articulo}/proveedor', [InventarioController::class, 'proveedor'])->whereNumber('articulo')->can('inventario.editar')->name('panel.inventario.proveedor');
+// Stock y precios por proveedor: precio de venta con cada proveedor y traspaso de unidades entre proveedores.
+Route::patch('/panel/inventario/{articulo}/proveedor/precio', [InventarioController::class, 'precioProveedor'])->whereNumber('articulo')->can('inventario.valores')->name('panel.inventario.proveedor.precio');
+Route::post('/panel/inventario/{articulo}/proveedores', [InventarioController::class, 'agregarProveedor'])->whereNumber('articulo')->can('inventario.editar')->name('panel.inventario.proveedor.agregar');
+Route::get('/panel/inventario/proveedores/opciones', [ProveedorRapidoController::class, 'buscar'])->can('inventario.editar')->name('panel.inventario.proveedores');
+Route::post('/panel/inventario/proveedores/rapido', [ProveedorRapidoController::class, 'crear'])->can('inventario.editar')->name('panel.inventario.proveedor_nuevo');
+Route::post('/panel/inventario/{articulo}/pasar-stock', [InventarioController::class, 'pasarStock'])->whereNumber('articulo')->can('inventario.editar')->name('panel.inventario.pasar_stock');
 Route::post('/panel/inventario/recuentos/{recuento}/conteos', [RecuentoController::class, 'contar'])->whereNumber('recuento')->can('inventario.contar')->name('panel.inventario.recuentos.contar');
 Route::post('/panel/inventario/recuentos/{recuento}/cerrar', [RecuentoController::class, 'cerrar'])->whereNumber('recuento')->can('inventario.recuento')->name('panel.inventario.recuentos.cerrar');
 Route::post('/panel/inventario', [ArticuloInventarioController::class, 'store'])->can('inventario.editar')->name('panel.inventario.store');
@@ -286,6 +292,8 @@ Route::scopeBindings()->group(function () {
 
 // Buscadores (JSON) para elegir cliente o producto sin salir del formulario, y alta rápida de cliente.
 Route::get('/panel/buscar/clientes', [ClienteBusquedaController::class, 'buscar'])->can('clientes.ver')->name('panel.buscar.clientes');
+// Billetera del cliente (dinero a favor, pendientes y señas): para Nueva venta, la ficha y el cobro de órdenes.
+Route::get('/panel/clientes/{cliente}/billetera', [ClienteBusquedaController::class, 'billetera'])->whereNumber('cliente')->can('clientes.ver')->name('panel.clientes.billetera');
 Route::post('/panel/clientes/rapido', [ClienteBusquedaController::class, 'rapido'])->can('clientes.crear')->name('panel.clientes.rapido');
 Route::get('/panel/buscar/productos', ProductoBusquedaController::class)->can('inventario.ver')->name('panel.buscar.productos');
 
@@ -393,6 +401,9 @@ Route::post('/panel/modulos/deshacer', [ModulosController::class, 'deshacer'])->
 // Pedidos: el cliente encarga algo que no hay y deja una seña; la venta se crea al entregar (Support\Ventas\Pedidos).
 Route::get('/panel/pedidos', [PedidoController::class, 'index'])->can('ventas.ver')->name('panel.pedidos.index');
 Route::post('/panel/pedidos', [PedidoController::class, 'store'])->can('ventas.crear')->name('panel.pedidos.store');
+// Proveedor de una línea de venta o de pedido: buscar cualquiera o darlo de alta ahí mismo.
+Route::get('/panel/pedidos/proveedores', [ProveedorRapidoController::class, 'buscar'])->can('ventas.crear')->name('panel.pedidos.proveedores');
+Route::post('/panel/pedidos/proveedores', [ProveedorRapidoController::class, 'crear'])->can('ventas.crear')->name('panel.pedidos.proveedor_nuevo');
 Route::post('/panel/pedidos/articulos', [PedidoController::class, 'articuloNuevo'])->can('ventas.crear')->name('panel.pedidos.articulo_nuevo');
 Route::get('/panel/pedidos/{pedido}', [PedidoController::class, 'show'])->whereNumber('pedido')->can('ventas.ver')->name('panel.pedidos.show');
 Route::post('/panel/pedidos/{pedido}/senia', [PedidoController::class, 'senia'])->whereNumber('pedido')->can('ventas.cobrar')->name('panel.pedidos.senia');
@@ -405,6 +416,7 @@ Route::get('/panel/compras', [CompraController::class, 'index'])->can('compras.r
 Route::get('/panel/compras/nueva', [CompraController::class, 'create'])->can('compras.registrar')->name('panel.compras.create');
 Route::post('/panel/compras', [CompraController::class, 'store'])->can('compras.registrar')->name('panel.compras.store');
 Route::post('/panel/compras/articulos', [CompraController::class, 'articuloNuevo'])->can('compras.registrar')->name('panel.compras.articulo_nuevo');
+Route::get('/panel/compras/precios-proveedor', [CompraController::class, 'preciosProveedor'])->can('compras.registrar')->name('panel.compras.precios_proveedor');
 Route::get('/panel/compras/proveedores', [ProveedorRapidoController::class, 'buscar'])->can('compras.registrar')->name('panel.compras.proveedores');
 Route::post('/panel/compras/proveedores', [ProveedorRapidoController::class, 'crear'])->can('compras.registrar')->name('panel.compras.proveedor_nuevo');
 Route::get('/panel/ventas', [VentaController::class, 'index'])->can('ventas.ver')->name('panel.ventas.index');

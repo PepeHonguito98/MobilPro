@@ -3,14 +3,15 @@
  * diferencia. Nada se decide solo: sin elegir, no se puede confirmar.
  *
  * - Vuelto: se devuelve en efectivo (solo si se recibió al menos ese importe en efectivo).
- * - A cuenta: queda como dinero a favor del cliente (hace falta un cliente).
+ * - A cuenta: queda como dinero a favor del cliente (hace falta un cliente). No se ofrece si se pagó con la billetera.
+ * - Usar menos billetera: si parte del pago es con la billetera, se usa menos (el cliente conserva ese dinero a favor).
  * - Corrección de costo: solo al entregar una orden; la orden pasa a valer lo que se cobró.
  * El servidor vuelve a controlar todo (App\Support\Clientes\Excedente).
  */
 import { moneda } from '@/types/clientes';
 import { desdeCentavos } from '@/types/operaciones';
 
-export type DestinoExcedente = 'vuelto' | 'a_cuenta' | 'corregir_precio';
+export type DestinoExcedente = 'vuelto' | 'a_cuenta' | 'corregir_precio' | 'menos_billetera';
 
 type Props = {
     /** Diferencia en centavos (> 0). */
@@ -23,13 +24,16 @@ type Props = {
     error?: string;
     /** Precio que pasaría a tener la orden, en centavos (solo donde se puede corregir: la entrega). */
     precioCorregido?: number | null;
+    /** Lo pagado con la billetera del cliente, en centavos. */
+    billetera?: number;
 };
 
 /** ¿La elección sigue siendo válida con los importes actuales? */
-export function excedenteValido(valor: DestinoExcedente | null, excedente: number, efectivo: number, conCliente: boolean, corregible = false): boolean {
-    if (valor === 'corregir_precio') return corregible;
+export function excedenteValido(valor: DestinoExcedente | null, excedente: number, efectivo: number, conCliente: boolean, corregible = false, billetera = 0): boolean {
+    if (valor === 'corregir_precio') return corregible && billetera === 0;
     if (valor === 'vuelto') return efectivo >= excedente;
-    if (valor === 'a_cuenta') return conCliente;
+    if (valor === 'menos_billetera') return billetera >= excedente;
+    if (valor === 'a_cuenta') return conCliente && billetera === 0;
     return false;
 }
 
@@ -38,11 +42,12 @@ export function textoExcedente(valor: DestinoExcedente | null, excedente: number
     const importe = moneda(desdeCentavos(excedente));
     if (valor === 'vuelto') return `Vuelto en efectivo: ${importe}`;
     if (valor === 'a_cuenta') return `Queda a cuenta del cliente: ${importe}`;
+    if (valor === 'menos_billetera') return `Se usan ${importe} menos de la billetera`;
     if (valor === 'corregir_precio') return `Corrección de costo: sube ${importe}`;
     return `Sobran ${importe}`;
 }
 
-export default function ExcedentePago({ excedente, efectivo, conCliente, valor, onChange, error, precioCorregido = null }: Props) {
+export default function ExcedentePago({ excedente, efectivo, conCliente, valor, onChange, error, precioCorregido = null, billetera = 0 }: Props) {
     const importe = moneda(desdeCentavos(excedente));
     const opciones: { v: DestinoExcedente; titulo: string; detalle: string; habilitada: boolean; motivo: string }[] = [
         {
@@ -52,14 +57,27 @@ export default function ExcedentePago({ excedente, efectivo, conCliente, valor, 
             habilitada: efectivo >= excedente,
             motivo: 'El vuelto se da en efectivo: lo recibido en efectivo no alcanza.',
         },
-        {
-            v: 'a_cuenta',
-            titulo: `Dejar ${importe} a cuenta del cliente`,
-            detalle: 'Queda como dinero a favor en su cuenta corriente y se puede usar en otra operación.',
-            habilitada: conCliente,
-            motivo: 'Elegí un cliente para dejarle el dinero a cuenta.',
-        },
-        ...(precioCorregido === null
+        // Con billetera: en lugar de «a cuenta» (sería lo mismo con un ida y vuelta por la caja), se usa menos billetera.
+        ...(billetera > 0
+            ? [
+                  {
+                      v: 'menos_billetera' as const,
+                      titulo: `Usar ${importe} menos de la billetera`,
+                      detalle: 'El cliente sigue teniendo ese dinero a favor. No hay vuelto.',
+                      habilitada: billetera >= excedente,
+                      motivo: 'Lo pagado con la billetera no alcanza: entregá el vuelto.',
+                  },
+              ]
+            : [
+                  {
+                      v: 'a_cuenta' as const,
+                      titulo: `Dejar ${importe} a cuenta del cliente`,
+                      detalle: 'Queda como dinero a favor en su cuenta corriente y se puede usar en otra operación.',
+                      habilitada: conCliente,
+                      motivo: 'Elegí un cliente para dejarle el dinero a cuenta.',
+                  },
+              ]),
+        ...(precioCorregido === null || billetera > 0
             ? []
             : [
                   {

@@ -10,6 +10,7 @@ use App\Models\ProveedorMovimiento;
 use App\Models\User;
 use App\Support\Actividad\RegistroActividad;
 use App\Support\Clientes\Dinero;
+use App\Support\Esquema\StockProveedores;
 use App\Support\Finanzas\Tesoreria;
 use App\Support\Inventario\Stock;
 use Illuminate\Http\UploadedFile;
@@ -74,7 +75,7 @@ final class Cargas
     /**
      * Guarda el borrador como lo dejó la persona: los renglones que no llegan se quitan y los que no tienen id se agregan.
      *
-     * @param  list<array{id?: ?int, articulo_id?: ?int, cantidad?: mixed, costo?: mixed}>  $renglones
+     * @param  list<array{id?: ?int, articulo_id?: ?int, cantidad?: mixed, costo?: mixed, precio_venta?: mixed}>  $renglones
      */
     public static function guardar(CliniCarga $carga, array $renglones): CliniCarga
     {
@@ -96,6 +97,12 @@ final class Cargas
                     throw ValidationException::withMessages(["renglones.{$i}.costo" => 'El costo no es válido.']);
                 }
                 $datos = ['orden' => $i, 'articulo_inventario_id' => $articulo, 'cantidad' => ($r['cantidad'] ?? '') === '' ? null : (int) $r['cantidad'], 'costo' => $costo];
+                // Precio de venta con el proveedor de la compra (opcional): se aplica al confirmarla.
+                if (StockProveedores::cliniConPrecio()) {
+                    $precio = trim((string) ($r['precio_venta'] ?? ''));
+                    $datos['precio_venta'] = $precio === '' ? null : (Dinero::desdeEntrada($precio)
+                        ?? throw ValidationException::withMessages(["renglones.{$i}.precio_venta" => 'El precio de venta no es válido.']));
+                }
                 $fila = $actuales[(int) ($r['id'] ?? 0)] ?? null;
                 if ($fila === null) {
                     $fila = $c->renglones()->create($datos);
@@ -133,7 +140,8 @@ final class Cargas
                 $compra = Tesoreria::movimientoProveedor($p, ['tipo' => 'compra', 'importe' => $total, 'descripcion' => "Compra cargada con Clini (n.º {$c->id})", 'ingresar_stock' => true,
                     'comprobante_tipo' => $d['comprobante_tipo'] ?? null, 'comprobante_numero' => $d['comprobante_numero'] ?? null, 'vencimiento' => $d['vencimiento'] ?? null,
                     'lineas' => $filas->map(fn ($f) => ['tipo' => 'articulo', 'id' => $f->articulo_inventario_id, 'descripcion' => Stock::nombre($f->articulo),
-                        'cantidad' => $f->cantidad, 'costo_unitario' => Dinero::normalizar($f->costo)])->all()], $u);
+                        'cantidad' => $f->cantidad, 'costo_unitario' => Dinero::normalizar($f->costo),
+                        'precio_venta' => ($f->precio_venta ?? null) === null ? null : Dinero::normalizar((string) $f->precio_venta)])->all()], $u);
             } else {
                 foreach ($filas as $f) {
                     Stock::mover($f->articulo, $f->cantidad, 'ingreso_mercaderia', $c, $u, "Carga con Clini (n.º {$c->id})", 'renglones');
@@ -179,7 +187,7 @@ final class Cargas
                     $unidades = (int) $suyos->sum('cantidad');
                     if ($unidades !== 0) {
                         Stock::mover(ArticuloInventario::query()->findOrFail($articulo), -$unidades, 'ajuste_manual', $c, $u,
-                            mb_substr("Reversión de la carga con Clini (n.º {$c->id}): {$motivo}", 0, 255), 'motivo');
+                            mb_substr("Reversión de la carga con Clini (n.º {$c->id}): {$motivo}", 0, 255), 'motivo', deshace: $suyos->where('cantidad', '>', 0));
                     }
                 }
             }

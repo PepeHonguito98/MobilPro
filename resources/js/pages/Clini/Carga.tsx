@@ -26,6 +26,7 @@ type Renglon = {
     coincidencia: 'encontrado' | 'dudoso' | 'nuevo';
     cantidad: number | null;
     costo: string | null;
+    precio_venta: string | null;
     articulo: Articulo | null;
     candidatos: Articulo[];
     leido: Leido | null;
@@ -51,7 +52,7 @@ type Props = {
 };
 
 /** Renglón mientras se corrige. clave: estable aunque todavía no tenga id. */
-type Fila = { clave: string; id: number | null; articulo: Articulo | null; cantidad: string; costo: string; candidatos: Articulo[]; leido: Leido | null; coincidencia: Renglon['coincidencia'] | null };
+type Fila = { clave: string; id: number | null; articulo: Articulo | null; cantidad: string; costo: string; precio: string; candidatos: Articulo[]; leido: Leido | null; coincidencia: Renglon['coincidencia'] | null };
 
 export default function PaginaCarga(p: Props) {
     const { carga } = p;
@@ -169,6 +170,7 @@ function Borrador({ carga, maximo, comprobantes, marcas, categorias }: Props) {
             articulo: r.articulo,
             cantidad: r.cantidad === null ? '' : String(r.cantidad),
             costo: r.costo === null ? '' : r.costo.replace(/\.00$/, '').replace('.', ','),
+            precio: r.precio_venta === null ? '' : r.precio_venta.replace(/\.00$/, '').replace('.', ','),
             candidatos: r.candidatos,
             leido: r.leido,
             coincidencia: r.coincidencia,
@@ -184,7 +186,7 @@ function Borrador({ carga, maximo, comprobantes, marcas, categorias }: Props) {
     const esCompra = f.data.destino === 'compra';
 
     const cambiar = (clave: string, c: Partial<Fila>) => setFilas((fs) => fs.map((x) => (x.clave === clave ? { ...x, ...c } : x)));
-    const renglones = filas.map((x) => ({ id: x.id, articulo_id: x.articulo?.id ?? null, cantidad: x.cantidad, costo: normalizarImporte(x.costo) }));
+    const renglones = filas.map((x) => ({ id: x.id, articulo_id: x.articulo?.id ?? null, cantidad: x.cantidad, costo: normalizarImporte(x.costo), precio_venta: normalizarImporte(x.precio) }));
     const sinArticulo = filas.filter((x) => x.articulo === null).length;
     const sinCantidad = filas.filter((x) => !(Number(x.cantidad) > 0)).length;
     const sinCosto = esCompra ? filas.filter((x) => !(Number(x.costo.replace(',', '.')) > 0)).length : 0;
@@ -228,7 +230,7 @@ function Borrador({ carga, maximo, comprobantes, marcas, categorias }: Props) {
                 </div>
                 <ul className="divide-y divide-gray-100">
                     {filas.map((x, i) => (
-                        <li key={x.clave} className="grid gap-3 px-4 py-4 lg:grid-cols-[1fr_7rem_10rem_2rem]">
+                        <li key={x.clave} className="grid gap-3 px-4 py-4 lg:grid-cols-[1fr_7rem_10rem_10rem_2rem]">
                             <ElegirArticulo fila={x} error={errores[`renglones.${i}.articulo_id`]} onCambio={(a) => cambiar(x.clave, { articulo: a })} onAlta={() => setAlta(x)} />
                             <Campo label="Cantidad" error={errores[`renglones.${i}.cantidad`]}>
                                 <input
@@ -250,6 +252,19 @@ function Borrador({ carga, maximo, comprobantes, marcas, categorias }: Props) {
                                     className={`${inputClase} ${x.costo === '' && f.data.destino !== 'ingreso' ? 'border-amber-400!' : ''}`}
                                 />
                             </Campo>
+                            <Campo
+                                label="Precio de venta ($)"
+                                error={errores[`renglones.${i}.precio_venta`] ?? errores[`lineas.${i}.precio_venta`]}
+                                ayuda={f.data.destino === 'ingreso' ? 'Se usa solo en una compra a proveedor.' : 'Opcional: el de este proveedor.'}
+                            >
+                                <input
+                                    inputMode="decimal"
+                                    value={x.precio}
+                                    placeholder="Sin cambiar"
+                                    onChange={(e) => cambiar(x.clave, { precio: soloImporte(e.target.value) })}
+                                    className={inputClase}
+                                />
+                            </Campo>
                             <button
                                 type="button"
                                 aria-label={`Quitar el renglón ${i + 1}`}
@@ -267,7 +282,7 @@ function Borrador({ carga, maximo, comprobantes, marcas, categorias }: Props) {
                             type="button"
                             className="inline-flex items-center gap-1 text-sm font-medium text-brand-600 hover:underline"
                             onClick={() => {
-                                setFilas((fs) => [...fs, { clave: `n${siguiente}`, id: null, articulo: null, cantidad: '', costo: '', candidatos: [], leido: null, coincidencia: null }]);
+                                setFilas((fs) => [...fs, { clave: `n${siguiente}`, id: null, articulo: null, cantidad: '', costo: '', precio: '', candidatos: [], leido: null, coincidencia: null }]);
                                 setSiguiente((n) => n + 1);
                             }}
                         >

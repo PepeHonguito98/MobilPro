@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 /** Artículo de un pedido: cantidad, precio pactado y cuántas unidades del stock ya están apartadas para él. */
 class PedidoItem extends Model
 {
-    protected $fillable = ['articulo_inventario_id', 'descripcion', 'cantidad', 'precio', 'reservado', 'compra_id'];
+    protected $fillable = ['articulo_inventario_id', 'proveedor_id', 'descripcion', 'cantidad', 'precio', 'reservado', 'compra_id'];
 
     protected function casts(): array
     {

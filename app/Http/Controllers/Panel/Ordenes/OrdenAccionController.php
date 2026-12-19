@@ -29,6 +29,7 @@ use App\Support\Ordenes\Tecnicos;
 use App\Support\Ordenes\TiposEquipo;
 use App\Support\Ordenes\VerificacionEquipo;
 use App\Support\Permisos\DatosEconomicos;
+use App\Support\Ventas\RegistroVentas;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -523,7 +524,8 @@ class OrdenAccionController extends Controller
         if ($lista->isEmpty() && $obligatorio) {
             throw ValidationException::withMessages([$campoImporte => 'Escribí el importe del pago.']);
         }
-        $claves = MedioPago::claves();
+        // La billetera del cliente («saldo») también paga una orden (PagosOrden la valida).
+        $claves = [...MedioPago::claves(), RegistroVentas::MEDIO_SALDO];
         foreach ($lista as $i => $p) {
             [$campoI, $campoM] = $prefijo ? ["pagos.{$i}.importe", "pagos.{$i}.medio"] : [$campoImporte, $campoMedio];
             if (! is_string($p['importe']) || ! preg_match('/^\d{1,12}\.\d{2}$/', $p['importe'])) {

@@ -4,6 +4,7 @@ namespace App\Support\Avatar;
 
 use App\Models\ArticuloInventario;
 use App\Models\AvatarIntervencion;
+use App\Models\InventarioMovimiento;
 use App\Models\RecuentoStock;
 use App\Models\RecuentoStockItem;
 use App\Support\Demo\Entorno;
@@ -54,7 +55,8 @@ final class Recuentos
         $articulo = ArticuloInventario::query()->find($c->articulo_inventario_id);
         $nombre = $articulo ? Stock::nombre($articulo) : 'Artículo eliminado';
         if ($articulo && $c->diferencia !== 0 && $c->movimiento_id !== null) {
-            Stock::mover($articulo, -$c->diferencia, 'recuento', $c->recuento, $i->usuario, 'MODO AVATAR: se deshace el conteo ('.Str::limit($i->motivo, 150).')', 'recuento');
+            Stock::mover($articulo, -$c->diferencia, 'recuento', $c->recuento, $i->usuario, 'MODO AVATAR: se deshace el conteo ('.Str::limit($i->motivo, 150).')', 'recuento',
+                deshace: InventarioMovimiento::query()->whereKey($c->movimiento_id)->get());
         }
         DB::table('recuento_stock_items')->where('id', $c->id)->delete();
 

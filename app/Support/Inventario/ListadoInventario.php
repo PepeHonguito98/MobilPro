@@ -113,8 +113,10 @@ final class ListadoInventario
         // Moneda en la que se edita el costo (la del proveedor preferido en divisa, o pesos) y su valor.
         $valores = $editaValores ? ValoresArticulo::edicion($articulos->getCollection()->pluck('id')->all()) : [];
         $fotos = FotosArticulo::deArticulos($articulos->getCollection()->pluck('id')->all());
+        // Stock, precio y costo por proveedor (desplegable de precios y ficha). Vacío sin la migración.
+        $porProveedor = PreciosProveedor::de($articulos->getCollection(), $verPrecios, $verCostos ? $costosProveedor : null);
         $articulos = $articulos
-            ->through(function (ArticuloInventario $a) use ($fotos, $filtros, $verPrecios, $verCostos, $costos, $costosProveedor, $recuento, $recuentoInfo, $conCategoria, $conCajas, $valores) {
+            ->through(function (ArticuloInventario $a) use ($porProveedor, $fotos, $filtros, $verPrecios, $verCostos, $costos, $costosProveedor, $recuento, $recuentoInfo, $conCategoria, $conCajas, $valores) {
                 $nombre = NombreArticulo::para($a, $filtros['buscar']);
 
                 return [
@@ -138,6 +140,7 @@ final class ListadoInventario
                     'en_camino' => $a->en_camino,
                     'estado' => self::estadoDe($a),
                     'proveedor' => $nombre['proveedor'],
+                    'por_proveedor' => $porProveedor[$a->id] ?? [],
                     'calidad' => $a->calidad,
                     'categoria' => $conCategoria ? ($a->categoria ?? 'modulo') : null,
                     'con_marco' => (bool) $a->con_marco,

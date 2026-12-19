@@ -405,8 +405,14 @@ class OrdenReparacion extends Model
             ->where('fecha_estimada', '<', now(CuentaCorriente::ZONA)->format('Y-m-d'));
     }
 
-    /** Búsqueda por número, cliente (nombre, teléfono, documento), modelo del equipo, IMEI o serie. */
-    public function scopeBuscar(Builder $q, string $texto): Builder
+    /** Dónde buscar: «todo» junta las tres partes. */
+    public const CAMPOS_BUSQUEDA = ['todo', 'cliente', 'orden', 'equipo'];
+
+    /**
+     * Búsqueda por número (orden), cliente (nombre, teléfono, documento) o equipo (modelo, IMEI, serie).
+     * Con $campo «todo» (o uno desconocido) busca en las tres partes.
+     */
+    public function scopeBuscar(Builder $q, string $texto, string $campo = 'todo'): Builder
     {
         $texto = trim($texto);
         if ($texto === '') {
@@ -415,24 +421,35 @@ class OrdenReparacion extends Model
         $like = Normalizador::contiene($texto);
         $digitos = preg_replace('/\D/', '', $texto);
 
-        return $q->where(function (Builder $q) use ($texto, $like, $digitos) {
-            $q->whereRaw('LOWER(ordenes_reparacion.numero) LIKE ? ESCAPE \'!\'', [$like])
-                // Etapa 16B: también por el número anterior a la renumeración (OR-2026-000001).
-                ->orWhereRaw('LOWER(COALESCE(ordenes_reparacion.numero_anterior, \'\')) LIKE ? ESCAPE \'!\'', [$like])
-                ->orWhereHas('cliente', fn ($c) => $c->withTrashed()->buscar($texto))
-                // Modelo: el del catálogo (con marca y códigos) o el que se anotó al recibir.
-                ->orWhereHas('dispositivo', fn ($d) => $d->buscar($texto))
-                ->orWhereRaw('LOWER('.$q->getQuery()->getGrammar()->wrap('ordenes_reparacion.equipo_snapshot->modelo').") LIKE ? ESCAPE '!'", [$like])
-                ->orWhereRaw('LOWER(COALESCE(ordenes_reparacion.codigo_tecnico, \'\')) LIKE ? ESCAPE \'!\'', [$like])
-                ->orWhereRaw('LOWER(COALESCE(ordenes_reparacion.serie, \'\')) LIKE ? ESCAPE \'!\'', [$like])
-                ->orWhereRaw('LOWER(COALESCE(ordenes_reparacion.equipo_no_catalogado, \'\')) LIKE ? ESCAPE \'!\'', [$like]);
-            if (strlen($digitos) >= 4) {
-                $q->orWhere('ordenes_reparacion.imei1', 'like', "%{$digitos}%")
-                    ->orWhere('ordenes_reparacion.imei2', 'like', "%{$digitos}%");
+        $campo = in_array($campo, self::CAMPOS_BUSQUEDA, true) ? $campo : 'todo';
+        $en = fn (string $parte) => $campo === 'todo' || $campo === $parte;
+
+        return $q->where(function (Builder $q) use ($texto, $like, $digitos, $en) {
+            if ($en('orden')) {
+                $q->orWhereRaw('LOWER(ordenes_reparacion.numero) LIKE ? ESCAPE \'!\'', [$like])
+                    // Etapa 16B: también por el número anterior a la renumeración (OR-2026-000001).
+                    ->orWhereRaw('LOWER(COALESCE(ordenes_reparacion.numero_anterior, \'\')) LIKE ? ESCAPE \'!\'', [$like]);
                 // "123" encuentra OR-F-000123 y OR-M-000123. Etapa 16B: solo si se escribieron
                 // números sueltos; con letras ("OR-M-000001") se busca ese número y no el de la otra serie.
-                if (! preg_match('/[a-z]/i', $texto)) {
+                // Buscando solo por orden alcanza con un dígito ("5" → 000005); en «Todo», desde 4 como siempre.
+                $minimo = $en('cliente') ? 4 : 1;
+                if (strlen($digitos) >= $minimo && ! preg_match('/[a-z]/i', $texto)) {
                     $q->orWhere('ordenes_reparacion.numero', 'like', '%'.str_pad(ltrim($digitos, '0') ?: '0', 6, '0', STR_PAD_LEFT));
+                }
+            }
+            if ($en('cliente')) {
+                $q->orWhereHas('cliente', fn ($c) => $c->withTrashed()->buscar($texto));
+            }
+            if ($en('equipo')) {
+                // Modelo: el del catálogo (con marca y códigos) o el que se anotó al recibir.
+                $q->orWhereHas('dispositivo', fn ($d) => $d->buscar($texto))
+                    ->orWhereRaw('LOWER('.$q->getQuery()->getGrammar()->wrap('ordenes_reparacion.equipo_snapshot->modelo').") LIKE ? ESCAPE '!'", [$like])
+                    ->orWhereRaw('LOWER(COALESCE(ordenes_reparacion.codigo_tecnico, \'\')) LIKE ? ESCAPE \'!\'', [$like])
+                    ->orWhereRaw('LOWER(COALESCE(ordenes_reparacion.serie, \'\')) LIKE ? ESCAPE \'!\'', [$like])
+                    ->orWhereRaw('LOWER(COALESCE(ordenes_reparacion.equipo_no_catalogado, \'\')) LIKE ? ESCAPE \'!\'', [$like]);
+                if (strlen($digitos) >= 4) {
+                    $q->orWhere('ordenes_reparacion.imei1', 'like', "%{$digitos}%")
+                        ->orWhere('ordenes_reparacion.imei2', 'like', "%{$digitos}%");
                 }
             }
         });

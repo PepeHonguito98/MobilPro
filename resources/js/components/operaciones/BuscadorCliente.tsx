@@ -8,7 +8,7 @@ import { route } from 'ziggy-js';
 import { Campo, Modal, botonPrimario, botonSecundario, inputClase } from '@/components/clientes/ui';
 import { enviarJson, mensajeError } from '@/components/inventario/catalogo';
 import { useBusqueda } from '@/lib/busqueda';
-import { claseSaldo, textoSaldo } from '@/types/clientes';
+import SaldoSeparado from '@/components/clientes/SaldoSeparado';
 import type { ClienteElegido } from '@/types/operaciones';
 
 type Props = {
@@ -39,7 +39,9 @@ export default function BuscadorCliente({ valor, onChange, error, opcional = fal
                         </p>
                     )}
                     {valor.cuenta && valor.cuenta.estado !== 'sin_movimientos' && (
-                        <p className={`text-xs font-medium ${claseSaldo(valor.cuenta)}`}>Cuenta corriente: {textoSaldo(valor.cuenta)}</p>
+                        <p className="text-xs font-medium">
+                            <SaldoSeparado billetera={valor.billetera} cuenta={valor.cuenta} />
+                        </p>
                     )}
                 </div>
                 <button type="button" onClick={() => onChange(null)} className={botonSecundario}>
@@ -87,7 +89,7 @@ export default function BuscadorCliente({ valor, onChange, error, opcional = fal
                                         {principal && <span className="block text-xs text-gray-500">{principal.valor}</span>}
                                     </span>
                                     {c.cuenta && c.cuenta.estado !== 'sin_movimientos' && (
-                                        <span className={`text-xs font-medium ${claseSaldo(c.cuenta)}`}>{textoSaldo(c.cuenta)}</span>
+                                        <SaldoSeparado billetera={c.billetera} cuenta={c.cuenta} className="text-right text-xs font-medium" />
                                     )}
                                 </button>
                             </li>

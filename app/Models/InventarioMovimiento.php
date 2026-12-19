@@ -27,6 +27,8 @@ class InventarioMovimiento extends Model
         'ingreso_mercaderia' => 'Ingreso de mercadería',
         'reversion_compra' => 'Reversión de compra',
         'recuento' => 'Ajuste por recuento',
+        // Stock por proveedor: unidades que pasan de un proveedor a otro (una salida y una entrada; el total no cambia).
+        'cambio_proveedor' => 'Cambio de proveedor',
     ];
 
     protected $guarded = ['id'];

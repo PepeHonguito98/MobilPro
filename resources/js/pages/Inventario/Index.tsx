@@ -39,6 +39,7 @@ import type { ResultadoConteo } from '@/components/inventario/CeldaConteo';
 import CeldaEditable from '@/components/inventario/CeldaEditable';
 import BotonEliminarArticulo from '@/components/inventario/EliminarArticulo';
 import DetalleArticulo from '@/components/inventario/DetalleArticulo';
+import PreciosProveedor from '@/components/inventario/PreciosProveedor';
 import Ganancia from '@/components/inventario/Ganancia';
 import MenuInventario from '@/components/inventario/MenuInventario';
 import ModoRecuento from '@/components/inventario/ModoRecuento';
@@ -851,7 +852,7 @@ export default function Index({ articulos, marcas, filtros, columnas, categorias
                                                             {moneda(a.precio)}
                                                         </CeldaEditable>
                                                     ) : (
-                                                        moneda(a.precio)
+                                                        <PreciosProveedor articuloId={a.id} filas={a.por_proveedor} precio={moneda(a.precio)} moneda={moneda} />
                                                     )}
                                                 </td>
                                             )}

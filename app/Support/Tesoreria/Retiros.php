@@ -20,6 +20,7 @@ use App\Support\Esquema\EtapaBCaja;
 use App\Support\Esquema\RetirosMercaderia;
 use App\Support\Finanzas\Caja;
 use App\Support\Finanzas\Tesoreria;
+use App\Support\Inventario\IngresoProveedor;
 use App\Support\Inventario\Stock;
 use App\Support\Ordenes\TallerOrden;
 use App\Support\Permisos\Permisos;
@@ -191,7 +192,7 @@ final class Retiros
      * mismo importe, sin otra salida de caja). El vuelto vuelve a la caja en efectivo. Si compras y vuelto cubren todo
      * el retiro, queda rendido. Lo hace quien se llevó el dinero o un socio (caja.supervisar).
      *
-     * @param  list<array{articulo_inventario_id: int|string, cantidad: int|string, importe: string, orden_id?: int|string|null, prueba?: bool, proveedor_id?: int|string|null}>  $lineas
+     * @param  list<array{articulo_inventario_id: int|string, cantidad: int|string, importe: string, orden_id?: int|string|null, prueba?: bool, proveedor_id?: int|string|null, precio_venta?: ?string}>  $lineas
      */
     public static function registrarCompra(RetiroCaja $retiro, array $lineas, User $u, ?string $vuelto = null): void
     {
@@ -227,7 +228,8 @@ final class Retiros
                 $proveedorId = Proveedor::query()->whereKey((int) $l['proveedor_id'])->value('id')
                     ?? throw ValidationException::withMessages(["lineas.{$i}.proveedor_id" => 'El proveedor elegido ya no existe: elegí otro o dejalo vacío.']);
             }
-            $plan[] = [$articulo, $cantidad, $importe, $orden, (bool) ($l['prueba'] ?? false), $proveedorId];
+            $precio = IngresoProveedor::precioDeLinea($l['precio_venta'] ?? null, "lineas.{$i}.precio_venta", $u);
+            $plan[] = [$articulo, $cantidad, $importe, $orden, (bool) ($l['prueba'] ?? false), $proveedorId, $precio];
             $total = Dinero::sumar($total, $importe);
         }
         if ($plan === [] && ! Dinero::esPositivo($vuelto)) {
@@ -246,9 +248,11 @@ final class Retiros
                     .') pasa lo que queda sin rendir del retiro, '.Dinero::formatear($disponible).'.']);
             }
             $enCuenta = RetirosMercaderia::conCuentaProveedor();
-            foreach ($plan as $i => [$articulo, $cantidad, $importe, $orden, $prueba, $proveedorId]) {
-                // Primero entra al stock; si va en una orden, sale de ahí con el costo real de la compra.
-                Stock::mover($articulo, $cantidad, 'ingreso_mercaderia', $r, $u, "Compra con el retiro #{$r->id}", "lineas.{$i}.cantidad");
+            foreach ($plan as $i => [$articulo, $cantidad, $importe, $orden, $prueba, $proveedorId, $precio]) {
+                // Primero entra al stock (al renglón de su proveedor, o «Sin proveedor», con su costo y su precio);
+                // si va en una orden, sale de ahí con el costo real de la compra.
+                $renglon = IngresoProveedor::preparar($articulo, $proveedorId, bcdiv($importe, (string) $cantidad, 2), $precio, $u, "lineas.{$i}.precio_venta");
+                Stock::mover($articulo, $cantidad, 'ingreso_mercaderia', $r, $u, "Compra con el retiro #{$r->id}", "lineas.{$i}.cantidad", $renglon);
                 $repuesto = $orden === null ? null : TallerOrden::usarRepuesto($orden, ['articulo_inventario_id' => $articulo->id, 'cantidad' => $cantidad,
                     'prueba' => $prueba, 'costo_compra' => bcdiv($importe, (string) $cantidad, 2), 'proveedor_id' => $proveedorId], $u);
                 $nombre = Stock::nombre($articulo);
@@ -338,7 +342,8 @@ final class Retiros
                 + ($c->proveedor_id !== null ? ['proveedor_id' => $c->proveedor_id] : [])
                 + ($c->proveedor_compra_id !== null ? ['proveedor_compra_id' => $c->proveedor_compra_id, 'proveedor_pago_id' => $c->proveedor_pago_id] : []));
             self::reabrir($r);
-            Stock::mover($articulo, -(int) $c->cantidad, 'reversion_compra', $r, $u, "Reversión de la compra con el retiro #{$r->id}: {$motivo}", 'motivo');
+            Stock::mover($articulo, -(int) $c->cantidad, 'reversion_compra', $r, $u, "Reversión de la compra con el retiro #{$r->id}: {$motivo}", 'motivo',
+                deshace: Stock::originales($articulo, $r, ['ingreso_mercaderia']));
             RegistroActividad::registrar('caja', 'compra_con_retiro_revertida', 'atencion',
                 "Compra revertida del retiro #{$r->id}: {$c->cantidad} × ".Stock::nombre($articulo).": {$motivo}", ['usuario' => $u, 'sujeto' => $r]);
         });

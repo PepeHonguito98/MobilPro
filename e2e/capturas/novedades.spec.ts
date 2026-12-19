@@ -271,3 +271,270 @@ test('capturas de la novedad «Estrellas en el taller»', async ({ sesion }) => 
         await elegirEntorno(page, null);
     }
 });
+
+test('capturas de la novedad «Buscar órdenes por cliente, número o equipo»', async ({ sesion }) => {
+    test.setTimeout(120_000);
+    const CARPETA_BUSCAR = 'public/novedades/2026-12-buscar-ordenes-por';
+    const { page } = await sesion('programador');
+    await page.setViewportSize({ width: 1366, height: 860 });
+
+    await page.goto('/panel');
+    await elegirEntorno(page, 'demo');
+    try {
+        // Un número de orden de la DEMO, para buscarlo.
+        await page.goto('/panel/ordenes?vista=todas');
+        const numero = (await page.getByText(/^OR-[A-Z]+-\d{6}$/).first().textContent())!.trim();
+        const ultimos = String(Number(numero.slice(-6)));
+
+        // 1. El buscador con «Dónde buscar».
+        await page.goto('/panel/ordenes');
+        const buscador = page.getByRole('search');
+        await buscador.getByRole('button', { name: 'Cliente' }).click();
+        await expect(buscador.getByRole('button', { name: 'Cliente' })).toHaveAttribute('aria-pressed', 'true');
+        await limpiar(page);
+        await buscador.screenshot({ path: `${CARPETA_BUSCAR}/1.png` });
+
+        // 2. Por número de orden, con los últimos dígitos.
+        await page.goto(`/panel/ordenes?vista=todas&campo=orden&buscar=${ultimos}`);
+        await expect(page.getByRole('search').getByRole('button', { name: 'N.º de orden' })).toHaveAttribute('aria-pressed', 'true');
+        await expect(page.getByText(numero).first()).toBeVisible();
+        await limpiar(page);
+        await page.evaluate(() => window.scrollTo(0, 0));
+        await page.screenshot({ path: `${CARPETA_BUSCAR}/2.png`, clip: { x: 0, y: 0, width: 1366, height: 860 } });
+    } finally {
+        await page.goto('/panel');
+        await elegirEntorno(page, null);
+    }
+});
+
+test('capturas de la novedad «Billetera del cliente»', async ({ sesion }) => {
+    test.setTimeout(150_000);
+    const CARPETA_BILLETERA = 'public/novedades/2026-12-billetera-cliente';
+    // Cliente de la DEMO que debe una venta y una orden; se le carga dinero a favor solo para la captura y se revierte.
+    const CLIENTE = 10;
+    const ORDEN = 10;
+    // Orden de la DEMO lista para retirar que debe $6.000 (cliente 16): para revisar la billetera en la entrega.
+    const CLIENTE_ENTREGA = 16;
+    const ORDEN_ENTREGA = 16;
+    const CONCEPTO = 'Captura de la novedad «Billetera»';
+    const { page } = await sesion('programador');
+    // Cada paso con un tope corto: si algo falla, queda tiempo para revertir el crédito de prueba.
+    page.setDefaultTimeout(15_000);
+    await page.setViewportSize({ width: 1366, height: 860 });
+
+    const xsrf = async () => decodeURIComponent((await page.context().cookies()).find((c) => c.name === 'XSRF-TOKEN')!.value);
+    const datosPagina = () =>
+        page.evaluate(() => {
+            const s = document.querySelector('script[data-page]') as HTMLScriptElement | null;
+            return JSON.parse(s ? s.textContent! : document.querySelector('#app')!.getAttribute('data-page')!);
+        });
+
+    // Revierte los créditos de captura que hayan quedado sin revertir (también de una corrida anterior cortada).
+    const revertirCreditos = async () => {
+        for (const cliente of [CLIENTE, CLIENTE_ENTREGA]) {
+            await page.goto(`/panel/clientes/${cliente}`);
+            const movimientos = (await datosPagina()).props.movimientos.data as { id: number; concepto: string; tipo: string }[];
+            for (const m of movimientos.filter((x) => x.concepto === CONCEPTO && x.tipo === 'credito')) {
+                const r = await page.request.post(`/panel/clientes/${cliente}/movimientos/${m.id}/revertir`, {
+                    headers: { 'X-XSRF-TOKEN': await xsrf(), Accept: 'text/html' },
+                    form: { motivo: 'Solo era para la captura de la novedad' },
+                });
+                // 302 con error «ya fue revertido» también es aceptable: queda revertido.
+                expect(r.status()).toBeLessThan(500);
+            }
+        }
+    };
+
+    await page.goto('/panel');
+    await elegirEntorno(page, 'demo');
+    try {
+        await revertirCreditos();
+        const ahora = new Date().toLocaleString('sv-SE', { timeZone: 'America/Argentina/Buenos_Aires' }).slice(0, 16).replace(' ', 'T');
+        const r = await page.request.post(`/panel/clientes/${CLIENTE}/movimientos`, {
+            headers: { 'X-XSRF-TOKEN': await xsrf(), Accept: 'text/html' },
+            form: { tipo: 'credito', importe: '50000', fecha: ahora, concepto: CONCEPTO },
+        });
+        expect(r.ok()).toBeTruthy();
+
+        // 1. Nueva venta: la billetera arriba, y «Usar billetera» arma el pago (billetera + efectivo por el resto).
+        await page.goto(`/panel/ventas/nueva?cliente=${CLIENTE}`);
+        const billetera = page.getByRole('region', { name: 'Billetera del cliente' });
+        await expect(billetera.getByText('Pendientes de pago')).toBeVisible();
+        // La cuenta del cliente, separada: a favor y lo que debe (16.000 de la orden + 34.000 de la venta), sin el neto.
+        await expect(page.getByText('A favor $ 50.000,00').first()).toBeVisible();
+        await expect(page.getByText('Debe $ 50.000,00').first()).toBeVisible();
+        await page.getByLabel('Buscar producto').fill('A52');
+        await page.getByRole('button', { name: /Galaxy A52 \/ Galaxy A52s 5G OLED C\/M.*Stock: 42/ }).first().click();
+        await billetera.getByRole('button', { name: 'Usar billetera para pagar' }).click();
+        const medios = page.getByLabel('Medio de pago');
+        const importes = page.getByLabel('Importe');
+        await expect(medios).toHaveCount(2);
+        await expect(medios.nth(0)).toHaveValue('saldo');
+        await expect(importes.nth(0)).toHaveValue('50000,00');
+        await expect(medios.nth(1)).toHaveValue('efectivo');
+        await expect(importes.nth(1)).toHaveValue('10000,00');
+        // Elegir «Billetera» en el medio también completa el importe (sin pasar lo que falta cobrar).
+        await page.getByRole('button', { name: 'Quitar pago' }).nth(1).click();
+        await medios.nth(0).selectOption('efectivo');
+        await importes.nth(0).fill('');
+        await medios.nth(0).selectOption('saldo');
+        await expect(importes.nth(0)).toHaveValue('50000,00');
+        await expect(importes.nth(1)).toHaveValue('10000,00');
+        // Paga el resto con un billete de $20.000: sobran $10.000 y se elige usar menos billetera o dar vuelto.
+        await importes.nth(1).fill('20000');
+        const diferencia = page.getByRole('radiogroup', { name: 'Qué hacer con la diferencia' });
+        await expect(diferencia.getByText('Usar $ 10.000,00 menos de la billetera')).toBeVisible();
+        await expect(diferencia.getByText('Entregar $ 10.000,00 de vuelto')).toBeVisible();
+        await expect(diferencia.getByText(/a cuenta del cliente/)).toHaveCount(0);
+        await diferencia.getByText('Usar $ 10.000,00 menos de la billetera').click();
+        await expect(page.getByText('✓ Pago completo · Se usan $ 10.000,00 menos de la billetera')).toBeVisible();
+        await diferencia.getByText('Entregar $ 10.000,00 de vuelto').click();
+        await expect(page.getByText('✓ Pago completo · Vuelto en efectivo: $ 10.000,00')).toBeVisible();
+        await importes.nth(1).fill('10000');
+        await expect(diferencia).toHaveCount(0);
+        await limpiar(page);
+        await page.evaluate(() => window.scrollTo(0, 0));
+        await page.screenshot({ path: `${CARPETA_BILLETERA}/1.png`, clip: { x: 290, y: 100, width: 1076, height: 760 } });
+
+        // La ficha: a favor y debe por separado; el neto queda chico, para control.
+        await page.goto(`/panel/clientes/${CLIENTE}`);
+        await expect(page.getByText('A favor (billetera)')).toBeVisible();
+        await expect(page.getByText(/Saldo neto de la cuenta:/)).toBeVisible();
+
+        // 2. Cobro de la orden: la billetera como medio de pago.
+        await page.goto(`/panel/ordenes/${ORDEN}`);
+        await page.getByRole('tab', { name: 'Pagos y entrega' }).click();
+        await page.getByRole('button', { name: 'Registrar pago o seña' }).click();
+        const dialogo = page.getByRole('heading', { name: /^Seña o pago/ }).locator('xpath=ancestor::*[contains(@class,"rounded-2xl")][1]');
+        await expect(dialogo.getByRole('region', { name: 'Billetera del cliente' })).toBeVisible();
+        await dialogo.getByLabel('Medio del pago 1').selectOption('saldo');
+        // Elegir «Billetera» completa el importe con lo que debe la orden (no más que la billetera).
+        await expect(dialogo.getByLabel('Importe $', { exact: true })).toHaveValue('16000,00');
+        await limpiar(page);
+        await dialogo.screenshot({ path: `${CARPETA_BILLETERA}/2.png` });
+
+        // 3. Entrega de una orden, igual que en la venta (sin confirmar la entrega).
+        const r2 = await page.request.post(`/panel/clientes/${CLIENTE_ENTREGA}/movimientos`, {
+            headers: { 'X-XSRF-TOKEN': await xsrf(), Accept: 'text/html' },
+            form: { tipo: 'credito', importe: '5000', fecha: ahora, concepto: CONCEPTO },
+        });
+        expect(r2.ok()).toBeTruthy();
+        await page.goto(`/panel/ordenes/${ORDEN_ENTREGA}#entregar`);
+        const entrega = page.getByRole('heading', { name: /^Entrega · / }).locator('xpath=ancestor::*[contains(@class,"rounded-2xl")][1]');
+        const enEntrega = entrega.getByRole('region', { name: 'Billetera del cliente' });
+        await enEntrega.getByRole('button', { name: 'Usar billetera para pagar' }).click();
+        await expect(entrega.getByLabel('Medio del pago 1')).toHaveValue('saldo');
+        await expect(entrega.getByLabel(/Cobrar ahora/)).toHaveValue('5000,00');
+        await expect(entrega.getByLabel('Medio del pago 2')).toHaveValue('efectivo');
+        await expect(entrega.getByLabel('Importe 2 $')).toHaveValue('1000,00');
+        // Paga los $1.000 con un billete de $2.000: usar menos billetera o vuelto, y sin elegir no se entrega.
+        await entrega.getByLabel('Importe 2 $').fill('2000');
+        const diferenciaEntrega = entrega.getByRole('radiogroup', { name: 'Qué hacer con la diferencia' });
+        await expect(diferenciaEntrega.getByText('Usar $ 1.000,00 menos de la billetera')).toBeVisible();
+        await expect(diferenciaEntrega.getByText('Entregar $ 1.000,00 de vuelto')).toBeVisible();
+        await expect(diferenciaEntrega.getByText(/a cuenta del cliente|Corrección de costo/)).toHaveCount(0);
+        await diferenciaEntrega.getByText('Usar $ 1.000,00 menos de la billetera').click();
+        await expect(entrega.getByLabel(/Cobrar ahora/)).toHaveValue('5000,00');
+
+        // 4. Orden sin nada que cobrar (OR-F-000019, sin reparación y sin cargo): lo dice, sin cobro ni botón apagado.
+        await page.goto('/panel/ordenes/19#entregar');
+        const sinCobro = page.getByRole('heading', { name: /^Entrega · / }).locator('xpath=ancestor::*[contains(@class,"rounded-2xl")][1]');
+        await expect(sinCobro.getByRole('status').filter({ hasText: 'No hay nada que cobrar en esta orden.' })).toBeVisible();
+        await expect(sinCobro.getByLabel(/Cobrar ahora/)).toHaveCount(0);
+        await expect(sinCobro.getByRole('button', { name: 'Usar billetera para pagar' })).toHaveCount(0);
+    } finally {
+        await revertirCreditos();
+        await page.goto('/panel');
+        await elegirEntorno(page, null);
+    }
+});
+
+test('capturas de la novedad «Precios por proveedor»', async ({ sesion }) => {
+    test.setTimeout(120_000);
+    const carpeta = 'public/novedades/2027-01-precios-proveedor';
+    const { page } = await sesion('programador');
+    await page.setViewportSize({ width: 1366, height: 860 });
+    await page.addInitScript(() => window.localStorage.setItem('mobilpro.vista.inventario', 'detalles'));
+
+    await page.goto('/panel');
+    await elegirEntorno(page, 'demo');
+    await page.goto('/panel');
+
+    try {
+        // 1. El desplegable de precios por proveedor en la tabla (solo mira: no elige).
+        await page.goto('/panel/inventario?buscar=sam-029');
+        const fila = page.locator('tbody tr').first();
+        await expect(fila).toContainText('SAM-029');
+        await limpiar(page);
+        await fila.getByRole('button', { name: 'Precios por proveedor' }).click();
+        const panel = page.getByText('Precios por proveedor', { exact: true }).locator('xpath=..');
+        await expect(panel).toContainText('Stock');
+        await expect(panel.locator('li')).toHaveCount(2);
+        const caja = await panel.boundingBox();
+        await page.screenshot({ path: `${carpeta}/1.png`, clip: { x: caja!.x - 260, y: caja!.y - 60, width: caja!.width + 280, height: caja!.height + 80 } });
+        await page.keyboard.press('Escape');
+
+        // 2. La ficha: stock, precio y costo de cada proveedor, y «Pasar stock a otro proveedor».
+        await fila.getByTitle('Ver ficha del artículo').click();
+        const seccion = page.getByRole('heading', { name: /^Proveedores \(2\)$/ }).locator('xpath=..');
+        await expect(seccion).toContainText('Stock');
+        await expect(seccion.getByRole('button', { name: 'Pasar stock a otro proveedor' })).toBeVisible();
+        await seccion.screenshot({ path: `${carpeta}/2.png` });
+        await page.keyboard.press('Escape');
+
+        // 3. Nueva venta: el selector de proveedor de la línea (no se confirma la venta).
+        await page.goto('/panel/ventas/nueva');
+        await page.getByRole('searchbox', { name: 'Buscar producto' }).fill('a22 5g');
+        await page.getByRole('button', { name: /A22 5G/ }).filter({ hasText: 'Stock: 8' }).first().click();
+        // Cualquier proveedor del registro (o uno nuevo); abajo, el stock de cada uno.
+        await expect(page.getByText(/Stock por proveedor: ★ CHINA 8/)).toBeVisible();
+        await page.getByPlaceholder('Buscar o agregar proveedor').fill('chin');
+        await page.getByRole('option').filter({ hasText: /^CHINA$/ }).getByRole('button').click();
+        const linea = page.getByText(/Stock por proveedor:/).locator('xpath=ancestor::li[1]');
+        await expect(linea).toContainText('$ 19.500,00');
+        await linea.screenshot({ path: `${carpeta}/3.png` });
+
+        // 3b. Nueva venta en modo Pedido: se busca cualquier proveedor (o se agrega uno nuevo). No se confirma.
+        await page.goto('/panel/ventas/nueva?modo=pedido');
+        await page.getByRole('searchbox', { name: 'Buscar producto' }).fill('a22 5g');
+        await page.getByRole('button', { name: /A22 5G/ }).filter({ hasText: 'Stock: 8' }).first().click();
+        const buscadorProveedor = page.getByPlaceholder('Buscar o agregar proveedor');
+        await buscadorProveedor.fill('chin');
+        await page.getByRole('option').filter({ hasText: /^CHINA$/ }).getByRole('button').click();
+        await expect(page.getByLabel('Precio pactado $ (c/u)')).toHaveValue('19500,00');
+        await page.getByLabel('Precio pactado $ (c/u)').locator('xpath=ancestor::li[1]').screenshot({ path: `${carpeta}/4.png` });
+
+        // 4. Nueva compra: la línea pide el precio de venta (no se registra la compra).
+        await page.goto('/panel/compras/nueva');
+        await page.getByRole('searchbox', { name: 'Buscar producto' }).fill('a22 5g');
+        await page.getByRole('button', { name: /A22 5G/ }).filter({ hasText: 'Stock: 8' }).first().click();
+        await expect(page.getByText('Precio de venta $')).toBeVisible();
+    } finally {
+        await page.goto('/panel');
+        await elegirEntorno(page, null);
+    }
+});
+
+test('capturas de la novedad «Cotizados en el taller»', async ({ sesion }) => {
+    test.setTimeout(120_000);
+    const carpeta = 'public/novedades/2027-01-cotizados-taller';
+    const { page } = await sesion('programador');
+    await page.setViewportSize({ width: 1366, height: 860 });
+
+    await page.goto('/panel');
+    await elegirEntorno(page, 'demo');
+    try {
+        // Solo navegación: «En espera» con el grupo de cotizados y su cantidad.
+        await page.goto('/panel/tablero');
+        const espera = page.locator('#sector-espera');
+        const grupo = espera.getByRole('heading', { level: 3, name: /^Cotizados: esperan respuesta del cliente \(\d+\)$/ });
+        await expect(grupo).toBeVisible();
+        await expect(espera.getByRole('heading', { level: 3, name: /^Otras en espera \(\d+\)$/ })).toBeVisible();
+        await limpiar(page);
+        await espera.evaluate((el) => el.scrollIntoView());
+        await espera.screenshot({ path: `${carpeta}/1.png` });
+    } finally {
+        await page.goto('/panel');
+        await elegirEntorno(page, null);
+    }
+});

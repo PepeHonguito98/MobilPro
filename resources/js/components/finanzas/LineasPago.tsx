@@ -101,6 +101,7 @@ export default function LineasPago({
     pideLlegada = false,
     etiquetaImporte = 'Importe $',
     maximo = 6,
+    alElegirMedio,
 }: {
     lineas: LineaPago[];
     onChange: (lineas: LineaPago[]) => void;
@@ -112,10 +113,18 @@ export default function LineasPago({
     pideLlegada?: boolean;
     etiquetaImporte?: string;
     maximo?: number;
+    /** Al elegir un medio puede rearmar las líneas (p. ej. la billetera completa su importe); null = cambio común. */
+    alElegirMedio?: (lineas: LineaPago[], i: number, medio: string) => LineaPago[] | null;
 }) {
     // Al cambiar el medio se vuelve a proponer la cuenta por defecto del medio nuevo.
-    const cambiar = (i: number, campo: keyof LineaPago, valor: string) =>
+    const cambiar = (i: number, campo: keyof LineaPago, valor: string) => {
+        const rearmadas = campo === 'medio' && alElegirMedio ? alElegirMedio(lineas, i, valor) : null;
+        if (rearmadas) {
+            onChange(rearmadas);
+            return;
+        }
         onChange(lineas.map((l, j) => (j === i ? { ...l, [campo]: valor, ...(campo === 'medio' ? { cuenta_financiera_id: '', llegada: '' as Llegada } : {}) } : l)));
+    };
     const total = lineas.reduce((s, l) => s + numero(l.importe), 0);
     const usados = new Set(lineas.map((l) => l.medio));
     const libre = medios.find((m) => !usados.has(m.valor))?.valor ?? medios[0]?.valor ?? 'efectivo';

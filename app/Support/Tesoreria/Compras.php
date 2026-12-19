@@ -10,6 +10,7 @@ use App\Models\ProveedorMovimiento;
 use App\Models\User;
 use App\Support\Clientes\Dinero;
 use App\Support\Esquema\EtapaCCompras;
+use App\Support\Inventario\IngresoProveedor;
 use App\Support\Inventario\Stock;
 use Illuminate\Support\Collection;
 use Illuminate\Validation\ValidationException;
@@ -154,12 +155,16 @@ final class Compras
      *
      * @param  list<array{tipo: string, id: int, cantidad: int, descripcion?: string}>  $lineas
      */
-    public static function ingresarStock(ProveedorMovimiento $compra, array $lineas, string $proveedor, User $u): void
+    public static function ingresarStock(ProveedorMovimiento $compra, array $lineas, string $proveedor, User $u, ?int $proveedorId = null): void
     {
         foreach ($lineas as $i => $l) {
             $item = self::item($l['tipo'], (int) $l['id'])
                 ?? throw ValidationException::withMessages(["lineas.{$i}.costo_unitario" => 'El ítem ya no existe.']);
-            Stock::mover($item, (int) $l['cantidad'], 'ingreso_mercaderia', $compra, $u, "Compra a {$proveedor}", "lineas.{$i}.costo_unitario");
+            // Artículos: al renglón de este proveedor, con su costo y su precio de venta (ver IngresoProveedor).
+            $renglon = $item instanceof ArticuloInventario && $proveedorId !== null
+                ? IngresoProveedor::preparar($item, $proveedorId, $l['costo_unitario'], $l['precio_venta'] ?? null, $u, "lineas.{$i}.precio_venta")
+                : Stock::AUTOMATICO;
+            Stock::mover($item, (int) $l['cantidad'], 'ingreso_mercaderia', $compra, $u, "Compra a {$proveedor}", "lineas.{$i}.costo_unitario", $renglon);
         }
     }
 
@@ -171,7 +176,7 @@ final class Compras
         foreach ($ingresos as $mov) {
             $item = self::item($mov->inventariable_type, (int) $mov->inventariable_id);
             if ($item !== null) {
-                Stock::mover($item, -$mov->cantidad, self::TIPO_REVERSION_STOCK, $compra, $u, "Reversión de la compra: {$motivo}", 'motivo');
+                Stock::mover($item, -$mov->cantidad, self::TIPO_REVERSION_STOCK, $compra, $u, "Reversión de la compra: {$motivo}", 'motivo', deshace: [$mov]);
             }
         }
     }

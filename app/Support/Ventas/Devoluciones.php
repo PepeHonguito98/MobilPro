@@ -134,7 +134,8 @@ final class Devoluciones
                     'importe' => $valor, 'estado' => $estado,
                 ]);
                 if ($estado === 'aceptado' && ($producto = $detalle->producto())) {
-                    Stock::mover($producto, (int) $item['cantidad'], 'devolucion_venta', $devolucion, $usuario, "Devolución {$venta->numero}", "items.{$n}.cantidad");
+                    Stock::mover($producto, (int) $item['cantidad'], 'devolucion_venta', $devolucion, $usuario, "Devolución {$venta->numero}", "items.{$n}.cantidad",
+                        deshace: Stock::originales($producto, $venta, ['venta']));
                 }
             }
             $devolucion->update([
@@ -274,7 +275,8 @@ final class Devoluciones
             $devolucion = VentaDevolucion::query()->lockForUpdate()->findOrFail($item->devolucion_id);
             $venta = Venta::query()->findOrFail($devolucion->venta_id);
             if ($resultado === 'stock' && ($producto = VentaDetalle::query()->findOrFail($item->venta_detalle_id)->producto())) {
-                Stock::mover($producto, (int) $item->cantidad, 'devolucion_venta', $devolucion, $usuario, "Devolución {$venta->numero} (revisado)");
+                Stock::mover($producto, (int) $item->cantidad, 'devolucion_venta', $devolucion, $usuario, "Devolución {$venta->numero} (revisado)",
+                    deshace: Stock::originales($producto, $venta, ['venta']));
             }
             $item->forceFill([
                 'estado' => $resultado === 'stock' ? 'aceptado' : 'descartado',

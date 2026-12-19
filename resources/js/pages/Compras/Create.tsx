@@ -7,7 +7,7 @@
  */
 import { Link, router, useForm } from '@inertiajs/react';
 import { Trash2 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { route } from 'ziggy-js';
 import {
     AvisoExito,
@@ -30,6 +30,7 @@ import SelectorProveedor from '@/components/ordenes/SelectorProveedor';
 import type { ProveedorElegido } from '@/components/ordenes/SelectorProveedor';
 import AdminLayout from '@/layouts/AdminLayout';
 import { soloImporte } from '@/lib/importe';
+import { usePuede } from '@/lib/permisos';
 import { moneda } from '@/types/clientes';
 import type { MarcaOpcion } from '@/types/inventario';
 import { centavos, importeDesdeEntrada } from '@/types/operaciones';
@@ -41,6 +42,8 @@ type Linea = {
     descripcion: string;
     cantidad: number;
     costo_unitario: string;
+    /** Precio de venta con este proveedor (solo artículos; vacío = no se cambia). */
+    precio_venta: string;
 };
 type PedidoAbierto = {
     id: number;
@@ -60,7 +63,9 @@ type Props = {
         id: number;
         numero: string;
         cliente: string;
-        lineas: Omit<Linea, 'costo_unitario'>[];
+        lineas: Omit<Linea, 'costo_unitario' | 'precio_venta'>[];
+        /** Proveedor elegido en el pedido (si todo lo que falta es de uno solo). */
+        proveedor: ProveedorElegido | null;
     } | null;
     categorias: Record<string, string> | null;
     marcas: MarcaOpcion[];
@@ -75,8 +80,12 @@ export default function Create({
     categorias,
     marcas,
 }: Props) {
-    const [proveedor, setProveedor] = useState<ProveedorElegido | null>(null);
+    const [proveedor, setProveedor] = useState<ProveedorElegido | null>(
+        pedido?.proveedor ?? null,
+    );
     const [altaRapida, setAltaRapida] = useState(false);
+    // Precio de venta por línea: solo quien puede cambiar precios (el servidor lo controla igual).
+    const cambiaPrecios = usePuede()('inventario.valores');
     const form = useForm<{
         pedido_id: number | null;
         fecha: string;
@@ -103,6 +112,7 @@ export default function Create({
         lineas: (pedido?.lineas ?? []).map((l) => ({
             ...l,
             costo_unitario: '',
+            precio_venta: '',
         })),
         alicuota_id: '',
         importe_modo: '',
@@ -126,11 +136,73 @@ export default function Create({
             'lineas',
             form.data.lineas.map((l, j) => (j === i ? { ...l, ...c } : l)),
         );
-    const agregar = (l: Omit<Linea, 'costo_unitario'>) =>
+    const agregar = (l: Omit<Linea, 'costo_unitario' | 'precio_venta'>) =>
         form.setData('lineas', [
             ...form.data.lineas,
-            { ...l, costo_unitario: '' },
+            { ...l, costo_unitario: '', precio_venta: '' },
         ]);
+    // Precio de venta y costo que ya tiene cada artículo con este proveedor: completan lo que está vacío.
+    const consultados = useRef(new Set<string>());
+    const articulosIds = form.data.lineas
+        .filter((l) => l.tipo === 'articulo')
+        .map((l) => l.id)
+        .join(',');
+    useEffect(() => {
+        if (!proveedor || articulosIds === '') {
+            return;
+        }
+        const faltan = articulosIds
+            .split(',')
+            .filter((id) => !consultados.current.has(`${proveedor.id}-${id}`));
+        if (faltan.length === 0) {
+            return;
+        }
+        faltan.forEach((id) =>
+            consultados.current.add(`${proveedor.id}-${id}`),
+        );
+        fetch(
+            route('panel.compras.precios_proveedor', {
+                proveedor_id: proveedor.id,
+                articulos: faltan,
+            }),
+            {
+                headers: { Accept: 'application/json' },
+                credentials: 'same-origin',
+            },
+        )
+            .then((r) => (r.ok ? r.json() : {}))
+            .then(
+                (
+                    datos: Record<
+                        string,
+                        { precio: string | null; costo: string | null }
+                    >,
+                ) =>
+                    form.setData((d) => ({
+                        ...d,
+                        lineas: d.lineas.map((l) => {
+                            const v =
+                                l.tipo === 'articulo' ? datos[l.id] : undefined;
+                            if (!v) {
+                                return l;
+                            }
+                            return {
+                                ...l,
+                                precio_venta:
+                                    l.precio_venta === '' && v.precio
+                                        ? v.precio.replace('.', ',')
+                                        : l.precio_venta,
+                                costo_unitario:
+                                    l.costo_unitario === '' && v.costo
+                                        ? v.costo.replace('.', ',')
+                                        : l.costo_unitario,
+                            };
+                        }),
+                    })),
+            )
+            .catch(() => undefined);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [proveedor?.id, articulosIds]);
     const enviar = () => form.post(route('panel.compras.store'));
 
     return (
@@ -375,6 +447,26 @@ export default function Create({
                                             className={`${inputClase} h-9 w-32`}
                                         />
                                     </label>
+                                    {l.tipo === 'articulo' && cambiaPrecios && (
+                                        <label className="text-xs text-gray-500">
+                                            Precio de venta $
+                                            <input
+                                                inputMode="decimal"
+                                                value={l.precio_venta}
+                                                placeholder="Sin cambiar"
+                                                title="Precio de venta con este proveedor. Si es el preferido, también es el del artículo."
+                                                onChange={(e) =>
+                                                    cambiarLinea(i, {
+                                                        precio_venta:
+                                                            soloImporte(
+                                                                e.target.value,
+                                                            ),
+                                                    })
+                                                }
+                                                className={`${inputClase} h-9 w-32`}
+                                            />
+                                        </label>
+                                    )}
                                     <button
                                         type="button"
                                         onClick={() =>
@@ -393,6 +485,15 @@ export default function Create({
                                             aria-hidden
                                         />
                                     </button>
+                                    {errores[`lineas.${i}.precio_venta`] && (
+                                        <span className="w-full text-xs text-red-600">
+                                            {
+                                                errores[
+                                                    `lineas.${i}.precio_venta`
+                                                ]
+                                            }
+                                        </span>
+                                    )}
                                     {errores[`lineas.${i}.costo_unitario`] && (
                                         <span className="w-full text-xs text-red-600">
                                             {

@@ -19,6 +19,7 @@ import { usePuede } from '@/lib/permisos';
 import type { ArticuloListado } from '@/types/inventario';
 import BotonEliminarArticulo from '@/components/inventario/EliminarArticulo';
 import { GaleriaArticulo } from '@/components/inventario/FotosArticulo';
+import ProveedoresArticulo from '@/components/inventario/ProveedoresArticulo';
 import { FotoFicha } from '@/components/inventario/Unificado';
 import { marcaEnModelo } from '@/lib/nombreEquipo';
 
@@ -154,7 +155,13 @@ export default function DetalleArticulo({ articulo, volver, onClose, precio, est
                                     )}
                                 </Seccion>
 
-                                {a.detalle.proveedores.length > 0 && (
+                                {/* Con stock por proveedor: stock, precio y costo de cada uno, y el traspaso entre proveedores. */}
+                                {(a.por_proveedor.length > 0 || (puedeEditar && a.detalle.proveedores.length === 0)) && (
+                                    <Seccion titulo={a.por_proveedor.length > 1 ? `Proveedores (${a.por_proveedor.length})` : 'Proveedor'}>
+                                        <ProveedoresArticulo articulo={a} precio={precio} />
+                                    </Seccion>
+                                )}
+                                {a.por_proveedor.length === 0 && a.detalle.proveedores.length > 0 && (
                                     <Seccion titulo={a.detalle.proveedores.length > 1 ? `Proveedores (${a.detalle.proveedores.length})` : 'Proveedor'}>
                                         <ul className="divide-y divide-gray-100 rounded-lg border border-gray-200">
                                             {a.detalle.proveedores.map((p) => (

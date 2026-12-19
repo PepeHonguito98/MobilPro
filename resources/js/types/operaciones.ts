@@ -4,10 +4,18 @@
  */
 import type { TransferenciaFila } from '@/components/finanzas/LlegadaTransferencia';
 import type { OrdenParaCliente } from '@/components/ordenes/recepcion/ImagenWhatsApp';
-import type { Contacto, Cuenta, Opcion } from '@/types/clientes';
+import type { Contacto, Cuenta, Opcion, ResumenBilletera } from '@/types/clientes';
 import type { CuentaCobro } from '@/types/finanzas';
 
-export type ClienteElegido = { id: number; nombre: string; contactos: Contacto[]; cuenta?: Cuenta; categoria?: 'minorista' | 'mayorista' };
+export type ClienteElegido = {
+    id: number;
+    nombre: string;
+    contactos: Contacto[];
+    cuenta?: Cuenta;
+    /** La cuenta separada: a favor y lo que debe (null sin movimientos). */
+    billetera?: ResumenBilletera | null;
+    categoria?: 'minorista' | 'mayorista';
+};
 
 export type ProductoOpcion = {
     clave: string;
@@ -24,6 +32,8 @@ export type ProductoOpcion = {
     aviso: string | null;
     /** Recuento de stock en curso y artículo sin contar: al venderlo hay que cargar cuántos hay. */
     recuento_pendiente?: boolean;
+    /** Solo artículos con más de un proveedor: stock y precio con cada uno (id null = «Sin proveedor»). */
+    proveedores?: { id: number | null; nombre: string; preferido: boolean; stock: number; precio?: string | null }[];
 };
 
 export type OpcionesOrden = {

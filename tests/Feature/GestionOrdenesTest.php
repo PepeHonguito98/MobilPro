@@ -68,6 +68,42 @@ test('el buscador encuentra por número, cliente, teléfono, modelo, IMEI y seri
     }
 })->with(['NUMERO', 'gómez', 'Laura Gómez', '1123456789', 'galaxy a13', 'samsung a13', '356789012345678', '356789099999999', 'r58n30']);
 
+test('el buscador elige dónde buscar: por cliente, por orden o por equipo', function (string $texto, string $encuentra) {
+    $o = e17Orden($this->vendedor);
+    $o->forceFill(['imei1' => '356789012345678', 'serie' => 'R58N30ABCDE'])->save();
+    Cliente::query()->first()->contactos()->create(['tipo' => 'telefono', 'valor' => '11 2345-6789', 'principal' => true]);
+    $texto = $texto === 'NUMERO' ? $o->numero : $texto;
+
+    foreach (['cliente', 'orden', 'equipo'] as $campo) {
+        expect(goBuscar($this->vendedor, $texto, ['campo' => $campo]))->toBe($campo === $encuentra ? [$o->id] : []);
+    }
+    // «Todo» (y un valor desconocido) busca en las tres partes, como siempre.
+    expect(goBuscar($this->vendedor, $texto, ['campo' => 'todo']))->toBe([$o->id])
+        ->and(goBuscar($this->vendedor, $texto, ['campo' => 'cualquiera']))->toBe([$o->id]);
+})->with([
+    'número' => ['NUMERO', 'orden'],
+    'apellido' => ['gómez', 'cliente'],
+    'teléfono' => ['1123456789', 'cliente'],
+    'modelo' => ['galaxy a13', 'equipo'],
+    'IMEI' => ['356789012345678', 'equipo'],
+    'serie' => ['r58n30', 'equipo'],
+]);
+
+test('buscando por número de orden alcanza con los últimos números', function () {
+    $o = e17Orden($this->vendedor);
+    $ultimo = (string) (int) substr($o->numero, -6);
+
+    expect(goBuscar($this->vendedor, $ultimo, ['campo' => 'orden']))->toBe([$o->id])
+        ->and(goProps($this->vendedor, route('panel.ordenes.index', ['buscar' => 'x', 'campo' => 'equipo']))['filtros']['campo'])->toBe('equipo');
+});
+
+test('las entregadas que coinciden se cuentan buscando en el mismo lugar', function () {
+    goEstado(e17Orden($this->vendedor), 'entregado');
+
+    $cuenta = fn (string $campo) => goProps($this->vendedor, route('panel.ordenes.index', ['buscar' => 'Galaxy', 'campo' => $campo]))['entregadas_coinciden'];
+    expect($cuenta('equipo'))->toBe(1)->and($cuenta('cliente'))->toBe(0);
+});
+
 test('una búsqueda sin coincidencias no devuelve órdenes', function () {
     e17Orden($this->vendedor);
 

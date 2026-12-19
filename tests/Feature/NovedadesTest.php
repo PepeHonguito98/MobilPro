@@ -85,6 +85,13 @@ test('solo con «ajustes.sistema» se activan, y queda en la auditoría', functi
 
     expect(Ajuste::leer(Novedades::AJUSTE)[NOVEDAD_CAJAS]['activa'])->toBeTrue()
         ->and(Auditoria::where('accion', 'novedad.activada')->count())->toBe(1);
+
+    // La entidad auditada tiene clave numérica (auditoria.entidad_id es bigint en PostgreSQL); la novedad va en los datos.
+    $registro = Auditoria::where('accion', 'novedad.activada')->sole();
+    expect($registro->entidad_tipo)->toBe($this->programador->getMorphClass())
+        ->and((int) $registro->entidad_id)->toBe($this->programador->id)
+        ->and($registro->despues['novedad'])->toBe(NOVEDAD_CAJAS)
+        ->and($registro->despues['activa'])->toBeTrue();
 });
 
 test('el menú de usuario trae todas las activas que puede ver', function () {

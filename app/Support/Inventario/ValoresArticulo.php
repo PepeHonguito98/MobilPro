@@ -7,6 +7,7 @@ use App\Models\User;
 use App\Support\Actividad\RegistroActividad;
 use App\Support\Clientes\Dinero;
 use App\Support\Esquema\ProveedoresMoneda;
+use App\Support\Esquema\StockProveedores;
 use App\Support\Finanzas\Costos;
 use App\Support\Finanzas\Divisas;
 use App\Support\Proveedores\CostosProveedor;
@@ -20,6 +21,10 @@ use Illuminate\Validation\ValidationException;
  * El costo se carga según el proveedor: si el artículo tiene un proveedor preferido con moneda (una divisa, ej. CHINA
  * en USDT) se guarda su precio en esa moneda (articulo_proveedor.coste_usdt) y el costo en pesos se calcula en vivo
  * (CostosProveedor); si no, se registra en pesos en el historial de costos (Costos).
+ *
+ * Precio por proveedor (con la migración de stock por proveedor): cada proveedor tiene su precio de venta
+ * (articulo_proveedor.precio_venta). El del proveedor principal (preferido) es el precio del artículo: cambiar uno
+ * cambia el otro, y elegir otro preferido trae su precio.
  */
 final class ValoresArticulo
 {
@@ -36,8 +41,110 @@ final class ValoresArticulo
                 return;
             }
             $a->update(['precio_venta' => $nuevo]);
+            // El precio del artículo es el de su proveedor principal: se guarda también ahí.
+            if (StockProveedores::migrada() && ($principal = Stock::proveedorPrincipal($a->id)) !== null) {
+                DB::table('articulo_proveedor')->where('articulo_inventario_id', $a->id)->where('proveedor_id', $principal)
+                    ->update(['precio_venta' => $nuevo, 'updated_at' => now()]);
+            }
             RegistroActividad::registrar('inventario', 'precio_cambiado', 'info', 'Precio de '.NombreArticulo::para($a)['texto'].": \${$anterior} → \${$nuevo}",
                 ['usuario' => $usuario, 'sujeto' => $a]);
+        });
+    }
+
+    /**
+     * Precio de venta con un proveedor del artículo. Si es el principal, también es el precio del artículo.
+     */
+    public static function precioProveedor(ArticuloInventario $articulo, int $proveedorId, mixed $valor, User $usuario, string $campo = 'precio'): void
+    {
+        StockProveedores::migrada() ?: throw ValidationException::withMessages([$campo => 'Esta base todavía no tiene los precios por proveedor.']);
+        $nuevo = Dinero::desdeEntrada($valor);
+        if ($nuevo === null) {
+            throw ValidationException::withMessages([$campo => 'Precio inválido: un número de hasta 2 decimales (ej. 15000 o 15000,50).']);
+        }
+        DB::transaction(function () use ($articulo, $proveedorId, $nuevo, $usuario, $campo) {
+            $a = ArticuloInventario::query()->lockForUpdate()->findOrFail($articulo->id);
+            $vinculo = DB::table('articulo_proveedor')->where('articulo_inventario_id', $a->id)->where('proveedor_id', $proveedorId)->first()
+                ?? throw ValidationException::withMessages([$campo => 'Ese proveedor no está cargado en el producto.']);
+            $anterior = $vinculo->precio_venta !== null ? Dinero::normalizar((string) $vinculo->precio_venta) : null;
+            if ($anterior !== null && Dinero::comparar($anterior, $nuevo) === 0) {
+                return;
+            }
+            DB::table('articulo_proveedor')->where('id', $vinculo->id)->update(['precio_venta' => $nuevo, 'updated_at' => now()]);
+            if (Stock::proveedorPrincipal($a->id) === $proveedorId) {
+                $a->update(['precio_venta' => $nuevo]);
+            }
+            $proveedor = DB::table('proveedores')->where('id', $proveedorId)->value('nombre');
+            RegistroActividad::registrar('inventario', 'precio_cambiado', 'info',
+                'Precio de '.NombreArticulo::para($a)['texto']." con {$proveedor}: \$".($anterior ?? '—')." → \${$nuevo}", ['usuario' => $usuario, 'sujeto' => $a]);
+        });
+    }
+
+    /**
+     * Agrega al artículo cualquier proveedor del registro (o uno recién creado), con su precio de venta opcional. Si el
+     * artículo no tenía proveedores, este queda como el preferido. El precio solo con «inventario.valores».
+     */
+    public static function agregarProveedor(ArticuloInventario $articulo, int $proveedorId, mixed $precio, User $usuario): string
+    {
+        StockProveedores::migrada() ?: throw ValidationException::withMessages(['proveedor_id' => 'Esta base todavía no tiene los precios por proveedor.']);
+        $nombre = DB::table('proveedores')->where('id', $proveedorId)->value('nombre')
+            ?? throw ValidationException::withMessages(['proveedor_id' => 'El proveedor elegido ya no existe: elegí otro.']);
+        $conPrecio = $precio !== null && trim((string) $precio) !== '';
+        if ($conPrecio && ! $usuario->can('inventario.valores')) {
+            throw ValidationException::withMessages(['precio' => 'No tenés permiso para cambiar precios de venta: dejalo vacío.']);
+        }
+        DB::transaction(function () use ($articulo, $proveedorId, $precio, $conPrecio, $usuario, $nombre) {
+            $a = ArticuloInventario::query()->lockForUpdate()->findOrFail($articulo->id);
+            if (DB::table('articulo_proveedor')->where('articulo_inventario_id', $a->id)->where('proveedor_id', $proveedorId)->exists()) {
+                throw ValidationException::withMessages(['proveedor_id' => "«{$nombre}» ya es proveedor de este artículo."]);
+            }
+            $sinProveedores = ! DB::table('articulo_proveedor')->where('articulo_inventario_id', $a->id)->exists();
+            DB::table('articulo_proveedor')->insert(['articulo_inventario_id' => $a->id, 'proveedor_id' => $proveedorId, 'preferido' => $sinProveedores,
+                'created_at' => now(), 'updated_at' => now()]);
+            if ($conPrecio) {
+                self::precioProveedor($a, $proveedorId, $precio, $usuario);
+            }
+            RegistroActividad::registrar('inventario', 'proveedor_agregado', 'info', 'Proveedor agregado a '.NombreArticulo::para($a)['texto'].": {$nombre}",
+                ['usuario' => $usuario, 'sujeto' => $a]);
+        });
+
+        return $nombre;
+    }
+
+    /**
+     * Pasa unidades de un proveedor a otro del mismo artículo (null = «Sin proveedor»): una salida y una entrada
+     * «Cambio de proveedor». El total no cambia.
+     */
+    public static function pasarStock(ArticuloInventario $articulo, ?int $de, ?int $a, int $cantidad, string $motivo, User $usuario): void
+    {
+        StockProveedores::migrada() ?: throw ValidationException::withMessages(['cantidad' => 'Esta base todavía no tiene el stock por proveedor.']);
+        $motivo = trim($motivo);
+        if ($de === $a) {
+            throw ValidationException::withMessages(['a' => 'Elegí otro proveedor: es el mismo.']);
+        }
+        if ($cantidad < 1) {
+            throw ValidationException::withMessages(['cantidad' => 'Indicá cuántas unidades pasan.']);
+        }
+        if ($motivo === '') {
+            throw ValidationException::withMessages(['motivo' => 'Indicá el motivo.']);
+        }
+        foreach ([$de, $a] as $id) {
+            if ($id !== null && ! DB::table('proveedores')->where('id', $id)->exists()) {
+                throw ValidationException::withMessages(['a' => 'Ese proveedor no existe.']);
+            }
+        }
+        DB::transaction(function () use ($articulo, $de, $a, $cantidad, $motivo, $usuario) {
+            $art = ArticuloInventario::query()->lockForUpdate()->findOrFail($articulo->id);
+            $nombre = fn (?int $id) => $id === null ? 'Sin proveedor' : (string) DB::table('proveedores')->where('id', $id)->value('nombre');
+            $texto = mb_substr("{$nombre($de)} → {$nombre($a)}: {$motivo}", 0, 255);
+            Stock::mover($art, -$cantidad, 'cambio_proveedor', null, $usuario, $texto, 'cantidad', $de);
+            Stock::mover($art, $cantidad, 'cambio_proveedor', null, $usuario, $texto, 'cantidad', $a);
+            // Si el destino es un proveedor que el artículo no tenía, queda vinculado (sin costo ni precio todavía).
+            if ($a !== null && ! DB::table('articulo_proveedor')->where('articulo_inventario_id', $art->id)->where('proveedor_id', $a)->exists()) {
+                DB::table('articulo_proveedor')->insert(['articulo_inventario_id' => $art->id, 'proveedor_id' => $a, 'preferido' => false,
+                    'created_at' => now(), 'updated_at' => now()]);
+            }
+            RegistroActividad::registrar('inventario', 'stock_cambio_proveedor', 'info',
+                "{$cantidad} × ".NombreArticulo::para($art)['texto'].": {$texto}", ['usuario' => $usuario, 'sujeto' => $art]);
         });
     }
 
@@ -81,6 +188,11 @@ final class ValoresArticulo
             }
             DB::table('articulo_proveedor')->where('articulo_inventario_id', $a->id)
                 ->update(['preferido' => DB::raw('CASE WHEN proveedor_id = '.$proveedorId.' THEN TRUE ELSE FALSE END'), 'updated_at' => now()]);
+            // El precio del artículo pasa a ser el de este proveedor (si tiene uno cargado).
+            if (StockProveedores::migrada() && $elegido->pivot->precio_venta !== null
+                && Dinero::comparar(Dinero::normalizar((string) $elegido->pivot->precio_venta), Dinero::normalizar((string) ($a->getRawOriginal('precio_venta') ?? '0'))) !== 0) {
+                $a->update(['precio_venta' => Dinero::normalizar((string) $elegido->pivot->precio_venta)]);
+            }
             $a->unsetRelations();
             RegistroActividad::registrar('inventario', 'proveedor_elegido', 'info', 'Proveedor elegido: '.NombreArticulo::para($a)['texto'],
                 ['usuario' => $usuario, 'sujeto' => $a]);

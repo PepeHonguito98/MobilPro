@@ -8,6 +8,7 @@ use App\Models\EquipoVenta;
 use App\Support\Catalogo\Normalizador;
 use App\Support\Clientes\Dinero;
 use App\Support\Esquema\P01Complemento;
+use App\Support\Inventario\PreciosProveedor;
 use App\Support\Inventario\Recuentos;
 use App\Support\Inventario\Stock;
 use App\Support\Permisos\DatosEconomicos;
@@ -54,9 +55,12 @@ class ProductoBusquedaController extends Controller
                 ->orWhereRaw("LOWER(COALESCE(marca, '') || ' ' || COALESCE(modelo, '')) LIKE ? ESCAPE '!'", [$like])
                 ->orWhereHas('marcaCatalogo', fn ($m) => $m->whereRaw('LOWER(nombre) LIKE ? ESCAPE \'!\'', [$like]))
                 ->orWhereHas('dispositivos', fn ($d) => $d->buscar($texto)))
-            ->with('marcaCatalogo', 'dispositivos.marca')
-            ->orderByDesc('stock')->orderBy('id')->limit(25)->get()
-            ->map(fn (ArticuloInventario $a) => self::fila('articulo', $a, $precios));
+            ->with('marcaCatalogo', 'dispositivos.marca', 'proveedores')
+            ->orderByDesc('stock')->orderBy('id')->limit(25)->get();
+        // Stock y precio con cada proveedor (sin costos): con más de uno, la venta deja elegir de cuál sale.
+        $porProveedor = PreciosProveedor::de($articulos, $precios, null);
+        $articulos = $articulos->map(fn (ArticuloInventario $a) => self::fila('articulo', $a, $precios)
+            + (count($porProveedor[$a->id] ?? []) > 1 ? ['proveedores' => $porProveedor[$a->id]] : []));
         // Recuento de stock en curso: los artículos todavía sin contar piden la cantidad existente al venderlos
         // (y se pueden agregar aunque el sistema diga 0: el conteo corrige el stock).
         $recuento = Recuentos::estados($articulos->pluck('id')->all());

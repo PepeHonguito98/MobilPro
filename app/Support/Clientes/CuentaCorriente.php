@@ -191,7 +191,7 @@ final class CuentaCorriente
      * @param  Collection<int, ClienteMovimiento>  $movimientos
      * @return array{cargado: string, pagado: string, pendiente: string, a_favor: string}
      */
-    private static function sumarMovimientos(Collection $movimientos): array
+    public static function sumarMovimientos(Collection $movimientos): array
     {
         $cargado = '0.00';
         $pagado = '0.00';
@@ -221,6 +221,20 @@ final class CuentaCorriente
      * enlazado al original. El original queda intacto. Cada movimiento se revierte una sola vez.
      */
     public static function revertir(Cliente $cliente, ClienteMovimiento $original, string $motivo, User $usuario): ClienteMovimiento
+    {
+        return DB::transaction(function () use ($cliente, $original, $motivo, $usuario) {
+            $reversion = self::revertirUno($cliente, $original, $motivo, $usuario);
+            // Billetera: un «aplicacion» va de a pares (+ en la operación pagada, − en el pago). Se revierten juntos:
+            // si no, quedaría la billetera consumida sin pago, o el pago sin descontarse de la billetera.
+            if ($original->tipo === 'aplicacion' && ($par = Billetera::contrapartida($original)) && ! $par->reversion()->exists()) {
+                self::revertirUno($cliente, $par, $motivo, $usuario);
+            }
+
+            return $reversion;
+        });
+    }
+
+    private static function revertirUno(Cliente $cliente, ClienteMovimiento $original, string $motivo, User $usuario): ClienteMovimiento
     {
         return DB::transaction(function () use ($cliente, $original, $motivo, $usuario) {
             self::bloquear($cliente);

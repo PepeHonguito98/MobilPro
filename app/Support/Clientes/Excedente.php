@@ -15,6 +15,8 @@ use Illuminate\Validation\ValidationException;
  *
  * - «vuelto»: se devuelve en efectivo en el momento. Entra a la caja solo lo que queda
  *   (lo recibido menos el vuelto) y la nota «recibido … · vuelto …» queda en el pago.
+ * - «menos_billetera»: con parte del pago hecha con la billetera del cliente, se usa menos billetera (el cliente
+ *   conserva ese dinero a favor). No pasa por la caja: esa plata nunca salió de la billetera.
  * - «a_cuenta»: queda como dinero a favor del cliente. Se registra aparte del pago, como
  *   «Dinero a favor» en su cuenta corriente (origen = la operación) y como cobro en cuenta
  *   corriente en la caja, con su medio. Desde ahí se ve en el saldo, en el historial y se usa
@@ -29,10 +31,15 @@ final class Excedente
 
     public const A_CUENTA = 'a_cuenta';
 
+    public const MENOS_BILLETERA = 'menos_billetera';
+
+    /** Medio de la billetera del cliente (RegistroVentas::MEDIO_SALDO). */
+    public const MEDIO_BILLETERA = 'saldo';
+
     /** Solo en la entrega de una orden (PagosOrden): la orden pasa a valer lo que se cobró. No es un destino del dinero. */
     public const CORREGIR_PRECIO = 'corregir_precio';
 
-    public const DESTINOS = [self::VUELTO => 'Vuelto en efectivo', self::A_CUENTA => 'A cuenta del cliente'];
+    public const DESTINOS = [self::VUELTO => 'Vuelto en efectivo', self::A_CUENTA => 'A cuenta del cliente', self::MENOS_BILLETERA => 'Usar menos de la billetera'];
 
     /**
      * La cuenta financiera elegida en cada línea (si la hay) acompaña a su importe, también en lo que queda a cuenta.
@@ -57,6 +64,25 @@ final class Excedente
         $texto = Dinero::formatear($excedente);
         if (! isset(self::DESTINOS[$destino ?? ''])) {
             throw ValidationException::withMessages([$campo => "El pago supera lo que se debe en {$texto}: elegí si se entrega como vuelto o queda a cuenta del cliente."]);
+        }
+
+        if ($destino === self::MENOS_BILLETERA) {
+            $billetera = array_reduce(array_filter($pagos, fn ($p) => $p['medio'] === self::MEDIO_BILLETERA), fn ($s, $p) => Dinero::sumar($s, $p['importe']), '0.00');
+            if (Dinero::comparar($billetera, $excedente) < 0) {
+                throw ValidationException::withMessages([$campo => "Sobran {$texto}: lo pagado con la billetera (".Dinero::formatear($billetera).') no alcanza para usar esa diferencia menos. Elegí el vuelto.']);
+            }
+            // Se descuenta de las líneas de billetera, empezando por la última.
+            $resto = $excedente;
+            for ($i = count($pagos) - 1; $i >= 0 && Dinero::esPositivo($resto); $i--) {
+                if ($pagos[$i]['medio'] !== self::MEDIO_BILLETERA) {
+                    continue;
+                }
+                $sale = Dinero::minimo($pagos[$i]['importe'], $resto);
+                $pagos[$i]['importe'] = Dinero::restar($pagos[$i]['importe'], $sale);
+                $resto = Dinero::restar($resto, $sale);
+            }
+
+            return ['pagos' => self::sinCeros($pagos), 'excedente' => $excedente, 'vuelto' => '0.00', 'a_cuenta' => []];
         }
 
         if ($destino === self::VUELTO) {

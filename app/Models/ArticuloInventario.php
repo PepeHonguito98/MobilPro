@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\Esquema\StockProveedores;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -201,7 +202,8 @@ class ArticuloInventario extends Model
     public function proveedores(): BelongsToMany
     {
         return $this->belongsToMany(Proveedor::class, 'articulo_proveedor')
-            ->withPivot(['coste_usdt', 'referencia', 'observaciones', 'preferido'])
+            // precio_venta por proveedor solo existe con la migración de stock por proveedor.
+            ->withPivot(['coste_usdt', 'referencia', 'observaciones', 'preferido', ...(StockProveedores::migrada() ? ['precio_venta'] : [])])
             ->withTimestamps();
     }
 }

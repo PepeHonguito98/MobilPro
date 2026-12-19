@@ -39,6 +39,8 @@ type Item = {
     reservado: number;
     precio: string | null;
     stock: number | null;
+    /** Proveedor elegido al hacer el pedido (null = el preferido). */
+    proveedor?: string | null;
     compra: {
         id: number;
         proveedor: string | null;
@@ -401,6 +403,11 @@ function Articulos({
                             <p className="font-medium text-gray-800">
                                 {i.cantidad} × {i.descripcion}
                             </p>
+                            {i.proveedor && !i.compra && (
+                                <p className="text-xs text-gray-500">
+                                    Proveedor: {i.proveedor}
+                                </p>
+                            )}
                             {i.compra && (
                                 <p className="text-xs text-gray-500">
                                     Comprado a {i.compra.proveedor} el{' '}

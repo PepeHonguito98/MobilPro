@@ -21,6 +21,7 @@ use App\Support\Ajustes\Negocio;
 use App\Support\Avatar\ModoAvatar;
 use App\Support\Avatar\Papelera;
 use App\Support\Catalogo\Normalizador;
+use App\Support\Clientes\Billetera;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
 use App\Support\Clientes\Excedente;
@@ -146,6 +147,7 @@ class VentaController extends Controller
                 'nombre' => $cliente->nombreCompleto(),
                 'contactos' => [],
                 'cuenta' => CuentaCorriente::resumen($cliente->saldo ?? 0, (int) ($cliente->cantidad_movimientos ?? 0)),
+                'billetera' => Billetera::resumen($cliente->id),
             ] : null,
         ]);
     }
@@ -170,6 +172,7 @@ class VentaController extends Controller
             'lineas.*.precio' => ['nullable', 'regex:/^\d{1,12}\.\d{2}$/'],
             // Recuento de stock en curso: unidades que hay antes de vender (lo exige RegistroVentas si corresponde).
             'lineas.*.existentes' => ['nullable', 'integer', 'min:0', 'max:999999'],
+            'lineas.*.proveedor_id' => ['nullable', 'integer', 'min:1'],
             'descuento' => ['required', 'regex:/^\d{1,12}\.\d{2}$/'],
             'descuento_motivo' => ['nullable', 'string', 'max:255'],
             'descuento_autorizado_por' => ['nullable', 'string', 'max:120'],
@@ -226,6 +229,7 @@ class VentaController extends Controller
             'lineas.*.descripcion' => ['nullable', 'string', 'max:255'],
             'lineas.*.cantidad' => ['required', 'integer', 'min:1', 'max:999'],
             'lineas.*.precio' => ['nullable', 'regex:/^\d{1,12}\.\d{2}$/'],
+            'lineas.*.proveedor_id' => ['nullable', 'integer', 'min:1'],
             'descuento' => ['required', 'regex:/^\d{1,12}\.\d{2}$/'],
         ] + Desglose::REGLAS);
 
@@ -352,7 +356,7 @@ class VentaController extends Controller
             'devolucion_guiada' => Etapa22::migrada(),
             'modalidades' => Devoluciones::MODALIDADES,
             'destinos' => collect(Devoluciones::DESTINOS)->map(fn ($d) => $d[1]),
-            'saldo_cliente' => $venta->cliente_id ? Devoluciones::saldoDisponible($venta->cliente_id) : null,
+            'saldo_cliente' => $venta->cliente_id ? Billetera::disponible($venta->cliente_id) : null,
             'puede_cambio' => VistaPreviaRol::muestra(request()->user(), 'ventas.crear'),
         ]);
     }

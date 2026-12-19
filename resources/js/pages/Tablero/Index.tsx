@@ -11,6 +11,7 @@ import { useState } from 'react';
 import { route } from 'ziggy-js';
 import { AvisoExito, inputClase } from '@/components/clientes/ui';
 import BuscadorOrdenes from '@/components/ordenes/BuscadorOrdenes';
+import type { CampoBusqueda } from '@/components/ordenes/BuscadorOrdenes';
 import type { FallasElegidas, OpcionesFallas } from '@/components/ordenes/FiltroFallas';
 import TableroUnico from '@/components/ordenes/TableroUnico';
 import TarjetaOrden from '@/components/ordenes/TarjetaOrden';
@@ -78,6 +79,7 @@ export default function Index({
     // P01b: lo decide el servidor (técnicos y administradores; respeta la vista previa de roles).
     const puedeTomar = !!puede_tomar;
     const [buscar, setBuscar] = useState('');
+    const [campoBusqueda, setCampoBusqueda] = useState<CampoBusqueda>('todo');
     const errores = usePage().props.errors as Record<string, string | undefined>;
     const ir = (cambios: Partial<{ vista: string; tecnico: string; prioridad: string }>) =>
         router.get(route('panel.tablero'), { vista, ...filtros, ...cambios }, { preserveScroll: true, replace: true });
@@ -99,9 +101,11 @@ export default function Index({
             {/* Busca en el listado de órdenes (la misma búsqueda), en cualquier estado. */}
             <BuscadorOrdenes
                 valor={buscar}
+                campo={campoBusqueda}
+                onCampo={setCampoBusqueda}
                 onCambiar={setBuscar}
                 onBuscar={() => {
-                    if (buscar.trim() !== '') router.get(route('panel.ordenes.index'), { buscar: buscar.trim() });
+                    if (buscar.trim() !== '') router.get(route('panel.ordenes.index'), { buscar: buscar.trim(), ...(campoBusqueda !== 'todo' ? { campo: campoBusqueda } : {}) });
                 }}
             />
             {demo && (

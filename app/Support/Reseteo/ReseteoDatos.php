@@ -7,6 +7,8 @@ use App\Models\SimulacionMotor;
 use App\Models\User;
 use App\Support\Demo\Entorno;
 use App\Support\Demo\ModoDemo;
+use App\Support\Esquema\StockProveedores;
+use App\Support\Inventario\Stock;
 use App\Support\Numerador;
 use App\Support\Permisos\Permisos;
 use Illuminate\Database\Connection;
@@ -582,9 +584,35 @@ final class ReseteoDatos
                 }
                 $db->table($tabla)->where('id', $id)->update(['stock' => $nuevo, 'updated_at' => now()]);
                 $corregidos++;
+                // Stock por proveedor: los renglones vuelven a sumar el total nuevo.
+                if ($tipo === 'articulo') {
+                    self::devolverRenglones($db, $ids, $id);
+                }
             }
         }
 
         return $corregidos;
+    }
+
+    /**
+     * Deshace en stock_proveedor el reparto de los movimientos que se borran y deja la suma igual al total.
+     *
+     * @param  list<int>  $ids
+     */
+    private static function devolverRenglones(Connection $db, array $ids, int $articuloId): void
+    {
+        if (! StockProveedores::migrada($db->getName())) {
+            return;
+        }
+        $movimientos = $db->table('inventario_movimientos')->where('inventariable_type', 'articulo')->where('inventariable_id', $articuloId)->pluck('id')
+            ->intersect($ids)->all();
+        foreach (array_chunk($movimientos, 500) as $lote) {
+            foreach ($db->table('inventario_movimiento_proveedores')->whereIn('movimiento_id', $lote)->get(['proveedor_id', 'cantidad']) as $r) {
+                $db->table('stock_proveedor')->where('articulo_inventario_id', $articuloId)
+                    ->when($r->proveedor_id === null, fn ($q) => $q->whereNull('proveedor_id'), fn ($q) => $q->where('proveedor_id', $r->proveedor_id))
+                    ->update(['cantidad' => $db->raw('CASE WHEN cantidad - ('.(int) $r->cantidad.') < 0 THEN 0 ELSE cantidad - ('.(int) $r->cantidad.') END')]);
+            }
+        }
+        Stock::cuadrar($articuloId);
     }
 }

@@ -25,6 +25,51 @@ final class Catalogo
     {
         return [
             [
+                'clave' => '2027-01-cotizados-taller',
+                'fecha' => '2026-12-19',
+                'titulo' => 'Cotizados en el taller',
+                'sector' => ['panel.tablero'],
+                'capacidades' => ['ordenes.ver'],
+                'pasos' => [
+                    ['imagen' => 'novedades/2027-01-cotizados-taller/1.png', 'texto' => 'En «En espera» los presupuestos enviados que esperan la respuesta del cliente van aparte, con su cantidad: «Cotizados: esperan respuesta del cliente». Debajo, las que esperan un repuesto, están en pausa o tienen el presupuesto rechazado.'],
+                ],
+            ],
+            [
+                'clave' => '2027-01-precios-proveedor',
+                'fecha' => '2026-12-18',
+                'titulo' => 'Precios, costos y stock por proveedor',
+                'sector' => ['panel.inventario', 'panel.ventas.create', 'panel.compras.create'],
+                'capacidades' => ['inventario.precios'],
+                'pasos' => [
+                    ['imagen' => 'novedades/2027-01-precios-proveedor/1.png', 'texto' => 'Cada artículo tiene su precio, su costo y su stock con cada proveedor. Tocá la flecha del precio para verlos; tocar otro proveedor lo vuelve el preferido y el artículo pasa a tener su precio.'],
+                    ['imagen' => 'novedades/2027-01-precios-proveedor/2.png', 'texto' => 'En la ficha cambiás el precio de cada proveedor y pasás unidades de uno a otro. Las compras entran al stock de su proveedor con costo y precio de venta, y se pueden pagar con la caja del día.'],
+                    ['imagen' => 'novedades/2027-01-precios-proveedor/3.png', 'texto' => 'En Nueva venta buscás cualquier proveedor (o agregás uno nuevo) en cada línea; abajo ves el stock de cada uno. Sale primero lo que hay de él, cobra su precio y queda como preferido. En la ficha del artículo, «+ Agregar proveedor» suma cualquiera con su precio.'],
+                    ['imagen' => 'novedades/2027-01-precios-proveedor/4.png', 'texto' => 'En un pedido buscás cualquier proveedor o agregás uno nuevo ahí mismo. Si el artículo ya tiene precio con él, completa el precio pactado; queda anotado en el pedido y «Registrar compra» abre la compra con ese proveedor.'],
+                ],
+            ],
+            [
+                'clave' => '2026-12-billetera-cliente',
+                'fecha' => '2026-12-18',
+                'titulo' => 'Billetera del cliente',
+                'sector' => ['panel.ventas.create', 'panel.ordenes.show', 'panel.clientes.show'],
+                'capacidades' => ['ventas.crear', 'ordenes.cobrar', 'cuentas.ver'],
+                'pasos' => [
+                    ['imagen' => 'novedades/2026-12-billetera-cliente/1.png', 'texto' => 'Al elegir el cliente, su billetera aparece arriba: todo el dinero que dejó a favor, y aparte lo que debe. «Usar billetera para pagar» arma el pago solo.'],
+                    ['imagen' => 'novedades/2026-12-billetera-cliente/2.png', 'texto' => 'En la venta, elegir «Billetera» como medio completa el importe solo. Si paga el resto con un billete más grande, elegís usar menos billetera o darle el vuelto. Al cobrar una orden también está como medio. No pasa por la caja.'],
+                ],
+            ],
+            [
+                'clave' => '2026-12-buscar-ordenes-por',
+                'fecha' => '2026-12-18',
+                'titulo' => 'Buscar órdenes por cliente, número o equipo',
+                'sector' => ['panel.ordenes.index', 'panel.tablero'],
+                'capacidades' => ['ordenes.ver'],
+                'pasos' => [
+                    ['imagen' => 'novedades/2026-12-buscar-ordenes-por/1.png', 'texto' => 'Arriba del buscador elegí dónde buscar: Cliente, N.º de orden o Equipo. «Todo» busca como siempre.'],
+                    ['imagen' => 'novedades/2026-12-buscar-ordenes-por/2.png', 'texto' => 'Por número alcanza con los últimos dígitos, sin que aparezcan teléfonos ni IMEI parecidos.'],
+                ],
+            ],
+            [
                 'clave' => '2026-12-estrellas-taller',
                 'fecha' => '2026-12-18',
                 'titulo' => 'Estrellas en el taller',

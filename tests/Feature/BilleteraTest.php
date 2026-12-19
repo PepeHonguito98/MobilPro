@@ -1,0 +1,293 @@
+<?php
+
+/**
+ * Billetera del cliente: todo su dinero a favor, sin descontarle lo que debe. Lo pendiente (órdenes y ventas) y las
+ * señas reservadas se ven aparte; con la billetera se pagan ventas y órdenes (medio «saldo»).
+ */
+
+use App\Models\ArticuloInventario;
+use App\Models\CajaMovimiento;
+use App\Models\Cliente;
+use App\Models\ClienteMovimiento;
+use App\Models\OrdenPago;
+use App\Models\OrdenReparacion;
+use App\Models\Pedido;
+use App\Models\Venta;
+use App\Support\Clientes\Billetera;
+use App\Support\Clientes\CuentaCorriente;
+use App\Support\Clientes\Dinero;
+use App\Support\Finanzas\Contabilidad;
+use App\Support\Finanzas\Invariantes;
+use App\Support\Finanzas\Tesoreria;
+
+beforeEach(function () {
+    $this->sinRolImplicito();
+    Contabilidad::olvidarCuentas();
+    $this->admin = e17Usuario('admin_programador');
+    $this->vendedor = e17Usuario('vendedor');
+    $this->tecnico = e17Usuario('tecnico');
+    $this->asistente = e17Usuario('asistente');
+    // e17Orden usa el primer cliente.
+    $this->cliente = Cliente::create(['nombre' => 'Laura', 'apellido' => 'Gómez']);
+    $this->modulo = ArticuloInventario::create(['marca' => 'SAMSUNG', 'modelo' => 'A10', 'precio_venta' => 9000, 'stock' => 5, 'activo' => true, 'calidad' => 'INCELL', 'costo' => 4000]);
+    Tesoreria::ingreso(['importe' => '100000', 'medio' => 'efectivo', 'concepto' => 'Fondo'], $this->admin);
+});
+
+function bilComo($u): mixed
+{
+    auth()->forgetGuards();
+
+    return test()->actingAs($u->fresh());
+}
+
+/** El cliente deja dinero a favor en efectivo, desde su ficha. */
+function bilCredito(string $importe): void
+{
+    bilComo(test()->admin)->post(route('panel.clientes.movimientos.store', test()->cliente), [
+        'tipo' => 'credito', 'importe' => $importe, 'fecha' => now(CuentaCorriente::ZONA)->format('Y-m-d\TH:i'),
+        'concepto' => 'Deja plata a favor', 'medio' => 'efectivo',
+    ])->assertSessionHasNoErrors();
+}
+
+/** Orden con el importe aprobado ($), sin pagar. */
+function bilOrdenAprobada(string $precio): OrdenReparacion
+{
+    $o = e17Orden(test()->admin);
+    e17CotizarYAprobar($o, test()->admin, $precio);
+
+    return $o->fresh();
+}
+
+function bilVenta(array $pagos): mixed
+{
+    return bilComo(test()->vendedor)->post(route('panel.ventas.store'), [
+        'cliente_id' => test()->cliente->id, 'lineas' => [['tipo' => 'articulo', 'id' => test()->modulo->id, 'cantidad' => 1]],
+        'pagos' => $pagos, 'descuento' => '0',
+    ]);
+}
+
+function bilConsistente(): void
+{
+    Contabilidad::sincronizar();
+    foreach (['balance', 'reversiones', 'caja'] as $control) {
+        expect(Invariantes::$control()['estado'])->toBe('ok', $control);
+    }
+}
+
+test('la billetera es todo lo que dejó: la orden que debe se ve aparte y no se descuenta sola', function () {
+    bilCredito('10000');
+    $o = bilOrdenAprobada('8000');
+
+    $b = Billetera::de($this->cliente->id);
+    expect($b['billetera'])->toBe('10000.00')
+        ->and($b['saldo'])->toBe('2000.00')
+        ->and($b['pendientes'])->toHaveCount(1)
+        ->and($b['pendientes'][0])->toMatchArray(['tipo' => 'orden', 'id' => $o->id, 'numero' => $o->numero, 'debe' => '8000.00'])
+        ->and($b['senas'])->toBe([])
+        ->and($b['otras_deudas'])->toBe('0.00');
+});
+
+test('se paga una venta con la billetera y después la orden con lo que queda, sin pasar por la caja', function () {
+    bilCredito('10000');
+    $o = bilOrdenAprobada('8000');
+    $cajaAntes = CajaMovimiento::count();
+
+    // Antes solo se ofrecían $2.000 (el saldo neto); ahora alcanza la billetera entera.
+    bilVenta([['medio' => 'saldo', 'importe' => '9000']])->assertSessionHasNoErrors();
+    expect(Venta::sole()->estado)->toBe('pagada')
+        ->and(Billetera::de($this->cliente->id)['billetera'])->toBe('1000.00');
+
+    // La orden: con más de lo que queda, no; con lo que queda, sí.
+    bilComo($this->admin)->post(route('panel.ordenes.pagos', $o), ['pagos' => [['medio' => 'saldo', 'importe' => '8000']]])->assertSessionHasErrors('importe');
+    bilComo($this->admin)->post(route('panel.ordenes.pagos', $o), ['pagos' => [['medio' => 'saldo', 'importe' => '1000']]])->assertSessionHasNoErrors();
+
+    $pago = OrdenPago::query()->where('orden_id', $o->id)->sole();
+    $b = Billetera::de($this->cliente->id);
+    expect($pago->medio)->toBe('saldo')
+        ->and(CuentaCorriente::totalesDeOrigen($o)['pendiente'])->toBe('7000.00')
+        ->and($b['billetera'])->toBe('0.00')
+        ->and($b['pendientes'][0]['debe'])->toBe('7000.00')
+        // Ni la venta ni la orden pagadas con la billetera movieron la caja.
+        ->and(CajaMovimiento::count())->toBe($cajaAntes)
+        // El saldo neto es el mismo que pagando con dinero y devolviéndolo: 10.000 − 9.000 − 8.000.
+        ->and(CuentaCorriente::saldo($this->cliente->id))->toBe('-7000.00');
+    bilConsistente();
+});
+
+test('revertir una mitad del pago con billetera revierte la otra: la billetera vuelve y la orden queda debiendo', function () {
+    bilCredito('5000');
+    $o = bilOrdenAprobada('8000');
+    bilComo($this->admin)->post(route('panel.ordenes.pagos', $o), ['pagos' => [['medio' => 'saldo', 'importe' => '3000']]])->assertSessionHasNoErrors();
+    $mas = ClienteMovimiento::query()->where('tipo', 'aplicacion')->where('signo', 1)->sole();
+
+    bilComo($this->admin)->post(route('panel.clientes.movimientos.revertir', [$this->cliente, $mas]), ['motivo' => 'Se cargó a la orden equivocada'])->assertSessionHasNoErrors();
+
+    expect(ClienteMovimiento::query()->where('tipo', 'aplicacion')->whereDoesntHave('reversion')->count())->toBe(0)
+        ->and(Billetera::de($this->cliente->id)['billetera'])->toBe('5000.00')
+        ->and(CuentaCorriente::totalesDeOrigen($o)['pendiente'])->toBe('8000.00');
+    bilConsistente();
+});
+
+test('la seña de una orden sin aprobar y la de un pedido abierto no están en la billetera', function () {
+    bilCredito('1000');
+    $o = e17Orden($this->admin, ['precio_informado' => '20000']);
+    bilComo($this->admin)->post(route('panel.ordenes.pagos', $o), ['tipo' => 'sena', 'pagos' => [['medio' => 'efectivo', 'importe' => '5000']]])->assertSessionHasNoErrors();
+    bilComo($this->vendedor)->post(route('panel.pedidos.store'), [
+        'cliente_id' => $this->cliente->id, 'lineas' => [['id' => $this->modulo->id, 'cantidad' => 1, 'precio' => '9000']],
+        'pagos' => [['medio' => 'efectivo', 'importe' => '4000']],
+    ])->assertSessionHasNoErrors();
+    $pedido = Pedido::query()->sole();
+
+    $b = Billetera::de($this->cliente->id);
+    expect($b['billetera'])->toBe('1000.00')
+        ->and(collect($b['senas'])->map(fn ($s) => [$s['tipo'], $s['importe']])->all())->toEqualCanonicalizing([['orden', '5000.00'], ['pedido', '4000.00']])
+        // Con la billetera no se paga más de lo que hay (las señas no cuentan).
+        ->and(Billetera::disponible($this->cliente->id))->toBe('1000.00')
+        // Al entregar el pedido, su propia seña sí.
+        ->and(Billetera::disponible($this->cliente->id, $pedido))->toBe('5000.00');
+    bilVenta([['medio' => 'saldo', 'importe' => '2000'], ['medio' => 'efectivo', 'importe' => '7000']])->assertSessionHasErrors('pagos');
+});
+
+test('el pedido usa su seña completa aunque el cliente deba una orden', function () {
+    $o = bilOrdenAprobada('8000');
+    bilComo($this->vendedor)->post(route('panel.pedidos.store'), [
+        'cliente_id' => $this->cliente->id, 'lineas' => [['id' => $this->modulo->id, 'cantidad' => 1, 'precio' => '9000']],
+        'pagos' => [['medio' => 'efectivo', 'importe' => '6000']],
+    ])->assertSessionHasNoErrors();
+    $pedido = Pedido::query()->sole();
+    bilComo($this->vendedor)->post(route('panel.pedidos.reservar', $pedido))->assertSessionHasNoErrors();
+
+    // Antes se usaba el saldo neto (6.000 − 8.000 = nada); ahora la seña entera.
+    bilComo($this->vendedor)->post(route('panel.pedidos.entregar', $pedido), ['pagos' => [['medio' => 'efectivo', 'importe' => '3000']]])->assertSessionHasNoErrors();
+    $venta = Venta::sole();
+    expect($venta->estado)->toBe('pagada')
+        ->and($venta->pagos()->where('medio', 'saldo')->sum('importe'))->toEqual(6000)
+        ->and(CuentaCorriente::totalesDeOrigen($o)['pendiente'])->toBe('8000.00')
+        ->and(Billetera::de($this->cliente->id)['billetera'])->toBe('0.00');
+    bilConsistente();
+});
+
+test('sin billetera suficiente, o pagando de más, la orden no se paga con la billetera', function () {
+    $o = bilOrdenAprobada('8000');
+    bilComo($this->admin)->post(route('panel.ordenes.pagos', $o), ['pagos' => [['medio' => 'saldo', 'importe' => '100']]])->assertSessionHasErrors('importe');
+    expect(OrdenPago::count())->toBe(0);
+
+    // Con billetera, no se acepta un pago mayor que lo que debe la orden (no hay excedente con la billetera).
+    bilCredito('20000');
+    bilComo($this->admin)->post(route('panel.ordenes.pagos', $o), ['excedente' => 'a_cuenta', 'pagos' => [['medio' => 'saldo', 'importe' => '9000']]])->assertSessionHasErrors('importe');
+    expect(OrdenPago::count())->toBe(0);
+});
+
+test('la billetera la ven quien vende, cobra órdenes o ve cuentas; el técnico y el asistente no', function () {
+    bilCredito('3000');
+    $url = route('panel.clientes.billetera', $this->cliente);
+    bilComo($this->vendedor)->getJson($url)->assertOk()->assertJsonPath('billetera', '3000.00');
+    bilComo($this->admin)->getJson($url)->assertOk();
+    bilComo($this->tecnico)->getJson($url)->assertForbidden();
+    bilComo($this->asistente)->getJson($url)->assertForbidden();
+});
+
+test('la cuenta se muestra separada: a favor y lo que debe, en la búsqueda, el listado y la ficha', function () {
+    bilCredito('10000');
+    bilOrdenAprobada('8000');
+    $separada = ['a_favor' => '10000.00', 'debe' => '8000.00', 'senas' => '0.00'];
+
+    expect(Billetera::resumen($this->cliente->id))->toBe($separada);
+    bilComo($this->vendedor)->getJson(route('panel.buscar.clientes', ['q' => 'Gómez']))->assertOk()
+        ->assertJsonPath('0.billetera', $separada)
+        // El saldo neto sigue igual: 10.000 − 8.000.
+        ->assertJsonPath('0.cuenta.saldo', '2000.00');
+    bilComo($this->admin)->get(route('panel.clientes.index'))->assertOk()
+        ->assertInertia(fn ($p) => $p->where('clientes.data.0.billetera', $separada));
+    bilComo($this->admin)->get(route('panel.clientes.show', $this->cliente))->assertOk()
+        ->assertInertia(fn ($p) => $p->where('billetera.billetera', '10000.00')->where('billetera.debe', '8000.00'));
+});
+
+/** Cobrado en la caja por esta venta u orden (pagos que entraron). */
+function bilCajaDe(string $tipo): string
+{
+    return Dinero::normalizar((string) CajaMovimiento::query()->where('tipo', $tipo)->sum('importe'));
+}
+
+test('con billetera y efectivo de más: usar menos billetera o dar vuelto, siempre eligiendo', function () {
+    bilCredito('8000');
+    // Venta de $9.000: $8.000 de billetera y un billete de $2.000 → sobran $1.000.
+    $pagos = [['medio' => 'saldo', 'importe' => '8000'], ['medio' => 'efectivo', 'importe' => '2000']];
+
+    bilVenta($pagos)->assertSessionHasErrors('pagos');
+    bilComo($this->vendedor)->post(route('panel.ventas.store'), [
+        'cliente_id' => $this->cliente->id, 'lineas' => [['tipo' => 'articulo', 'id' => $this->modulo->id, 'cantidad' => 1]],
+        'pagos' => $pagos, 'descuento' => '0', 'excedente' => 'a_cuenta',
+    ])->assertSessionHasErrors('pagos');
+    expect(Venta::count())->toBe(0);
+
+    // Usar menos billetera: $7.000 de la billetera y los $2.000 en efectivo; le quedan $1.000 a favor.
+    bilComo($this->vendedor)->post(route('panel.ventas.store'), [
+        'cliente_id' => $this->cliente->id, 'lineas' => [['tipo' => 'articulo', 'id' => $this->modulo->id, 'cantidad' => 1]],
+        'pagos' => $pagos, 'descuento' => '0', 'excedente' => 'menos_billetera',
+    ])->assertSessionHasNoErrors();
+    $venta = Venta::sole();
+    expect($venta->estado)->toBe('pagada')
+        ->and(Dinero::normalizar((string) $venta->pagos()->where('medio', 'saldo')->sum('importe')))->toBe('7000.00')
+        ->and(bilCajaDe('cobro_venta'))->toBe('2000.00')
+        ->and(Billetera::de($this->cliente->id)['billetera'])->toBe('1000.00');
+    bilConsistente();
+});
+
+test('con billetera, el vuelto sale del efectivo y la billetera se usa entera', function () {
+    bilCredito('8000');
+    bilComo($this->vendedor)->post(route('panel.ventas.store'), [
+        'cliente_id' => $this->cliente->id, 'lineas' => [['tipo' => 'articulo', 'id' => $this->modulo->id, 'cantidad' => 1]],
+        'pagos' => [['medio' => 'saldo', 'importe' => '8000'], ['medio' => 'efectivo', 'importe' => '2000']], 'descuento' => '0', 'excedente' => 'vuelto',
+    ])->assertSessionHasNoErrors();
+
+    expect(Dinero::normalizar((string) Venta::sole()->pagos()->where('medio', 'saldo')->sum('importe')))->toBe('8000.00')
+        ->and(bilCajaDe('cobro_venta'))->toBe('1000.00')
+        ->and(Billetera::de($this->cliente->id)['billetera'])->toBe('0.00');
+    bilConsistente();
+});
+
+test('«usar menos billetera» sin pagar con la billetera no se acepta', function () {
+    bilComo($this->vendedor)->post(route('panel.ventas.store'), [
+        'cliente_id' => $this->cliente->id, 'lineas' => [['tipo' => 'articulo', 'id' => $this->modulo->id, 'cantidad' => 1]],
+        'pagos' => [['medio' => 'efectivo', 'importe' => '10000']], 'descuento' => '0', 'excedente' => 'menos_billetera',
+    ])->assertSessionHasErrors('pagos');
+    expect(Venta::count())->toBe(0);
+});
+
+test('en la orden, con billetera y efectivo de más, también se usa menos billetera', function () {
+    bilCredito('5000');
+    $o = bilOrdenAprobada('8000');
+    $pagos = ['pagos' => [['medio' => 'saldo', 'importe' => '5000'], ['medio' => 'efectivo', 'importe' => '5000']]];
+
+    bilComo($this->admin)->post(route('panel.ordenes.pagos', $o), $pagos)->assertSessionHasErrors('importe');
+    bilComo($this->admin)->post(route('panel.ordenes.pagos', $o), $pagos + ['excedente' => 'menos_billetera'])->assertSessionHasNoErrors();
+
+    expect(CuentaCorriente::totalesDeOrigen($o)['pendiente'])->toBe('0.00')
+        ->and(Dinero::normalizar((string) OrdenPago::query()->where('medio', 'saldo')->sum('importe')))->toBe('3000.00')
+        ->and(bilCajaDe('cobro_orden'))->toBe('5000.00')
+        ->and(Billetera::de($this->cliente->id)['billetera'])->toBe('2000.00');
+    bilConsistente();
+});
+
+test('al entregar la orden, la billetera funciona como en la venta: usar menos billetera o dar vuelto', function (string $destino, string $caja, string $queda) {
+    bilCredito('5000');
+    $o = bilOrdenAprobada('8000');
+    OrdenReparacion::query()->whereKey($o->id)->update(['estado' => 'listo_para_retirar']);
+    $entrega = ['retirado_por' => 'Laura Gómez', 'conformidad' => true,
+        'pagos' => [['medio' => 'saldo', 'importe' => '5000'], ['medio' => 'efectivo', 'importe' => '5000']]];
+
+    // Sin elegir qué hacer con los $2.000 que sobran: no se entrega y el error va al importe.
+    bilComo($this->admin)->post(route('panel.ordenes.entrega', $o), $entrega)->assertSessionHasErrors('importe');
+    expect($o->fresh()->estado)->toBe('listo_para_retirar');
+
+    bilComo($this->admin)->post(route('panel.ordenes.entrega', $o), $entrega + ['excedente' => $destino])->assertSessionHasNoErrors();
+    expect($o->fresh()->estado)->toBe('entregado')
+        ->and(CuentaCorriente::totalesDeOrigen($o)['pendiente'])->toBe('0.00')
+        ->and(bilCajaDe('cobro_orden'))->toBe($caja)
+        ->and(Billetera::de($this->cliente->id)['billetera'])->toBe($queda);
+    bilConsistente();
+})->with([
+    'usar menos billetera' => ['menos_billetera', '5000.00', '2000.00'],
+    'vuelto' => ['vuelto', '3000.00', '0.00'],
+]);

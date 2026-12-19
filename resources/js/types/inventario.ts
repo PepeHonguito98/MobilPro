@@ -113,6 +113,8 @@ export type ArticuloListado = {
     en_camino: number;
     estado: 'disponible' | 'bajo' | 'sin_stock';
     proveedor: string | null; // proveedor preferido
+    /** Stock, precio y costo con cada proveedor (vacío sin la migración). Ver PreciosProveedor (Laravel). */
+    por_proveedor: PorProveedor[];
     calidad: string | null;
     con_marco: boolean;
     color: string | null; // null = negro o sin dato (se guardan igual)
@@ -131,6 +133,19 @@ export type ArticuloListado = {
             costo?: { moneda: string; precio: string; pesos: string | null } | null;
         }[];
     };
+};
+
+/**
+ * Renglón de un artículo con un proveedor (id null = «Sin proveedor»). precio solo con «inventario.precios» y costo solo
+ * con «inventario.costos» (si no, las claves no llegan).
+ */
+export type PorProveedor = {
+    id: number | null;
+    nombre: string;
+    preferido: boolean;
+    stock: number;
+    precio?: string | null;
+    costo?: { moneda: string; precio: string; pesos: string | null } | null;
 };
 
 /** Conteo de un artículo en el recuento abierto: «✓ 18/12 14:30 · Juan». */

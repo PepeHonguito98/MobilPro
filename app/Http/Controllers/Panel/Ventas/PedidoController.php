@@ -7,8 +7,10 @@ use App\Http\Requests\ArticuloInventarioRequest;
 use App\Models\MedioPago;
 use App\Models\Pedido;
 use App\Models\PedidoItem;
+use App\Models\Proveedor;
 use App\Models\ProveedorMovimiento;
 use App\Support\Catalogo\Normalizador;
+use App\Support\Clientes\Billetera;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
 use App\Support\Clientes\Excedente;
@@ -16,7 +18,6 @@ use App\Support\Finanzas\Transferencias;
 use App\Support\Inventario\AltaArticulo;
 use App\Support\Inventario\Stock;
 use App\Support\Tesoreria\Cuentas;
-use App\Support\Ventas\Devoluciones;
 use App\Support\Ventas\Pedidos;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -75,6 +76,7 @@ class PedidoController extends Controller
             'lineas.*.id' => ['required', 'integer', 'min:1'],
             'lineas.*.cantidad' => ['required', 'integer', 'min:1', 'max:999'],
             'lineas.*.precio' => ['nullable', 'regex:/^\d{1,12}\.\d{2}$/'],
+            'lineas.*.proveedor_id' => ['nullable', 'integer', 'min:1'],
             'observaciones' => ['nullable', 'string', 'max:2000'],
         ], ['cliente_id.required' => 'Un pedido necesita el cliente.', 'lineas.required' => 'Agregá al menos un artículo.', 'lineas.min' => 'Agregá al menos un artículo.']);
         if (($datos['pagos'] ?? []) !== [] && ! $request->user()->can('ventas.cobrar')) {
@@ -92,6 +94,9 @@ class PedidoController extends Controller
     {
         $pedido->load(['items.articulo:id,stock', 'cliente', 'usuario:id,name', 'venta:id,numero']);
         $compras = ProveedorMovimiento::query()->with('proveedor:id,nombre')->whereIn('id', $pedido->items->pluck('compra_id')->filter())->get()->keyBy('id');
+        // Proveedor elegido en cada artículo (columna de la migración 2027_01_08; sin ella, ninguno).
+        $elegidos = $pedido->items->pluck('proveedor_id')->filter()->unique();
+        $proveedores = $elegidos->isEmpty() ? collect() : Proveedor::query()->whereIn('id', $elegidos)->pluck('nombre', 'id');
         $total = Pedidos::total($pedido);
         $senia = Pedidos::senado($pedido);
         $usuario = $request->user();
@@ -106,6 +111,7 @@ class PedidoController extends Controller
                     'id' => $i->id, 'articulo_id' => $i->articulo_inventario_id, 'descripcion' => $i->descripcion, 'cantidad' => $i->cantidad,
                     'reservado' => $i->reservado, 'precio' => $i->getRawOriginal('precio') === null ? null : Dinero::normalizar((string) $i->getRawOriginal('precio')),
                     'stock' => $i->articulo?->stock,
+                    'proveedor' => $i->proveedor_id !== null ? ($proveedores[$i->proveedor_id] ?? null) : null,
                     'compra' => ($c = $compras->get($i->compra_id)) ? ['id' => $c->id, 'proveedor' => $c->proveedor?->nombre, 'proveedor_id' => $c->proveedor_id, 'fecha' => $c->fecha->format('d/m/Y')] : null,
                 ])->all(),
                 'total' => $total,
@@ -115,7 +121,7 @@ class PedidoController extends Controller
                 'cerrado_at' => $pedido->cerrado_at?->timezone(CuentaCorriente::ZONA)->format('d/m/Y H:i'),
                 'motivo_cancelacion' => $pedido->motivo_cancelacion,
             ],
-            'saldo_disponible' => Devoluciones::saldoDisponible($pedido->cliente_id),
+            'saldo_disponible' => Billetera::disponible($pedido->cliente_id, $pedido),
             'medios' => MedioPago::opciones(),
             'cuentas_cobro' => Cuentas::paraCobro(),
             'pide_llegada' => Transferencias::activa(),

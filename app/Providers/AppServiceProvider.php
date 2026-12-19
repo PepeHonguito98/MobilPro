@@ -10,6 +10,7 @@ use App\Models\EquipoVenta;
 use App\Models\Gasto;
 use App\Models\InventarioMovimiento;
 use App\Models\OrdenEntrega;
+use App\Models\OrdenPago;
 use App\Models\OrdenReparacion;
 use App\Models\OrdenRepuesto;
 use App\Models\Pedido;
@@ -128,6 +129,8 @@ class AppServiceProvider extends ServiceProvider
             'clini_carga' => CliniCarga::class,
             // Pedidos de clientes (origen de la seña en caja y cuenta corriente).
             'pedido' => Pedido::class,
+            // Pago de una orden con la billetera del cliente (origen del «aplicacion» que la consume).
+            'orden_pago' => OrdenPago::class,
         ]);
 
         ArticuloInventario::observe(RegistroStockManual::class);

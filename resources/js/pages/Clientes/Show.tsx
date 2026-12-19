@@ -12,6 +12,8 @@ import type { ReactNode } from 'react';
 import { useState } from 'react';
 import { route } from 'ziggy-js';
 import AccionesContacto from '@/components/clientes/AccionesContacto';
+import BilleteraCliente from '@/components/clientes/BilleteraCliente';
+import type { DatosBilletera } from '@/components/clientes/BilleteraCliente';
 import ModalContacto from '@/components/clientes/ModalContacto';
 import ModalMovimiento from '@/components/clientes/ModalMovimiento';
 import type { TipoManual } from '@/components/clientes/ModalMovimiento';
@@ -45,6 +47,8 @@ type Props = {
     fiscal: (DatosFiscales & { tipo_identificacion_texto: string | null; condicion_iva_texto: string | null }) | null;
     /** null sin la capacidad "cuentas.ver" (etapa 16A). */
     cuenta: Cuenta | null;
+    /** Billetera (con «cuentas.ver»): dinero a favor para pagar, pendientes y señas aparte. */
+    billetera?: DatosBilletera | null;
     movimientos: Paginado<Movimiento> | null;
     filtros: { desde: string; hasta: string; tipo: string };
     ahora: string;
@@ -76,12 +80,15 @@ function Seccion({ titulo, accion, children, id }: { titulo: string; accion?: Re
 
 const sinDato = <span className="font-normal text-gray-400">Sin informar</span>;
 
-export default function Show({ cliente, contactos, fiscal, cuenta, movimientos, filtros, ahora, opciones, medios_pago, historial }: Props) {
+export default function Show({ cliente, contactos, fiscal, cuenta, billetera = null, movimientos, filtros, ahora, opciones, medios_pago, historial }: Props) {
     const hayHistorial = Boolean(historial && (historial.ordenes || historial.compras || historial.pagos || historial.devoluciones));
     const activo = !cliente.dado_de_baja;
     // Etapa 16A: cada botón según la capacidad del usuario (Laravel lo vuelve a controlar).
     const puede = usePuede();
     const editable = activo && puede('clientes.editar');
+    // Cuenta separada: lo que debe (órdenes y ventas, más otras deudas) y las señas reservadas, aparte de la billetera.
+    const debeTotal = billetera ? Number(billetera.debe) : 0;
+    const senasTotal = billetera ? Number(billetera.senas_total) : 0;
     const botonesMovimiento = BOTONES_MOVIMIENTO.filter((b) => puede(b.tipo === 'pago' ? 'cuentas.cobrar' : 'cuentas.ajustar'));
     const [movimientoNuevo, setMovimientoNuevo] = useState<TipoManual | null>(null);
     const [ultimoTipo, setUltimoTipo] = useState<TipoManual>('credito');
@@ -233,15 +240,39 @@ export default function Show({ cliente, contactos, fiscal, cuenta, movimientos, 
                         <div className="mt-5 flex flex-col gap-4 rounded-xl bg-gray-50 p-4 sm:flex-row sm:items-center sm:justify-between">
                             <div>
                                 <p className="text-xs font-medium tracking-wide text-gray-500 uppercase">Cuenta corriente</p>
-                                <p className={`text-2xl font-semibold tabular-nums ${claseSaldo(cuenta)}`}>{textoSaldo(cuenta)}</p>
-                                <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-gray-600">
-                                    <span className={`rounded-full px-2 py-0.5 font-medium ${ESTADOS_CUENTA[cuenta.estado].clase}`}>
-                                        {ESTADOS_CUENTA[cuenta.estado].texto}
-                                    </span>
-                                    <span>
-                                        A favor {moneda(cuenta.a_favor)} · Deuda {moneda(cuenta.deuda)}
-                                    </span>
-                                </p>
+                                {billetera ? (
+                                    <>
+                                        {/* Separada: lo que tiene a favor y lo que debe, sin descontar uno del otro. */}
+                                        <dl className="mt-1 flex flex-wrap gap-x-8 gap-y-1">
+                                            <div>
+                                                <dt className="text-xs text-gray-500">A favor (billetera)</dt>
+                                                <dd className="text-2xl font-semibold text-green-700 tabular-nums">{moneda(billetera.billetera)}</dd>
+                                            </div>
+                                            <div>
+                                                <dt className="text-xs text-gray-500">Debe</dt>
+                                                <dd className={`text-2xl font-semibold tabular-nums ${debeTotal > 0 ? 'text-red-600' : 'text-gray-400'}`}>
+                                                    {moneda(billetera.debe)}
+                                                </dd>
+                                            </div>
+                                        </dl>
+                                        <p className="mt-1 text-xs text-gray-500">
+                                            Saldo neto de la cuenta: {textoSaldo(cuenta)}
+                                            {senasTotal > 0 && <> · Señas reservadas {moneda(billetera.senas_total)}</>}
+                                        </p>
+                                    </>
+                                ) : (
+                                    <>
+                                        <p className={`text-2xl font-semibold tabular-nums ${claseSaldo(cuenta)}`}>{textoSaldo(cuenta)}</p>
+                                        <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-gray-600">
+                                            <span className={`rounded-full px-2 py-0.5 font-medium ${ESTADOS_CUENTA[cuenta.estado].clase}`}>
+                                                {ESTADOS_CUENTA[cuenta.estado].texto}
+                                            </span>
+                                            <span>
+                                                A favor {moneda(cuenta.a_favor)} · Deuda {moneda(cuenta.deuda)}
+                                            </span>
+                                        </p>
+                                    </>
+                                )}
                             </div>
                             {activo && botonesMovimiento.length > 0 && (
                                 <div className="flex flex-wrap gap-2">
@@ -258,6 +289,11 @@ export default function Show({ cliente, contactos, fiscal, cuenta, movimientos, 
                                     ))}
                                 </div>
                             )}
+                        </div>
+                    )}
+                    {cuenta && billetera && (
+                        <div className="mt-3">
+                            <BilleteraCliente datos={billetera} />
                         </div>
                     )}
                     {!activo && (

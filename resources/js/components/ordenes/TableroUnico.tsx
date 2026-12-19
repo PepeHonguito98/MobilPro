@@ -234,7 +234,16 @@ function SectorLista({ sector, tarjetas, puedeTomar }: { sector: (typeof SECTORE
               { titulo: 'Reparaciones aprobadas', clase: 'bg-emerald-100 text-emerald-900', tarjetas: tarjetas.filter((t) => t.autorizada) },
               { titulo: 'Para diagnosticar', clase: 'bg-sky-100 text-sky-900', tarjetas: tarjetas.filter((t) => !t.autorizada) },
           ]
-        : [{ titulo: null, tarjetas }];
+        : sector.clave === 'espera'
+          ? [
+                {
+                    titulo: 'Cotizados: esperan respuesta del cliente',
+                    clase: 'bg-amber-100 text-amber-900',
+                    tarjetas: tarjetas.filter((t) => t.cotizada),
+                },
+                { titulo: 'Otras en espera', clase: 'bg-gray-100 text-gray-800', tarjetas: tarjetas.filter((t) => !t.cotizada) },
+            ]
+          : [{ titulo: null, tarjetas }];
     return (
         <section id={id} aria-labelledby={`${id}-titulo`} className="scroll-mt-20 rounded-2xl border border-gray-200 bg-white p-4">
             <header className="flex flex-wrap items-start justify-between gap-2">

@@ -113,6 +113,7 @@ class ProveedorCuentaController extends Controller
             'lineas.*.descripcion' => ['nullable', 'string', 'max:120'],
             'lineas.*.cantidad' => ['required', 'integer', 'min:1', 'max:100000'],
             'lineas.*.costo_unitario' => ['required', 'string', 'max:20'],
+            'lineas.*.precio_venta' => ['nullable', 'string', 'max:20'],
             'ingresar_stock' => ['boolean'],
             'pagar_ahora' => ['nullable', 'string', 'max:30'],
             'imputaciones' => ['nullable', 'array', 'max:100'],

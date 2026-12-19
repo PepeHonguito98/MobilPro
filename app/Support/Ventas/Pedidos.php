@@ -10,9 +10,11 @@ use App\Models\PedidoItem;
 use App\Models\ProveedorMovimiento;
 use App\Models\User;
 use App\Models\Venta;
+use App\Support\Clientes\Billetera;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
 use App\Support\Esquema\Pedidos as EsquemaPedidos;
+use App\Support\Esquema\StockProveedores;
 use App\Support\Finanzas\Caja;
 use App\Support\Inventario\Stock;
 use App\Support\Numerador;
@@ -44,8 +46,11 @@ final class Pedidos
 
         return DB::transaction(function () use ($datos, $usuario) {
             $cliente = Cliente::findOrFail($datos['cliente_id']);
-            $lineas = collect($datos['lineas'])->groupBy('id')
-                ->map(fn ($g) => ['id' => (int) $g[0]['id'], 'cantidad' => (int) $g->sum('cantidad'), 'precio' => $g[0]['precio'] ?? null, 'indice' => $g->keys()->first()]);
+            // Una línea por artículo y proveedor elegido (vacío = el preferido).
+            $conProveedor = StockProveedores::pedidosConProveedor();
+            $lineas = collect($datos['lineas'])->groupBy(fn ($l) => $l['id'].':'.($conProveedor ? ($l['proveedor_id'] ?? '') : ''))
+                ->map(fn ($g) => ['id' => (int) $g[0]['id'], 'cantidad' => (int) $g->sum('cantidad'), 'precio' => $g[0]['precio'] ?? null, 'indice' => $g->keys()->first(),
+                    'proveedor_id' => $conProveedor && ! empty($g[0]['proveedor_id']) ? (int) $g[0]['proveedor_id'] : null]);
             if ($lineas->isEmpty()) {
                 throw ValidationException::withMessages(['lineas' => 'Agregá al menos un artículo.']);
             }
@@ -63,8 +68,18 @@ final class Pedidos
                 if (! $articulo->activo) {
                     throw ValidationException::withMessages(["lineas.{$i}" => 'El artículo «'.Stock::nombre($articulo).'» está inactivo.']);
                 }
-                $precio = $l['precio'] ?? $articulo->getRawOriginal('precio_venta');
+                // Proveedor elegido: cualquiera del registro (también uno nuevo). Sin precio pactado, el suyo si el
+                // artículo ya lo tiene; si no, el del artículo. El vínculo con el artículo lo crea la compra.
+                $precioProveedor = null;
+                if ($l['proveedor_id'] !== null) {
+                    if (! DB::table('proveedores')->where('id', $l['proveedor_id'])->exists()) {
+                        throw ValidationException::withMessages(["lineas.{$l['indice']}" => 'El proveedor elegido ya no existe: elegí otro.']);
+                    }
+                    $precioProveedor = DB::table('articulo_proveedor')->where('articulo_inventario_id', $articulo->id)->where('proveedor_id', $l['proveedor_id'])->value('precio_venta');
+                }
+                $precio = $l['precio'] ?? $precioProveedor ?? $articulo->getRawOriginal('precio_venta');
                 $pedido->items()->create([
+                    ...($l['proveedor_id'] !== null ? ['proveedor_id' => $l['proveedor_id']] : []),
                     'articulo_inventario_id' => $articulo->id,
                     'descripcion' => mb_substr(Stock::nombre($articulo), 0, 255),
                     'cantidad' => $l['cantidad'],
@@ -160,6 +175,24 @@ final class Pedidos
     }
 
     /** Una compra con el pedido elegido: anota la compra en sus artículos y aparta lo que entró. */
+    /**
+     * Stock por proveedor: lo que trajo la compra del pedido sale del renglón de ese proveedor (si todavía alcanza y el
+     * artículo lo tiene); si no, null y la venta usa el orden de descuento.
+     */
+    private static function proveedorDeLaCompra(PedidoItem $item): ?int
+    {
+        if ($item->compra_id === null || ! StockProveedores::migrada()) {
+            return null;
+        }
+        $proveedor = ProveedorMovimiento::query()->whereKey($item->compra_id)->value('proveedor_id');
+        if ($proveedor === null || ! DB::table('articulo_proveedor')->where('articulo_inventario_id', $item->articulo_inventario_id)->where('proveedor_id', $proveedor)->exists()) {
+            return null;
+        }
+        $hay = (int) DB::table('stock_proveedor')->where('articulo_inventario_id', $item->articulo_inventario_id)->where('proveedor_id', $proveedor)->value('cantidad');
+
+        return $hay >= $item->cantidad ? (int) $proveedor : null;
+    }
+
     public static function vincularCompra(Pedido $pedido, ProveedorMovimiento $compra): void
     {
         DB::transaction(function () use ($pedido, $compra) {
@@ -192,8 +225,8 @@ final class Pedidos
                 }
             }
             $total = self::total($pedido) ?? '0.00';
-            // La seña es dinero a favor del cliente: se usa hasta lo que tenga disponible (si debe otra cosa, es menos).
-            $usar = Dinero::minimo(Dinero::minimo(self::senado($pedido), Devoluciones::saldoDisponible($pedido->cliente_id)), $total);
+            // La seña es de este pedido: se usa completa (Billetera la reserva; lo que deba de otras operaciones no la descuenta).
+            $usar = Dinero::minimo(Dinero::minimo(self::senado($pedido), Billetera::disponible($pedido->cliente_id, $pedido)), $total);
             $lista = array_values(array_filter($pagos, fn ($p) => Dinero::esPositivo((string) ($p['importe'] ?? '0'))));
             if (Dinero::esPositivo($usar)) {
                 array_unshift($lista, ['medio' => RegistroVentas::MEDIO_SALDO, 'importe' => $usar]);
@@ -202,6 +235,7 @@ final class Pedidos
                 'cliente_id' => $pedido->cliente_id,
                 'lineas' => $pedido->items->map(fn (PedidoItem $item) => [
                     'tipo' => 'articulo', 'id' => $item->articulo_inventario_id, 'cantidad' => $item->cantidad, 'precio' => Dinero::normalizar((string) $item->getRawOriginal('precio')),
+                    'proveedor_id' => self::proveedorDeLaCompra($item),
                 ])->all(),
                 'descuento' => '0.00',
                 'pagos' => $lista,
@@ -231,7 +265,7 @@ final class Pedidos
             self::exigirAbierto($pedido);
             if ($devolver !== null) {
                 Caja::exigirMedio($devolver['medio'] ?? null);
-                $importe = Dinero::minimo(self::senado($pedido), Devoluciones::saldoDisponible($pedido->cliente_id));
+                $importe = Dinero::minimo(self::senado($pedido), Billetera::disponible($pedido->cliente_id, $pedido));
                 if (! Dinero::esPositivo($importe)) {
                     throw ValidationException::withMessages(['medio' => 'No hay seña para devolver.']);
                 }

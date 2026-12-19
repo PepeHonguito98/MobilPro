@@ -6,6 +6,7 @@ use App\Models\Ajuste;
 use App\Models\Auditoria;
 use App\Models\User;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
 
@@ -104,9 +105,13 @@ final class Novedades
         $estado[$clave] = $activa
             ? ['activa' => true, 'activada_en' => now()->toIso8601String(), 'por' => $usuario->name]
             : ['activa' => false, 'activada_en' => $antes['activada_en'] ?? null, 'por' => $usuario->name];
-        Ajuste::guardar(self::AJUSTE, $estado, $usuario);
-        Auditoria::registrar($activa ? 'novedad.activada' : 'novedad.desactivada', Ajuste::query()->findOrFail(self::AJUSTE),
-            [$clave => $antes], [$clave => $estado[$clave]], null, $usuario);
+        // El ajuste y su registro, juntos (los dos viven en la base real). La entidad auditada es quien la cambia: el
+        // ajuste tiene clave de texto y auditoria.entidad_id es numérica.
+        DB::connection(config('database.real'))->transaction(function () use ($estado, $clave, $antes, $activa, $usuario) {
+            Ajuste::guardar(self::AJUSTE, $estado, $usuario);
+            Auditoria::registrar($activa ? 'novedad.activada' : 'novedad.desactivada', $usuario,
+                ['novedad' => $clave] + $antes, ['novedad' => $clave] + $estado[$clave], null, $usuario);
+        });
     }
 
     /**

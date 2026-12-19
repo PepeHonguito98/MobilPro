@@ -11,6 +11,7 @@ import { ChevronRight, Plus, User } from 'lucide-react';
 import { useState } from 'react';
 import { route } from 'ziggy-js';
 import AccionesContacto from '@/components/clientes/AccionesContacto';
+import SaldoSeparado from '@/components/clientes/SaldoSeparado';
 import { AvisoExito, botonPrimario } from '@/components/clientes/ui';
 import FiltrosPanel from '@/components/ui/Filtros';
 import Paginacion from '@/components/ui/Paginacion';
@@ -19,7 +20,7 @@ import type { Registro } from '@/components/ui/VistaRegistros';
 import AdminLayout from '@/layouts/AdminLayout';
 import { useAlEscribir } from '@/lib/busqueda';
 import { usePuede } from '@/lib/permisos';
-import { ESTADOS_CUENTA, claseSaldo, textoSaldo } from '@/types/clientes';
+import { ESTADOS_CUENTA } from '@/types/clientes';
 import type { ClienteListado, EstadoCuenta } from '@/types/clientes';
 import type { Paginado } from '@/types/inventario';
 
@@ -39,6 +40,14 @@ type Props = {
     /** null sin la capacidad "cuentas.ver" (etapa 16A): no se muestran saldos. */
     totales: { con_deuda: number; a_favor: number } | null;
 };
+
+/** Estado de la cuenta, separado: puede tener dinero a favor y deber a la vez. */
+function etiquetasCuenta(c: ClienteListado): { texto: string; clase: string }[] {
+    if (!c.cuenta) return [];
+    const b = c.billetera;
+    const estados: EstadoCuenta[] = b ? [...(Number(b.a_favor) > 0 ? (['a_favor'] as const) : []), ...(Number(b.debe) > 0 ? (['deuda'] as const) : [])] : [];
+    return (estados.length > 0 ? estados : [c.cuenta.estado]).map((e) => ESTADOS_CUENTA[e]);
+}
 
 const ORDENES: { valor: string; texto: string }[] = [
     { valor: 'apellido:asc', texto: 'Apellido (A→Z)' },
@@ -90,10 +99,9 @@ export default function Index({ clientes, filtros, estados, totales }: Props) {
         icono: <User />,
         etiquetas: [
             ...(c.dado_de_baja ? [{ texto: 'De baja' }] : []),
-            ...(c.cuenta ? [{ texto: ESTADOS_CUENTA[c.cuenta.estado].texto, clase: ESTADOS_CUENTA[c.cuenta.estado].clase }] : []),
+            ...etiquetasCuenta(c),
         ],
-        destacado:
-            c.cuenta && c.cuenta.estado !== 'sin_movimientos' ? <span className={claseSaldo(c.cuenta)}>{textoSaldo(c.cuenta)}</span> : undefined,
+        destacado: c.cuenta && c.cuenta.estado !== 'sin_movimientos' ? <SaldoSeparado billetera={c.billetera} cuenta={c.cuenta} /> : undefined,
         datos: c.contacto?.etiqueta ? [{ etiqueta: 'Contacto', valor: c.contacto.etiqueta }] : [],
         href: route('panel.clientes.show', c.id),
     }));
@@ -228,13 +236,13 @@ export default function Index({ clientes, filtros, estados, totales }: Props) {
                                     )}
                                     {c.cuenta && (
                                         <div className="flex shrink-0 flex-col items-end gap-0.5 text-right">
-                                            <span className={`text-sm font-medium whitespace-nowrap tabular-nums ${claseSaldo(c.cuenta)}`}>
-                                                {c.cuenta.estado === 'sin_movimientos' ? '—' : textoSaldo(c.cuenta)}
-                                            </span>
-                                            <span
-                                                className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${ESTADOS_CUENTA[c.cuenta.estado].clase}`}
-                                            >
-                                                {ESTADOS_CUENTA[c.cuenta.estado].texto}
+                                            <SaldoSeparado billetera={c.billetera} cuenta={c.cuenta} className="text-sm font-medium whitespace-nowrap tabular-nums" />
+                                            <span className="flex gap-1">
+                                                {etiquetasCuenta(c).map((e) => (
+                                                    <span key={e.texto} className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${e.clase}`}>
+                                                        {e.texto}
+                                                    </span>
+                                                ))}
                                             </span>
                                         </div>
                                     )}

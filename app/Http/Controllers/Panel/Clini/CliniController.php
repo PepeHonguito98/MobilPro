@@ -177,6 +177,7 @@ class CliniController extends Controller
             'renglones.*.articulo_id' => ['nullable', 'integer'],
             'renglones.*.cantidad' => ['nullable', 'integer', 'min:1', 'max:100000'],
             'renglones.*.costo' => ['nullable', 'string', 'max:20'],
+            'renglones.*.precio_venta' => ['nullable', 'string', 'max:20'],
         ];
     }
 
@@ -201,6 +202,7 @@ class CliniController extends Controller
 
         return [
             'id' => $r->id, 'coincidencia' => $r->coincidencia, 'cantidad' => $r->cantidad, 'costo' => $r->costo === null ? null : Dinero::normalizar($r->costo),
+            'precio_venta' => ($r->precio_venta ?? null) === null ? null : Dinero::normalizar((string) $r->precio_venta),
             'articulo' => $r->articulo_inventario_id !== null ? $opcion($r->articulo_inventario_id) : null,
             'candidatos' => collect($r->candidatos ?? [])->map($opcion)->filter()->values(),
             'leido' => $leido === null ? null : ['texto' => $leido['texto'], 'nombre' => $leido['nombre'] ?? $leido['modelo'], 'categoria' => $leido['categoria'],

@@ -159,6 +159,7 @@ test('10-12: una reparación aceptada espera un repuesto: conserva el responsabl
     $sectores = p01Sectores($this->tecnico);
     $tarjeta = collect($sectores['espera'])->firstWhere('id', $o->id);
     expect($tarjeta['etiqueta'])->toBe('Autorizada: espera repuesto')->and($tarjeta['tecnico']['id'])->toBe($this->tecnico->id)
+        ->and($tarjeta['cotizada'])->toBeFalse()
         ->and($tarjeta['material'])->toContain('Módulo original A13');
 
     // Retoma cuando consigue el material: vuelve a reparación con el mismo responsable.
@@ -180,11 +181,16 @@ test('13-14: un presupuesto no aceptado queda en espera y no puede pasar a repar
     expect($o->estado)->toBe('esperando_aprobacion')
         ->and(p01Ids(p01Sectores($this->tecnico)['espera']))->toContain($o->id);
     $tarjeta = collect(p01Sectores($this->tecnico)['espera'])->firstWhere('id', $o->id);
-    expect($tarjeta['etiqueta'])->toBe('Presupuesto enviado: espera respuesta del cliente')->and($tarjeta['autorizada'])->toBeFalse();
+    expect($tarjeta['etiqueta'])->toBe('Presupuesto enviado: espera respuesta del cliente')->and($tarjeta['autorizada'])->toBeFalse()
+        ->and($tarjeta['cotizada'])->toBeTrue(); // cuenta en «Cotizados: esperan respuesta del cliente»
 
     // Tomarla no la pone en reparación.
     p01Como($this->tecnico)->post(route('panel.ordenes.tomar', $o))->assertSessionHasNoErrors();
     expect($o->fresh()->estado)->toBe('esperando_aprobacion');
+    // En pausa deja de contar como cotizada (va con las pausadas).
+    p01Como($this->tecnico)->post(route('panel.ordenes.pausar', $o), ['motivo' => 'desbloqueo', 'detalle' => 'Falta el PIN'])->assertSessionHasNoErrors();
+    expect(collect(p01Sectores($this->tecnico)['espera'])->firstWhere('id', $o->id)['cotizada'])->toBeFalse();
+    p01Como($this->tecnico)->post(route('panel.ordenes.retomar', $o), ['nota' => 'Ya está'])->assertSessionHasNoErrors();
     // Ni cerrar como OK, ni marcar falta de repuesto, ni cambiar el estado a mano.
     // P01c: terminarla como OK devuelve lo que falta (la aprobación del cliente) con su acceso.
     p01Como($this->tecnico)->post(route('panel.ordenes.cerrar', $o), ['resultado' => 'ok', 'trabajo' => 'Cambio de pin'])->assertSessionHasErrors(Requisitos::CLAVE);

@@ -50,6 +50,8 @@ final class PreparadorDemo
         'articulo_fotos',
         'articulo_dispositivo',
         'articulo_proveedor',
+        // Stock por proveedor: va con el stock de los artículos (la suma de sus renglones es el stock copiado).
+        'stock_proveedor',
         'equipos_venta',
         // Etapa 21: configuración que siembran las migraciones de las etapas 17-19. Se copia
         // de la real (así la demo usa los mismos medios de pago y plan de cuentas) y, sobre
