@@ -3,15 +3,27 @@
 namespace App\Http\Controllers\Panel\Proveedores;
 
 use App\Http\Controllers\Controller;
+use App\Models\ArticuloInventario;
 use App\Models\Divisa;
 use App\Models\Proveedor;
+use App\Models\ProveedorContacto;
 use App\Models\ProveedorGasto;
+use App\Models\ProveedorMovimiento;
 use App\Support\Actividad\RegistroActividad;
+use App\Support\Avatar\ModoAvatar;
 use App\Support\Catalogo\Normalizador;
+use App\Support\Clientes\Contactos;
+use App\Support\Clientes\CuentaCorriente;
+use App\Support\Clientes\Dinero;
 use App\Support\Esquema\Divisas as EsquemaDivisas;
+use App\Support\Esquema\OrdenesCompra as OrdenesCompraEsquema;
 use App\Support\Esquema\ProveedoresMoneda;
+use App\Support\Esquema\ProveedorFicha;
+use App\Support\Esquema\StockProveedores;
 use App\Support\Finanzas\Divisas;
+use App\Support\Inventario\NombreArticulo;
 use App\Support\Proveedores\CostosProveedor;
+use App\Support\Tesoreria\Compras;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Attributes\Controllers\Middleware;
@@ -38,11 +50,15 @@ class ProveedorController extends Controller
         ];
 
         $conMoneda = ProveedoresMoneda::migrada();
+        $ficha = ProveedorFicha::migrada();
+        $conCategoria = OrdenesCompraEsquema::categoriaProveedores();
 
         return Inertia::render('Proveedores/Index', [
             'proveedores' => Proveedor::query()
                 ->withCount('articulos')
                 ->when($conMoneda, fn ($q) => $q->with('gastos'))
+                // Número (el primer WhatsApp o teléfono) para escribirle o llamarlo desde el listado.
+                ->when($ficha, fn ($q) => $q->with(['contactos' => fn ($c) => $c->whereIn('tipo', ['whatsapp', 'telefono'])]))
                 ->when($filtros['buscar'] !== '', fn ($q) => $q->whereRaw('LOWER(nombre) LIKE ? ESCAPE \'!\'', [Normalizador::contiene($filtros['buscar'])]))
                 ->orderBy('nombre')
                 ->orderBy('id')
@@ -57,6 +73,11 @@ class ProveedorController extends Controller
                     'moneda' => $conMoneda ? $p->moneda : null,
                     'gastos' => $conMoneda ? $p->gastos->map(fn (ProveedorGasto $g) => ['nombre' => $g->nombre, 'porcentaje' => self::porcentaje($g->porcentaje)])->values() : [],
                     'recargo' => $conMoneda ? CostosProveedor::aPesos(bcsub(CostosProveedor::factor($p->gastos), '1', 10), '100', '1') : '0.00',
+                    'categoria' => $conCategoria ? $p->categoria : null,
+                    'contacto' => $ficha && ($c = $p->contactos->first()) ? [
+                        'tipo' => $c->tipo, 'valor' => $c->valor, 'url' => $c->acciones()[0]['url'] ?? null,
+                    ] : null,
+                    'ubicacion' => $ficha ? (collect([$p->direccion, $p->localidad])->filter(fn ($v) => trim((string) $v) !== '')->implode(' · ') ?: null) : null,
                 ]),
             'filtros' => $filtros,
             // Monedas para elegir: la principal y las divisas activas (null sin la migración).
@@ -73,10 +94,79 @@ class ProveedorController extends Controller
         return back()->with('success', 'Proveedor creado.');
     }
 
-    /** Cambio de nombre (edición en la misma fila). */
+    /**
+     * Ficha del proveedor: datos, contactos, dirección y notas, artículos que provee (precio solo con
+     * «inventario.precios») y, con «finanzas.ver», lo que se le debe y sus últimos movimientos.
+     */
+    public function show(Request $request, Proveedor $proveedor): Response
+    {
+        $u = $request->user();
+        $ficha = ProveedorFicha::migrada();
+        $conStock = StockProveedores::migrada();
+        $verPrecios = $u->can('inventario.precios');
+        $articulos = ArticuloInventario::query()
+            ->join('articulo_proveedor as ap', 'ap.articulo_inventario_id', '=', 'articulos_inventario.id')
+            ->where('ap.proveedor_id', $proveedor->id)
+            ->select('articulos_inventario.*', 'ap.preferido as ap_preferido', ...($conStock ? ['ap.precio_venta as ap_precio'] : []))
+            ->orderBy('articulos_inventario.marca')->orderBy('articulos_inventario.modelo')->limit(200)->get();
+        $stocks = $conStock ? DB::table('stock_proveedor')->where('proveedor_id', $proveedor->id)->pluck('cantidad', 'articulo_inventario_id') : collect();
+        $finanzas = $u->can('finanzas.ver');
+        $pendientes = $finanzas ? Compras::pendientes($proveedor->id, true) : collect();
+
+        return Inertia::render('Proveedores/Show', [
+            'proveedor' => [
+                'id' => $proveedor->id,
+                'nombre' => $proveedor->nombre,
+                'activo' => $proveedor->activo,
+                'moneda' => ProveedoresMoneda::migrada() ? $proveedor->moneda : null,
+                'gastos' => ProveedoresMoneda::migrada() ? $proveedor->gastos->map(fn (ProveedorGasto $g) => ['nombre' => $g->nombre, 'porcentaje' => self::porcentaje($g->porcentaje)])->values() : [],
+                'direccion' => $ficha ? $proveedor->direccion : null,
+                'localidad' => $ficha ? $proveedor->localidad : null,
+                'notas' => $ficha ? $proveedor->notas : null,
+                'categoria' => OrdenesCompraEsquema::categoriaProveedores() ? $proveedor->categoria : null,
+            ],
+            'ficha' => $ficha,
+            'contactos' => $ficha ? $proveedor->contactos()->get()->map(fn (ProveedorContacto $c) => Contactos::paraMostrar($c))->values() : [],
+            'tipos_contacto' => collect(ProveedorContacto::TIPOS)->map(fn ($texto, $valor) => ['valor' => $valor, 'texto' => $texto])->values(),
+            'articulos' => $articulos->map(fn (ArticuloInventario $a) => [
+                'id' => $a->id,
+                'nombre' => NombreArticulo::para($a)['texto'],
+                'preferido' => (bool) $a->ap_preferido,
+                'stock' => $conStock ? (int) ($stocks[$a->id] ?? 0) : null,
+                'precio' => $verPrecios && $conStock && $a->ap_precio !== null ? Dinero::normalizar((string) $a->ap_precio) : null,
+            ])->values(),
+            'cuenta' => $finanzas ? [
+                'pendiente' => $pendientes->reduce(fn ($s, $c) => Dinero::sumar($s, $c['pendiente']), '0.00'),
+                'compras_pendientes' => $pendientes->count(),
+                'movimientos' => ProveedorMovimiento::query()->where('proveedor_id', $proveedor->id)->orderByDesc('fecha')->orderByDesc('id')->limit(10)->get()
+                    ->map(fn (ProveedorMovimiento $m) => [
+                        'id' => $m->id,
+                        'fecha' => $m->fecha->copy()->setTimezone(CuentaCorriente::ZONA)->format('d/m/Y H:i'),
+                        'tipo' => $m->tipo,
+                        'tipo_texto' => ProveedorMovimiento::TIPOS[$m->tipo]['texto'] ?? $m->tipo,
+                        'descripcion' => $m->descripcion,
+                        'importe' => Dinero::normalizar((string) $m->getRawOriginal('importe')),
+                    ])->values(),
+            ] : null,
+            'avatar' => ModoAvatar::activo($u),
+        ]);
+    }
+
+    /** Cambio de nombre (edición en la misma fila) y, desde la ficha, dirección, localidad y notas. */
     public function update(Request $request, Proveedor $proveedor): RedirectResponse
     {
-        $proveedor->update($this->validar($request, $proveedor));
+        $datos = $this->validar($request, $proveedor);
+        if (OrdenesCompraEsquema::categoriaProveedores() && $request->has('categoria')) {
+            $datos += $request->validate(['categoria' => ['required', 'string', Rule::in(array_keys(Proveedor::CATEGORIAS))]]);
+        }
+        if (ProveedorFicha::migrada() && $request->hasAny(['direccion', 'localidad', 'notas'])) {
+            $datos += $request->validate([
+                'direccion' => ['nullable', 'string', 'max:200'],
+                'localidad' => ['nullable', 'string', 'max:100'],
+                'notas' => ['nullable', 'string', 'max:2000'],
+            ]);
+        }
+        $proveedor->update($datos);
 
         return back()->with('success', 'Proveedor actualizado.');
     }

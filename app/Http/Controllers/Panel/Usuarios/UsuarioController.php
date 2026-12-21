@@ -10,6 +10,8 @@ use App\Models\UsuarioPresencia;
 use App\Models\UsuarioRol;
 use App\Notifications\InvitacionCuenta;
 use App\Support\Actividad\RegistroActividad;
+use App\Support\Clientes\Telefonos;
+use App\Support\Esquema\OrdenesCompra;
 use App\Support\Permisos\Jerarquia;
 use App\Support\Permisos\Permisos;
 use Closure;
@@ -21,6 +23,7 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -52,15 +55,18 @@ class UsuarioController extends Controller
             ->groupBy('user_id')->selectRaw('user_id, max(last_activity) as ultima, count(*) as cantidad')->get()->keyBy('user_id');
 
         $ajustesNivel = Jerarquia::ajustes();
+        $conWhatsapp = OrdenesCompra::whatsappUsuarios();
         $usuarios = User::on(config('database.real'))->orderBy('name')
-            ->get(['id', 'name', 'email', 'email_verified_at', 'activo', 'desactivado_at', 'created_at'])
-            ->map(function (User $u) use ($yo, $roles, $permisos, $sesiones, $ajustesNivel) {
+            ->get(['id', 'name', 'email', 'email_verified_at', 'activo', 'desactivado_at', 'created_at', ...($conWhatsapp ? ['whatsapp'] : [])])
+            ->map(function (User $u) use ($yo, $roles, $permisos, $sesiones, $ajustesNivel, $conWhatsapp) {
                 $s = $sesiones[$u->id] ?? null;
 
                 return [
                     'id' => $u->id,
                     'nombre' => $u->name,
                     'email' => $u->email,
+                    // Para mandarle la lista de compras (y otros avisos) por WhatsApp.
+                    'whatsapp' => $conWhatsapp ? $u->getAttributes()['whatsapp'] : false,
                     'rol' => $roles[$u->id] ?? null,
                     'activo' => $u->estaActivo(),
                     'verificado' => $u->email_verified_at !== null,
@@ -151,7 +157,9 @@ class UsuarioController extends Controller
             'nombre' => ['required', 'string', 'min:2', 'max:255'],
             'email' => ['required', 'email', 'max:255', $this->emailLibre($usuario->id)],
             'rol' => ['required', Rule::in(array_keys(Permisos::ROLES))],
+            'whatsapp' => ['nullable', 'string', 'max:30'],
         ], $this->mensajes());
+        $whatsapp = $this->whatsapp($datos['whatsapp'] ?? null);
 
         if ($datos['rol'] !== $rolActual) {
             if ($esYo) {
@@ -167,8 +175,11 @@ class UsuarioController extends Controller
 
         $antes = ['nombre' => $usuario->name, 'email' => $usuario->email, 'rol' => $rolActual];
         $cambioEmail = $datos['email'] !== mb_strtolower($usuario->email);
-        DB::connection(config('database.real'))->transaction(function () use ($usuario, $datos, $antes, $rolActual, $cambioEmail, $yo) {
+        DB::connection(config('database.real'))->transaction(function () use ($usuario, $datos, $antes, $rolActual, $cambioEmail, $yo, $whatsapp) {
             $usuario->forceFill(['name' => trim($datos['nombre']), 'email' => $datos['email']]);
+            if (OrdenesCompra::whatsappUsuarios() && array_key_exists('whatsapp', $datos)) {
+                $usuario->forceFill(['whatsapp' => $whatsapp]);
+            }
             if ($cambioEmail) {
                 // El correo nuevo tiene que confirmarse.
                 $usuario->email_verified_at = null;
@@ -189,6 +200,20 @@ class UsuarioController extends Controller
         }
 
         return back()->with('success', $cambioEmail ? 'Cuenta actualizada. Se envió un correo para confirmar el email nuevo.' : 'Cuenta actualizada.');
+    }
+
+    /** WhatsApp del usuario normalizado (+549…), o null si se dejó vacío. Uno que no es un celular válido da error. */
+    private function whatsapp(?string $valor): ?string
+    {
+        if ($valor === null || trim($valor) === '') {
+            return null;
+        }
+        $n = Telefonos::normalizar($valor, null, true);
+        if ($n['estado'] !== 'valido' || $n['normalizado'] === null) {
+            throw ValidationException::withMessages(['whatsapp' => $n['mensaje'] ?? 'Escribí un celular válido, con código de área.']);
+        }
+
+        return $n['normalizado'];
     }
 
     public function permiso(Request $request, User $usuario): RedirectResponse

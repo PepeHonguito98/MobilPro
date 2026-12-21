@@ -213,8 +213,8 @@ test('los números son únicos en la base y el contador nunca vuelve a uno ya as
     DB::table('numeradores')->where('clave', 'OR-F')->delete();
     expect(e16nOrden($this->minorista, 'minorista')->numero)->toBe('OR-F-000003');
 
-    // Una serie desconocida se rechaza (OC está reservada y no se usa).
-    expect(fn () => Numerador::siguiente(Numerador::COMPRA))->toThrow(InvalidArgumentException::class);
+    // Una serie desconocida se rechaza. (OC ya no está reservada: la usan las órdenes de compra.)
+    expect(fn () => Numerador::siguiente('ZZ'))->toThrow(InvalidArgumentException::class);
 });
 
 // ------------------------------------------------------------------ Ventas

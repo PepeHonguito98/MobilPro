@@ -150,7 +150,7 @@ final class Bolsillo
         }
 
         return match (true) {
-            $m->operacion !== null && DB::table('modulo_apartados')->where('operacion', $m->operacion)->exists() => 'Es plata apartada para módulos: se deshace desde «Módulos por reponer».',
+            $m->operacion !== null && DB::table('modulo_apartados')->where('operacion', $m->operacion)->exists() => 'Es plata apartada para módulos: se deshace desde «Repuestos por reponer».',
             DB::table('costos_laborales')->where('bolsillo_movimiento_id', $m->id)->exists() => 'Es el pago de un costo laboral que puso un socio: se anula desde Personal.',
             $m->tipo === 'aporte' && self::yaDevuelto($m) => 'Esa plata ya se le devolvió al socio: primero anulá esa devolución.',
             default => null,

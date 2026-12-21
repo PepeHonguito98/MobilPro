@@ -71,9 +71,11 @@ test('la matriz de roles es la acordada y deniega por defecto', function () {
         // (retira, abre y cierra la caja del día y supervisa cierres y retiros), retiros propios desde «Cuenta desconocida»
         // divisas (crea y carga su valor en pesos), recuentos de stock, eliminar artículos, faltantes, plata apartada de módulos y
         // personal (sueldos, horas trabajadas y su pago), las cargas de stock de Clini y (diciembre de 2026) las compras de mercadería.
+        // Diciembre de 2026: cierra con su control de calidad la orden de otro técnico y puede quedarse con la reparación.
         ->and(collect($socio)->reject(fn ($c) => in_array($c, ['ordenes.pactar', 'ordenes.editar', 'ordenes.trabajar', 'ordenes.tomar',
             'ordenes.asignar', 'ordenes.supervisar', 'solicitudes.resolver', 'caja.retirar', 'caja.cerrar', 'caja.supervisar', 'tesoreria.retiro_desconocida', 'divisas.editar', 'inventario.recuento', 'inventario.contar', 'inventario.valores',
-            'inventario.eliminar', 'faltantes.gestionar', 'modulos.apartar', 'personal.gestionar', 'clini.usar', 'compras.registrar'], true))->every(fn ($c) => Permisos::CAPACIDADES[$c][1] === 'ver'))->toBeTrue()
+            'inventario.eliminar', 'faltantes.gestionar', 'modulos.apartar', 'personal.gestionar', 'clini.usar', 'compras.registrar',
+            'ordenes.control_calidad', 'ordenes.reparacion_propia'], true))->every(fn ($c) => Permisos::CAPACIDADES[$c][1] === 'ver'))->toBeTrue()
         ->and($socio)->toContain('compras.registrar')
         ->and($socio)->not->toContain('ventas.crear', 'cuentas.cobrar', 'ordenes.cobrar', 'ordenes.asignar_superior');
 
@@ -188,7 +190,7 @@ test('cada ruta del panel exige una capacidad, salvo una lista corta y revisada'
         // Divisas: eliminar una divisa o un valor del historial. Ver DivisasTest.
         'panel.avatar.divisas.eliminar', 'panel.avatar.divisas.valores.eliminar',
         // Recuentos de stock: deshacer un conteo o eliminar un recuento. Ver RecuentoStockTest.
-        'panel.avatar.recuentos.conteos.deshacer', 'panel.avatar.recuentos.eliminar', 'panel.avatar.proveedores.eliminar',
+        'panel.avatar.recuentos.conteos.deshacer', 'panel.avatar.recuentos.eliminar', 'panel.avatar.proveedores.eliminar', 'panel.avatar.usuarios.usos', 'panel.avatar.usuarios.eliminar',
         // Personal (personas, horas y costos) e importe de un módulo por reponer. Ver PersonalHorasTest.
         'panel.avatar.personal.eliminar', 'panel.avatar.personal.horas.editar', 'panel.avatar.personal.horas.eliminar', 'panel.avatar.personal.costos.editar', 'panel.avatar.modulos.importe',
         // Cargas de stock de Clini: reabrir y eliminar. Ver CliniTest.

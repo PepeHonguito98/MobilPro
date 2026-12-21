@@ -2,6 +2,7 @@
 
 namespace App\Support\Clientes;
 
+use App\Models\Cliente;
 use App\Models\ClienteMovimiento;
 use App\Models\OrdenPago;
 use App\Models\OrdenReparacion;
@@ -86,6 +87,25 @@ final class Billetera
             'debe' => Dinero::sumar($suma($pendientes, 'debe'), $negativa ? Dinero::negar($billetera) : '0.00'),
             'senas_total' => $suma($senas, 'importe'),
         ];
+    }
+
+    /**
+     * La plata a favor de todos los clientes (Finanzas → Cuentas): la suma de sus billeteras, lo que pueden usar para
+     * pagar. Lo que deben no se descuenta y las señas reservadas no cuentan. Solo lee: no es una cuenta del negocio.
+     *
+     * @return array{total: string, clientes: list<array{id: int, nombre: string, importe: string}>}
+     */
+    public static function aFavorDeClientes(): array
+    {
+        // Sin ningún movimiento a favor no puede haber billetera.
+        $ids = ClienteMovimiento::query()->where('signo', '>', 0)->distinct()->pluck('cliente_id');
+        $clientes = $ids->isEmpty() ? collect() : Cliente::query()->whereIn('id', $ids)->get();
+        $filas = $clientes->map(fn (Cliente $c) => ['id' => $c->id, 'nombre' => $c->nombreCompleto(), 'importe' => self::de($c->id)['billetera']])
+            ->filter(fn (array $f) => Dinero::esPositivo($f['importe']))
+            ->sort(fn (array $a, array $b) => Dinero::comparar($b['importe'], $a['importe']) ?: strcmp($a['nombre'], $b['nombre']))
+            ->values()->all();
+
+        return ['total' => array_reduce($filas, fn ($s, $f) => Dinero::sumar($s, $f['importe']), '0.00'), 'clientes' => $filas];
     }
 
     /**

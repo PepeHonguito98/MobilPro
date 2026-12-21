@@ -21,6 +21,7 @@ export default function SelectorProveedor({
     error,
     urlBuscar = 'panel.proveedores.opciones',
     urlCrear = 'panel.proveedores.rapido',
+    soloLocales = false,
 }: {
     valor: ProveedorElegido | null;
     onChange: (p: ProveedorElegido | null) => void;
@@ -28,6 +29,8 @@ export default function SelectorProveedor({
     /** Nombres de ruta para buscar y dar de alta (por defecto, los de la orden). */
     urlBuscar?: string;
     urlCrear?: string;
+    /** Lista de compras: busca solo proveedores locales (no importadores). */
+    soloLocales?: boolean;
 }) {
     const id = useId();
     const [texto, setTexto] = useState('');
@@ -41,7 +44,7 @@ export default function SelectorProveedor({
         const control = new AbortController();
         const t = setTimeout(async () => {
             try {
-                const r = await fetch(route(urlBuscar, { q: texto.trim() }), {
+                const r = await fetch(route(urlBuscar, { q: texto.trim(), ...(soloLocales ? { locales: 1 } : {}) }), {
                     headers: { Accept: 'application/json' },
                     signal: control.signal,
                 });
@@ -54,7 +57,7 @@ export default function SelectorProveedor({
             clearTimeout(t);
             control.abort();
         };
-    }, [texto, abierto, urlBuscar]);
+    }, [texto, abierto, urlBuscar, soloLocales]);
 
     const elegir = (p: ProveedorElegido) => {
         onChange(p);

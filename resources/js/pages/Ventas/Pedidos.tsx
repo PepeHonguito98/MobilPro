@@ -2,12 +2,13 @@
  * Pedidos (/panel/pedidos): encargos de clientes con seña. Primero los abiertos. Pestaña de Historial de ventas.
  */
 import { Link, router } from '@inertiajs/react';
-import { Plus } from 'lucide-react';
+import { History, Plus } from 'lucide-react';
 import { useState } from 'react';
 import { route } from 'ziggy-js';
 import {
     AvisoExito,
     botonPrimario,
+    botonSecundario,
     inputClase,
 } from '@/components/clientes/ui';
 import { Paginacion } from '@/components/finanzas/Comun';
@@ -30,7 +31,15 @@ type Fila = {
     situacion: string;
     venta: string | null;
     usuario: string | null;
+    /** Días que lleva abierto (o que llevó hasta cancelarse). */
+    dias?: number;
+    /** Cancelado: fecha y motivo. */
+    cerrado?: string | null;
+    motivo?: string | null;
 };
+
+/** Filtro «Sin venta»: los pedidos abiertos y los cancelados (los que no se transformaron en venta). */
+const SIN_VENTA = 'sin_venta';
 
 type Filtros = { buscar: string; estado: string };
 
@@ -69,6 +78,7 @@ export default function Pedidos({
         });
     };
     useAlEscribir(buscar, () => aplicar({ buscar }));
+    const sinVenta = filtros.estado === SIN_VENTA;
 
     return (
         <AdminLayout title="Pedidos">
@@ -95,17 +105,45 @@ export default function Pedidos({
                                 {t}
                             </option>
                         ))}
+                        <option value={SIN_VENTA}>
+                            Sin venta (abiertos y cancelados)
+                        </option>
                     </select>
                 </div>
-                {puede('ventas.crear') && (
-                    <Link
-                        href={route('panel.ventas.create', { modo: 'pedido' })}
-                        className={botonPrimario}
+                <div className="flex flex-wrap gap-2">
+                    <button
+                        type="button"
+                        onClick={() =>
+                            aplicar({ estado: sinVenta ? '' : SIN_VENTA })
+                        }
+                        aria-pressed={sinVenta}
+                        className={
+                            sinVenta
+                                ? `${botonSecundario} border-brand-300 bg-brand-50 text-brand-700`
+                                : botonSecundario
+                        }
                     >
-                        <Plus className="size-4" aria-hidden /> Nuevo pedido
-                    </Link>
-                )}
+                        <History className="size-4" aria-hidden /> Sin venta
+                    </button>
+                    {puede('ventas.crear') && (
+                        <Link
+                            href={route('panel.ventas.create', {
+                                modo: 'pedido',
+                            })}
+                            className={botonPrimario}
+                        >
+                            <Plus className="size-4" aria-hidden /> Nuevo pedido
+                        </Link>
+                    )}
+                </div>
             </div>
+            {sinVenta && (
+                <p className="mb-3 text-sm text-gray-600">
+                    Pedidos que no se transformaron en venta: los que siguen
+                    abiertos y los cancelados, con los días que llevan (o que
+                    llevaron hasta cancelarse).
+                </p>
+            )}
             <p className="mb-3 text-xs text-gray-500">
                 Para crear un pedido: Nueva venta → elegí «Pedido» arriba.
             </p>
@@ -149,6 +187,21 @@ export default function Pedidos({
                                         {p.venta && (
                                             <span className="block text-xs text-gray-500">
                                                 {p.venta}
+                                            </span>
+                                        )}
+                                        {sinVenta && p.dias !== undefined && (
+                                            <span className="block text-xs text-gray-500">
+                                                {p.estado === 'cancelado'
+                                                    ? `Duró ${p.dias === 1 ? '1 día' : `${p.dias} días`}`
+                                                    : `Hace ${p.dias === 1 ? '1 día' : `${p.dias} días`}`}
+                                            </span>
+                                        )}
+                                        {sinVenta && p.cerrado && (
+                                            <span className="block text-xs text-gray-500">
+                                                Cancelado el {p.cerrado}
+                                                {p.motivo
+                                                    ? `: ${p.motivo}`
+                                                    : ''}
                                             </span>
                                         )}
                                     </span>

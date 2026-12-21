@@ -51,8 +51,20 @@ class TrabajoTecnicoController extends Controller
     /** P01c: «ORDEN LISTA» — repuestos, trabajo realizado, resultado y control de calidad opcional. */
     public function cerrar(Request $request, OrdenReparacion $orden): RedirectResponse
     {
+        return $this->terminar($request, $orden, false);
+    }
+
+    /** Cierra como lista la orden que tomó otro técnico, con el control de calidad de quien cierra («ordenes.control_calidad»). */
+    public function cerrarConControl(Request $request, OrdenReparacion $orden): RedirectResponse
+    {
+        return $this->terminar($request, $orden, true);
+    }
+
+    private function terminar(Request $request, OrdenReparacion $orden, bool $conControl): RedirectResponse
+    {
         self::leerCostos($request);
         $d = $request->validate([
+            'reparacion_mia' => ['nullable', 'boolean'],
             'resultado' => ['required', Rule::in(array_keys(TrabajoTecnico::RESULTADOS))],
             // El texto lo controla el servicio, junto con el resto de los faltantes (Requisitos).
             'trabajo' => ['nullable', 'string', 'max:5000'],
@@ -75,7 +87,7 @@ class TrabajoTecnicoController extends Controller
         return back()->with('success', TrabajoTecnico::cerrar($orden, $d['resultado'], (string) ($d['trabajo'] ?? ''), $d['observacion'] ?? null,
             $request->user(), array_values($d['repuestos'] ?? []), $control === [] ? null : $control, $d['control_observaciones'] ?? null,
             (bool) ($d['confirmar_equipo'] ?? true), array_values($d['externos'] ?? []),
-            isset($d['mensaje_cliente_id']) ? (int) $d['mensaje_cliente_id'] : null));
+            isset($d['mensaje_cliente_id']) ? (int) $d['mensaje_cliente_id'] : null, $conControl, (bool) ($d['reparacion_mia'] ?? false)));
     }
 
     /** Asigna a la orden los repuestos elegidos, sin terminarla (en prueba no cuentan en el costo hasta confirmarlos). */

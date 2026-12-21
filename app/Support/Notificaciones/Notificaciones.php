@@ -3,6 +3,7 @@
 namespace App\Support\Notificaciones;
 
 use App\Models\Notificacion;
+use App\Models\OrdenCompra;
 use App\Models\OrdenCotizacion;
 use App\Models\OrdenEstadoHistorial;
 use App\Models\OrdenReparacion;
@@ -11,6 +12,7 @@ use App\Support\Actividad\RegistroActividad;
 use App\Support\Chat\ChatInterno;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Demo\PreparadorDemo;
+use App\Support\Esquema\OrdenesCompra as OrdenesCompraEsquema;
 use App\Support\Permisos\Permisos;
 use App\Support\Permisos\VistaPreviaRol;
 use App\Support\Simulacion\Motor\AislamientoViolado;
@@ -116,6 +118,40 @@ final class Notificaciones
         }
         self::protegido(fn () => ChatInterno::avisoAutomatico($autor, "{$orden->numero} · {$orden->nombreEquipoActual()}: el cliente "
             .($aprobada ? 'APROBÓ' : 'RECHAZÓ').' el presupuesto ('.(OrdenCotizacion::MEDIOS_AUTORIZACION[$medio] ?? $medio).').'));
+    }
+
+    /**
+     * Alguien tomó la lista de compras: se avisa a todo el personal activo quién salió a comprar (sin importes: lo ven
+     * también técnicos y asistentes). El autor no se avisa a sí mismo, salvo el programador.
+     */
+    public static function alTomarCompra(OrdenCompra $ordenCompra, User $autor): void
+    {
+        self::sinInterrumpir(function () use ($ordenCompra, $autor) {
+            if (! OrdenesCompraEsquema::notificacionesCompras() || RegistroActividad::silenciado()) {
+                return;
+            }
+            $config = TiposNotificacion::configuracion()[TiposNotificacion::COMPRA_TOMADA];
+            if (! $config['activa']) {
+                return;
+            }
+            $datos = json_encode([
+                'numero' => $ordenCompra->numero,
+                'tiene' => $ordenCompra->tomadaPor?->name,
+                'medio' => $ordenCompra->getAttribute('medio'),
+                'renglones' => $ordenCompra->items()->count(),
+            ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
+            $ids = User::on(config('database.real'))->where('id', '<=', PreparadorDemo::ID_ACTORES)->where('activo', true)->get()
+                ->filter(fn (User $u) => Permisos::rol($u) === self::PROGRAMADOR
+                    || ($u->id !== $autor->id && in_array(Permisos::rol($u), $config['roles'], true)))
+                ->pluck('id');
+            $filas = DB::table('users')->whereIn('id', $ids)->pluck('id')->map(fn ($id) => [
+                'user_id' => (int) $id, 'tipo' => TiposNotificacion::COMPRA_TOMADA, 'orden_compra_id' => $ordenCompra->id,
+                'datos' => $datos, 'created_at' => now(),
+            ])->all();
+            if ($filas !== []) {
+                DB::table('notificaciones')->insert($filas);
+            }
+        });
     }
 
     /** @param  callable(): void  $accion */
@@ -333,13 +369,15 @@ final class Notificaciones
             'id' => $n->id,
             'orden_id' => $n->orden_id,
             'numero' => $n->datos['numero'] ?? null,
-            'texto' => TiposNotificacion::TIPOS[$n->tipo][2] ?? 'actualizada',
+            'texto' => $n->tipo === TiposNotificacion::COMPRA_TOMADA
+                ? 'la tomó '.($n->datos['tiene'] ?? 'alguien').' para salir a comprar'.(isset($n->datos['renglones']) ? " · {$n->datos['renglones']} renglones" : '')
+                : (TiposNotificacion::TIPOS[$n->tipo][2] ?? 'actualizada'),
             'cliente' => $n->datos['cliente'] ?? null,
             'equipo' => $n->datos['equipo'] ?? null,
             'leida' => $n->leida_at !== null,
             'fecha' => $n->created_at?->setTimezone(CuentaCorriente::ZONA)->format('d/m/Y H:i'),
             'propia' => $propia,
             'destinatario' => $propia ? null : $n->usuario?->name,
-        ];
+        ] + ($n->getAttribute('orden_compra_id') !== null ? ['orden_compra_id' => (int) $n->getAttribute('orden_compra_id')] : []);
     }
 }

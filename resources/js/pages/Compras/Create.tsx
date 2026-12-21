@@ -1,30 +1,21 @@
 /**
- * Nueva compra (/panel/compras/nueva): compra de mercadería a un proveedor, en un solo lugar.
+ * Lista de compras (/panel/compras/nueva): lo que hay que salir a comprar ahora, para el stock, para una orden (lo pide
+ * el técnico desde la orden) o para un pedido de cliente (lo suma el pedido).
  *
- * Proveedor (o uno nuevo), ítems con su costo (o un artículo nuevo), «Ingresar al stock», y si se pagó en el momento o
- * queda en Por pagar. Con un pedido elegido, lo que entra queda reservado para ese cliente. Es la misma compra que se
- * carga en la cuenta del proveedor (allí se revierte).
+ * - Cada renglón: unidades, qué (artículo del inventario o texto), para quién y el proveedor (se elige por artículo).
+ * - «Tomar la lista»: recién ahí se elige quién va y cómo se paga. Efectivo (por defecto): cuánto se le da y de dónde
+ *   (la caja y/o una o varias cuentas); queda a rendir por quien va. Transferencia: se anota al volver.
+ * - Al tomarla nace la orden de compra en curso (OC-…): se cierra al volver con lo comprado y lo no comprado.
+ * - Una compra ya hecha, con su comprobante, se anota aparte («Anotar una compra ya hecha»).
  */
 import { Link, router, useForm } from '@inertiajs/react';
-import { Trash2 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { Check, History, MessageCircle, ShoppingCart, Trash2 } from 'lucide-react';
+import { useState } from 'react';
 import { route } from 'ziggy-js';
-import {
-    AvisoExito,
-    Campo,
-    botonPrimario,
-    botonSecundario,
-    inputClase,
-} from '@/components/clientes/ui';
-import { AltaRapida } from '@/components/finanzas/CompraRetiro';
-import { Opciones } from '@/components/finanzas/Comun';
-import DesgloseImpuesto, {
-    eleccionIncompleta,
-} from '@/components/finanzas/DesgloseImpuesto';
-import type {
-    AlicuotaOpcion,
-    ModoImporte,
-} from '@/components/finanzas/DesgloseImpuesto';
+import { AvisoExito, botonPrimario, botonSecundario, Campo, inputClase } from '@/components/clientes/ui';
+import OrdenesEnCurso from '@/components/compras/OrdenesEnCurso';
+import type { ResumenOrdenesCompra } from '@/components/compras/OrdenesEnCurso';
+import type { CuentaPagoOpcion } from '@/components/finanzas/CuentaPago';
 import BuscadorProducto from '@/components/operaciones/BuscadorProducto';
 import SelectorProveedor from '@/components/ordenes/SelectorProveedor';
 import type { ProveedorElegido } from '@/components/ordenes/SelectorProveedor';
@@ -32,584 +23,461 @@ import AdminLayout from '@/layouts/AdminLayout';
 import { soloImporte } from '@/lib/importe';
 import { usePuede } from '@/lib/permisos';
 import { moneda } from '@/types/clientes';
-import type { MarcaOpcion } from '@/types/inventario';
-import { centavos, importeDesdeEntrada } from '@/types/operaciones';
-
-type Opcion = { valor: string; texto: string };
-type Linea = {
-    tipo: string;
-    id: number;
-    descripcion: string;
-    cantidad: number;
-    costo_unitario: string;
-    /** Precio de venta con este proveedor (solo artículos; vacío = no se cambia). */
-    precio_venta: string;
-};
-type PedidoAbierto = {
-    id: number;
-    numero: string;
-    cliente: string;
-    items: string;
-};
+import { centavos, desdeCentavos, importeDesdeEntrada } from '@/types/operaciones';
 
 type Props = {
-    opciones: { comprobantes: Opcion[]; medios: Opcion[] };
-    ahora: string;
-    alicuotas: AlicuotaOpcion[];
-    /** Pedidos abiertos (null = base sin pedidos). */
-    pedidos: PedidoAbierto[] | null;
-    /** Pedido elegido (desde la ficha del pedido): sus artículos pendientes ya vienen cargados. */
-    pedido: {
-        id: number;
-        numero: string;
-        cliente: string;
-        lineas: Omit<Linea, 'costo_unitario' | 'precio_venta'>[];
-        /** Proveedor elegido en el pedido (si todo lo que falta es de uno solo). */
-        proveedor: ProveedorElegido | null;
-    } | null;
-    categorias: Record<string, string> | null;
-    marcas: MarcaOpcion[];
+    lista: ResumenOrdenesCompra;
+    /** Cuentas en pesos de las que puede salir la plata (además de la caja), con su saldo. */
+    cuentas: CuentaPagoOpcion[];
 };
 
-export default function Create({
-    opciones,
-    ahora,
-    alicuotas,
-    pedidos,
-    pedido,
-    categorias,
-    marcas,
-}: Props) {
-    const [proveedor, setProveedor] = useState<ProveedorElegido | null>(
-        pedido?.proveedor ?? null,
+type Renglon = ResumenOrdenesCompra['abierta'][number];
+
+/** Origen del efectivo: '' = la caja. */
+type Origen = { cuenta_financiera_id: string; importe: string };
+
+const CAJA = '';
+
+function FilaLista({ r }: { r: Renglon }) {
+    const [cantidad, setCantidad] = useState(String(r.cantidad));
+    const guardar = (datos: Record<string, string | number | null>) =>
+        router.put(route('panel.compras.lista.editar', r.id), datos, {
+            preserveScroll: true,
+        });
+    const para = r.orden ? `Orden ${r.orden}` : r.pedido ? `Pedido ${r.pedido.numero}` : 'Stock';
+    const detalle = [
+        !r.inventario && 'no está en el inventario',
+        r.pidio && `pidió ${r.pidio}`,
+        r.nota && r.nota !== `Pedido ${r.pedido?.numero}` && r.nota,
+    ]
+        .filter(Boolean)
+        .join(' · ');
+    return (
+        <li className="grid gap-2 py-3 sm:grid-cols-[5rem_1fr_14rem_auto] sm:items-start">
+            <label className="flex items-center gap-2 text-sm sm:block">
+                <span className="text-gray-500 sm:sr-only">Unidades</span>
+                <input
+                    inputMode="numeric"
+                    value={cantidad}
+                    onChange={(e) => setCantidad(e.target.value.replace(/\D/g, ''))}
+                    onBlur={() => {
+                        if (Number(cantidad) >= 1 && Number(cantidad) !== r.cantidad) guardar({ cantidad: Number(cantidad) });
+                    }}
+                    className={`${inputClase} w-20`}
+                    aria-label={`Unidades de ${r.descripcion}`}
+                />
+            </label>
+            <div className="min-w-0">
+                <p className="font-medium break-words text-gray-800">{r.descripcion}</p>
+                <p className="text-xs text-gray-500">
+                    <span
+                        className={`mr-1 inline-flex rounded-full px-2 py-0.5 font-medium ${r.orden ? 'bg-violet-50 text-violet-700' : r.pedido ? 'bg-sky-50 text-sky-700' : 'bg-gray-100 text-gray-600'}`}
+                    >
+                        Para: {para}
+                    </span>
+                    {detalle}
+                </p>
+            </div>
+            <SelectorProveedor
+                valor={r.proveedor_elegido}
+                onChange={(p: ProveedorElegido | null) => guardar({ proveedor_id: p?.id ?? null })}
+                urlBuscar="panel.compras.proveedores"
+                urlCrear="panel.compras.proveedor_nuevo"
+                soloLocales
+            />
+            <button
+                type="button"
+                onClick={() =>
+                    router.delete(route('panel.compras.lista.quitar', r.id), {
+                        preserveScroll: true,
+                    })
+                }
+                className="justify-self-end rounded-lg p-2 text-gray-400 hover:bg-red-50 hover:text-red-600"
+                aria-label={`Quitar ${r.descripcion} de la lista`}
+                title="Quitar de la lista"
+            >
+                <Trash2 className="size-4" aria-hidden="true" />
+            </button>
+        </li>
     );
-    const [altaRapida, setAltaRapida] = useState(false);
-    // Precio de venta por línea: solo quien puede cambiar precios (el servidor lo controla igual).
-    const cambiaPrecios = usePuede()('inventario.valores');
+}
+
+/** Agregar a la lista: un artículo del inventario (aunque no tenga stock) o un texto, con sus unidades y proveedor. */
+function Agregar() {
     const form = useForm<{
-        pedido_id: number | null;
-        fecha: string;
-        vencimiento: string;
-        comprobante_tipo: string;
-        comprobante_numero: string;
+        articulo_inventario_id: number | null;
         descripcion: string;
-        importe: string;
-        lineas: Linea[];
-        alicuota_id: string;
-        importe_modo: ModoImporte;
-        ingresar_stock: boolean;
-        pagar_ahora: string;
+        cantidad: string;
+        proveedor: ProveedorElegido | null;
     }>({
-        pedido_id: pedido?.id ?? null,
-        fecha: ahora,
-        vencimiento: '',
-        comprobante_tipo: 'factura',
-        comprobante_numero: '',
-        descripcion: pedido
-            ? `Para el pedido ${pedido.numero} (${pedido.cliente})`
-            : '',
-        importe: '',
-        lineas: (pedido?.lineas ?? []).map((l) => ({
-            ...l,
-            costo_unitario: '',
-            precio_venta: '',
-        })),
-        alicuota_id: '',
-        importe_modo: '',
-        ingresar_stock: true,
-        pagar_ahora: '',
+        articulo_inventario_id: null,
+        descripcion: '',
+        cantidad: '1',
+        proveedor: null,
     });
-    const errores = form.errors as Record<string, string>;
-    form.transform((d) => ({
-        ...d,
-        proveedor_id: proveedor?.id ?? null,
-        ingresar_stock: d.ingresar_stock && d.lineas.length > 0,
-    }));
-    const totalLineas = form.data.lineas.reduce(
-        (a, l) =>
-            a +
-            l.cantidad * centavos(importeDesdeEntrada(l.costo_unitario) ?? '0'),
-        0,
-    );
-    const cambiarLinea = (i: number, c: Partial<Linea>) =>
-        form.setData(
-            'lineas',
-            form.data.lineas.map((l, j) => (j === i ? { ...l, ...c } : l)),
-        );
-    const agregar = (l: Omit<Linea, 'costo_unitario' | 'precio_venta'>) =>
-        form.setData('lineas', [
-            ...form.data.lineas,
-            { ...l, costo_unitario: '', precio_venta: '' },
-        ]);
-    // Precio de venta y costo que ya tiene cada artículo con este proveedor: completan lo que está vacío.
-    const consultados = useRef(new Set<string>());
-    const articulosIds = form.data.lineas
-        .filter((l) => l.tipo === 'articulo')
-        .map((l) => l.id)
-        .join(',');
-    useEffect(() => {
-        if (!proveedor || articulosIds === '') {
-            return;
-        }
-        const faltan = articulosIds
-            .split(',')
-            .filter((id) => !consultados.current.has(`${proveedor.id}-${id}`));
-        if (faltan.length === 0) {
-            return;
-        }
-        faltan.forEach((id) =>
-            consultados.current.add(`${proveedor.id}-${id}`),
-        );
-        fetch(
-            route('panel.compras.precios_proveedor', {
-                proveedor_id: proveedor.id,
-                articulos: faltan,
-            }),
-            {
-                headers: { Accept: 'application/json' },
-                credentials: 'same-origin',
-            },
-        )
-            .then((r) => (r.ok ? r.json() : {}))
-            .then(
-                (
-                    datos: Record<
-                        string,
-                        { precio: string | null; costo: string | null }
-                    >,
-                ) =>
-                    form.setData((d) => ({
-                        ...d,
-                        lineas: d.lineas.map((l) => {
-                            const v =
-                                l.tipo === 'articulo' ? datos[l.id] : undefined;
-                            if (!v) {
-                                return l;
-                            }
-                            return {
-                                ...l,
-                                precio_venta:
-                                    l.precio_venta === '' && v.precio
-                                        ? v.precio.replace('.', ',')
-                                        : l.precio_venta,
-                                costo_unitario:
-                                    l.costo_unitario === '' && v.costo
-                                        ? v.costo.replace('.', ',')
-                                        : l.costo_unitario,
-                            };
-                        }),
-                    })),
-            )
-            .catch(() => undefined);
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [proveedor?.id, articulosIds]);
-    const enviar = () => form.post(route('panel.compras.store'));
+    const [elegido, setElegido] = useState<string | null>(null);
+    const limpiar = () => {
+        form.reset();
+        setElegido(null);
+    };
+    const enviar = () => {
+        form.transform((d) => ({
+            articulo_inventario_id: d.articulo_inventario_id,
+            descripcion: d.descripcion,
+            cantidad: Number(d.cantidad) || 1,
+            proveedor_id: d.proveedor?.id ?? null,
+        }));
+        form.post(route('panel.compras.lista.agregar'), {
+            preserveScroll: true,
+            onSuccess: limpiar,
+        });
+    };
+    const listo = form.data.articulo_inventario_id !== null || form.data.descripcion.trim().length >= 2;
 
     return (
-        <AdminLayout title="Nueva compra">
-            <AvisoExito />
-            <div className="mx-auto max-w-4xl space-y-4">
-                <section className="space-y-3 rounded-2xl border border-gray-200 bg-white p-5">
-                    <div className="flex items-center justify-between gap-2">
-                        <h1 className="text-lg font-semibold text-gray-800">
-                            Nueva compra
-                        </h1>
-                        <Link
-                            href={route('panel.compras.index')}
-                            className={botonSecundario}
-                        >
-                            Ver compras
-                        </Link>
-                    </div>
-                    <p className="text-sm text-gray-600">
-                        Mercadería que se le compró a un proveedor. Entra al
-                        stock y queda en su cuenta: pagada ahora o en «Por
-                        pagar».
-                    </p>
-                    {pedidos !== null && (
-                        <Campo
-                            label="¿Es para un pedido de un cliente? (opcional)"
-                            error={errores.pedido_id}
-                        >
-                            <select
-                                value={form.data.pedido_id ?? ''}
-                                onChange={(e) =>
-                                    router.get(
-                                        route('panel.compras.create'),
-                                        e.target.value
-                                            ? { pedido: e.target.value }
-                                            : {},
-                                    )
-                                }
-                                className={inputClase}
-                            >
-                                <option value="">No, es para el stock</option>
-                                {pedidos.map((p) => (
-                                    <option key={p.id} value={p.id}>
-                                        {p.numero} · {p.cliente} · {p.items}
-                                    </option>
-                                ))}
-                            </select>
-                        </Campo>
-                    )}
-                    {pedido && (
-                        <p className="rounded-lg bg-sky-50 px-3 py-2 text-xs text-sky-800">
-                            Lo que entre de estos artículos queda reservado para{' '}
-                            {pedido.cliente} (pedido {pedido.numero}).
-                        </p>
-                    )}
-                    <div>
-                        <p className="mb-1 text-sm font-medium text-gray-700">
-                            Proveedor
-                        </p>
-                        <SelectorProveedor
-                            valor={proveedor}
-                            onChange={setProveedor}
-                            error={errores.proveedor_id}
-                            urlBuscar="panel.compras.proveedores"
-                            urlCrear="panel.compras.proveedor_nuevo"
-                        />
-                    </div>
-                    <div className="grid gap-3 sm:grid-cols-2">
-                        <Campo label="Fecha" error={errores.fecha}>
-                            <input
-                                type="datetime-local"
-                                value={form.data.fecha}
-                                max={ahora}
-                                onChange={(e) =>
-                                    form.setData('fecha', e.target.value)
-                                }
-                                className={inputClase}
-                            />
-                        </Campo>
-                        <Campo
-                            label="Vencimiento del pago (opcional)"
-                            error={errores.vencimiento}
-                        >
-                            <input
-                                type="date"
-                                value={form.data.vencimiento}
-                                onChange={(e) =>
-                                    form.setData('vencimiento', e.target.value)
-                                }
-                                className={inputClase}
-                            />
-                        </Campo>
-                        <Campo
-                            label="Comprobante"
-                            error={errores.comprobante_tipo}
-                        >
-                            <select
-                                value={form.data.comprobante_tipo}
-                                onChange={(e) =>
-                                    form.setData(
-                                        'comprobante_tipo',
-                                        e.target.value,
-                                    )
-                                }
-                                className={inputClase}
-                            >
-                                <Opciones
-                                    opciones={opciones.comprobantes}
-                                    vacia="Sin comprobante"
-                                />
-                            </select>
-                        </Campo>
-                        <Campo
-                            label="N.º de comprobante"
-                            error={errores.comprobante_numero}
-                        >
-                            <input
-                                value={form.data.comprobante_numero}
-                                onChange={(e) =>
-                                    form.setData(
-                                        'comprobante_numero',
-                                        e.target.value,
-                                    )
-                                }
-                                maxLength={60}
-                                className={inputClase}
-                            />
-                        </Campo>
-                    </div>
-                    <Campo
-                        label="Descripción (opcional)"
-                        error={errores.descripcion}
-                    >
-                        <input
-                            value={form.data.descripcion}
-                            onChange={(e) =>
-                                form.setData('descripcion', e.target.value)
-                            }
-                            maxLength={255}
-                            className={inputClase}
-                        />
-                    </Campo>
-                </section>
-
-                <section className="space-y-3 rounded-2xl border border-gray-200 bg-white p-5">
-                    <h2 className="text-base font-semibold text-gray-800">
-                        Qué se compró
-                    </h2>
-                    <label className="flex items-center gap-2 text-sm text-gray-700">
-                        <input
-                            type="checkbox"
-                            checked={form.data.ingresar_stock}
-                            onChange={(e) =>
-                                form.setData('ingresar_stock', e.target.checked)
-                            }
-                            className="rounded border-gray-300"
-                        />
-                        Ingresar los ítems al stock (desmarcalo si ya los
-                        cargaste en Inventario)
-                    </label>
-                    {errores.lineas && (
-                        <p className="text-xs text-red-600">{errores.lineas}</p>
-                    )}
+        <div className="space-y-3 rounded-xl border border-dashed border-gray-300 p-3">
+            <p className="text-sm font-medium text-gray-700">Agregar a la lista</p>
+            {elegido ? (
+                <p className="flex flex-wrap items-center gap-2 text-sm">
+                    <span className="font-medium text-gray-800">{elegido}</span>
+                    <button type="button" onClick={limpiar} className="text-xs text-brand-600 hover:underline">
+                        Cambiar
+                    </button>
+                </p>
+            ) : (
+                <div className="grid gap-2 sm:grid-cols-2">
                     <BuscadorProducto
+                        tipo="articulo"
                         permitirSinStock
-                        placeholder="Agregar módulo, repuesto o equipo…"
-                        onElegir={(p) =>
-                            agregar({
-                                tipo: p.tipo,
-                                id: p.id,
-                                descripcion: p.nombre,
-                                cantidad: 1,
-                            })
-                        }
+                        placeholder="Buscar en el inventario…"
+                        onElegir={(p) => {
+                            setElegido(p.nombre);
+                            form.setData('articulo_inventario_id', p.id);
+                        }}
                     />
-                    {altaRapida ? (
-                        <AltaRapida
-                            url={route('panel.compras.articulo_nuevo')}
-                            marcas={marcas}
-                            categorias={categorias}
-                            onCancelar={() => setAltaRapida(false)}
-                            onCreado={(a) => {
-                                setAltaRapida(false);
-                                agregar({
-                                    tipo: 'articulo',
-                                    id: a.id,
-                                    descripcion: a.nombre,
-                                    cantidad: 1,
-                                });
-                            }}
-                        />
-                    ) : (
-                        <button
-                            type="button"
-                            onClick={() => setAltaRapida(true)}
-                            className="text-xs font-medium text-brand-600 underline"
-                        >
-                            + No está en el inventario: crear el artículo
-                        </button>
-                    )}
-                    {form.data.lineas.length > 0 && (
-                        <ul className="divide-y divide-gray-100 rounded-lg border border-gray-200">
-                            {form.data.lineas.map((l, i) => (
-                                <li
-                                    key={`${l.tipo}-${l.id}-${i}`}
-                                    className="flex flex-wrap items-end gap-2 px-3 py-2 text-sm"
-                                >
-                                    <span className="min-w-0 flex-1 basis-full font-medium text-gray-800 sm:basis-auto">
-                                        {l.descripcion}
-                                    </span>
-                                    <label className="text-xs text-gray-500">
-                                        Cantidad
-                                        <input
-                                            type="number"
-                                            min={1}
-                                            value={l.cantidad}
-                                            onChange={(e) =>
-                                                cambiarLinea(i, {
-                                                    cantidad: Math.max(
-                                                        1,
-                                                        Number(
-                                                            e.target.value,
-                                                        ) || 1,
-                                                    ),
-                                                })
-                                            }
-                                            className={`${inputClase} h-9 w-20`}
-                                        />
-                                    </label>
-                                    <label className="text-xs text-gray-500">
-                                        Costo unitario $
-                                        <input
-                                            inputMode="decimal"
-                                            value={l.costo_unitario}
-                                            onChange={(e) =>
-                                                cambiarLinea(i, {
-                                                    costo_unitario: soloImporte(
-                                                        e.target.value,
-                                                    ),
-                                                })
-                                            }
-                                            className={`${inputClase} h-9 w-32`}
-                                        />
-                                    </label>
-                                    {l.tipo === 'articulo' && cambiaPrecios && (
-                                        <label className="text-xs text-gray-500">
-                                            Precio de venta $
-                                            <input
-                                                inputMode="decimal"
-                                                value={l.precio_venta}
-                                                placeholder="Sin cambiar"
-                                                title="Precio de venta con este proveedor. Si es el preferido, también es el del artículo."
-                                                onChange={(e) =>
-                                                    cambiarLinea(i, {
-                                                        precio_venta:
-                                                            soloImporte(
-                                                                e.target.value,
-                                                            ),
-                                                    })
-                                                }
-                                                className={`${inputClase} h-9 w-32`}
-                                            />
-                                        </label>
-                                    )}
-                                    <button
-                                        type="button"
-                                        onClick={() =>
-                                            form.setData(
-                                                'lineas',
-                                                form.data.lineas.filter(
-                                                    (_, j) => j !== i,
-                                                ),
-                                            )
-                                        }
-                                        className="flex size-9 items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100"
-                                        aria-label={`Quitar ${l.descripcion}`}
-                                    >
-                                        <Trash2
-                                            className="size-4"
-                                            aria-hidden
-                                        />
-                                    </button>
-                                    {errores[`lineas.${i}.precio_venta`] && (
-                                        <span className="w-full text-xs text-red-600">
-                                            {
-                                                errores[
-                                                    `lineas.${i}.precio_venta`
-                                                ]
-                                            }
-                                        </span>
-                                    )}
-                                    {errores[`lineas.${i}.costo_unitario`] && (
-                                        <span className="w-full text-xs text-red-600">
-                                            {
-                                                errores[
-                                                    `lineas.${i}.costo_unitario`
-                                                ]
-                                            }
-                                        </span>
-                                    )}
-                                </li>
-                            ))}
-                        </ul>
-                    )}
-                </section>
+                    <input
+                        value={form.data.descripcion}
+                        onChange={(e) => form.setData('descripcion', e.target.value)}
+                        className={inputClase}
+                        placeholder="…o escribí qué hay que comprar"
+                        maxLength={200}
+                        aria-label="Qué hay que comprar"
+                    />
+                </div>
+            )}
+            {form.errors.descripcion && <p className="text-xs text-red-600">{form.errors.descripcion}</p>}
+            <div className="grid gap-2 sm:grid-cols-[6rem_1fr_auto] sm:items-end">
+                <Campo label="Unidades" error={form.errors.cantidad}>
+                    <input
+                        inputMode="numeric"
+                        value={form.data.cantidad}
+                        onChange={(e) => form.setData('cantidad', e.target.value.replace(/\D/g, ''))}
+                        className={inputClase}
+                    />
+                </Campo>
+                <div>
+                    <SelectorProveedor
+                        valor={form.data.proveedor}
+                        onChange={(p) => form.setData('proveedor', p)}
+                        urlBuscar="panel.compras.proveedores"
+                        urlCrear="panel.compras.proveedor_nuevo"
+                        soloLocales
+                    />
+                </div>
+                <button type="button" onClick={enviar} disabled={form.processing || !listo} className={botonPrimario}>
+                    Agregar
+                </button>
+            </div>
+        </div>
+    );
+}
 
-                <section className="space-y-3 rounded-2xl border border-gray-200 bg-white p-5">
-                    <h2 className="text-base font-semibold text-gray-800">
-                        Importe y pago
-                    </h2>
+/** De dónde sale el efectivo: la caja y/o cuentas, cada una con su importe. */
+function Origenes({
+    cuentas,
+    origenes,
+    onChange,
+    errores,
+}: {
+    cuentas: CuentaPagoOpcion[];
+    origenes: Origen[];
+    onChange: (o: Origen[]) => void;
+    errores: Record<string, string | undefined>;
+}) {
+    const opciones: {
+        valor: string;
+        texto: string;
+        color?: string;
+        saldo: string | null;
+    }[] = [
+        {
+            valor: CAJA,
+            texto: 'Caja (efectivo)',
+            color: '#16a34a',
+            saldo: null,
+        },
+        ...cuentas.map((c) => ({
+            valor: c.valor,
+            texto: c.texto,
+            color: c.color,
+            saldo: c.saldo,
+        })),
+    ];
+    const alternar = (id: string) =>
+        onChange(
+            origenes.some((o) => o.cuenta_financiera_id === id)
+                ? origenes.filter((o) => o.cuenta_financiera_id !== id)
+                : [...origenes, { cuenta_financiera_id: id, importe: '' }],
+        );
+    const total = origenes.reduce((s, o) => s + centavos(importeDesdeEntrada(o.importe) ?? '0'), 0);
+
+    return (
+        <div className="space-y-3">
+            <p className="text-xs font-medium text-gray-600">¿De dónde sale la plata? Tocá una o varias.</p>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3" role="group" aria-label="De dónde sale la plata">
+                {opciones.map((c) => {
+                    const marcada = origenes.some((o) => o.cuenta_financiera_id === c.valor);
+                    return (
+                        <button
+                            key={c.valor || 'caja'}
+                            type="button"
+                            onClick={() => alternar(c.valor)}
+                            aria-pressed={marcada}
+                            className={`relative rounded-xl px-3 py-2 text-left text-white shadow-sm transition ${marcada ? 'ring-2 ring-gray-900 ring-offset-2' : 'opacity-60'}`}
+                            style={{ backgroundColor: c.color ?? '#64748b' }}
+                        >
+                            <span className="block truncate pr-5 text-sm font-medium [text-shadow:0_1px_2px_rgb(0_0_0/0.35)]">{c.texto}</span>
+                            {c.saldo !== null && (
+                                <span className="block text-sm font-semibold tabular-nums [text-shadow:0_1px_2px_rgb(0_0_0/0.35)]">
+                                    {moneda(c.saldo)}
+                                </span>
+                            )}
+                            {marcada && <Check className="absolute top-2 right-2 size-4" aria-hidden="true" />}
+                        </button>
+                    );
+                })}
+            </div>
+            {origenes.map((o, i) => {
+                const c = opciones.find((x) => x.valor === o.cuenta_financiera_id);
+                return (
                     <Campo
-                        label="Importe total de la compra $"
-                        error={errores.importe}
+                        key={o.cuenta_financiera_id || 'caja'}
+                        label={`Sale de ${c?.texto ?? 'la cuenta'} $`}
+                        error={errores[`origenes.${i}.importe`] ?? errores[`origenes.${i}.cuenta_financiera_id`]}
                     >
                         <input
                             inputMode="decimal"
-                            value={form.data.importe}
+                            value={o.importe}
                             onChange={(e) =>
-                                form.setData(
-                                    'importe',
-                                    soloImporte(e.target.value),
+                                onChange(
+                                    origenes.map((x) =>
+                                        x.cuenta_financiera_id === o.cuenta_financiera_id
+                                            ? {
+                                                  ...x,
+                                                  importe: soloImporte(e.target.value),
+                                              }
+                                            : x,
+                                    ),
                                 )
                             }
-                            placeholder="0,00"
                             className={inputClase}
+                            placeholder="0,00"
                         />
                     </Campo>
-                    {totalLineas > 0 && (
-                        <p className="text-xs text-gray-600">
-                            Suma de los ítems:{' '}
-                            <strong className="tabular-nums">
-                                {moneda((totalLineas / 100).toFixed(2))}
-                            </strong>
-                            <button
-                                type="button"
-                                className="ml-2 text-brand-600 hover:underline"
-                                onClick={() =>
-                                    form.setData(
-                                        'importe',
-                                        (totalLineas / 100)
-                                            .toFixed(2)
-                                            .replace('.', ','),
-                                    )
-                                }
-                            >
-                                Usar como importe
-                            </button>
-                        </p>
-                    )}
-                    <DesgloseImpuesto
-                        alicuotas={alicuotas}
-                        valor={{
-                            alicuota_id: form.data.alicuota_id,
-                            importe_modo: form.data.importe_modo,
-                        }}
-                        onChange={(v) => form.setData((d) => ({ ...d, ...v }))}
-                        base={centavos(
-                            importeDesdeEntrada(form.data.importe) ?? '0',
-                        )}
-                        errores={{
-                            alicuota_id: errores.alicuota_id,
-                            importe_modo: errores.importe_modo,
-                        }}
-                        nombreImporte="el importe de la compra"
-                    />
-                    <Campo
-                        label="¿Se pagó en el momento?"
-                        error={errores.pagar_ahora}
-                    >
-                        <select
-                            value={form.data.pagar_ahora}
-                            onChange={(e) =>
-                                form.setData('pagar_ahora', e.target.value)
-                            }
-                            className={inputClase}
-                        >
-                            <Opciones
-                                opciones={opciones.medios}
-                                vacia="No: queda en Por pagar"
-                            />
-                        </select>
-                    </Campo>
-                    {Object.keys(errores).length > 0 && (
-                        <p className="text-sm text-red-600">
-                            {Object.values(errores)[0]}
-                        </p>
-                    )}
-                    <div className="flex justify-end">
-                        <button
-                            type="button"
-                            onClick={enviar}
-                            disabled={
-                                form.processing ||
-                                !proveedor ||
-                                eleccionIncompleta({
-                                    alicuota_id: form.data.alicuota_id,
-                                    importe_modo: form.data.importe_modo,
-                                })
-                            }
-                            className={botonPrimario}
-                        >
-                            {form.processing
-                                ? 'Guardando…'
-                                : 'Registrar compra'}
-                        </button>
+                );
+            })}
+            {origenes.length > 0 && (
+                <p className="text-sm text-gray-700">
+                    Se lleva: <strong className="tabular-nums">{moneda(desdeCentavos(total))}</strong>
+                </p>
+            )}
+        </div>
+    );
+}
+
+/** Tomar la lista: quién va y cómo se paga. */
+function Tomar({ lista, cuentas, onCancelar }: { lista: ResumenOrdenesCompra; cuentas: CuentaPagoOpcion[]; onCancelar: () => void }) {
+    const puedeRetirar = usePuede()('caja.retirar');
+    const form = useForm<{
+        tomada_por: string;
+        medio: 'efectivo' | 'transferencia';
+        origenes: Origen[];
+    }>({
+        tomada_por: '',
+        medio: puedeRetirar ? 'efectivo' : 'transferencia',
+        origenes: [],
+    });
+    const errores = form.errors as Record<string, string | undefined>;
+    const destinatario = lista.destinatarios.find((d) => String(d.id) === form.data.tomada_por);
+    // Si quien va tiene WhatsApp, se le puede mandar también por ahí (la lista escrita se copia en la orden de compra).
+    const [porWhatsapp, setPorWhatsapp] = useState(true);
+    const tomar = () => {
+        const enviar = Boolean(destinatario?.whatsapp) && porWhatsapp;
+        // La pestaña se abre en el mismo toque (si no, el navegador la bloquea), pero en blanco: el WhatsApp se carga
+        // recién cuando la orden de compra quedó en curso. Si el servidor rechaza algo, se cierra y se ven los errores.
+        const pestana = enviar ? window.open('', '_blank') : null;
+        if (pestana) {
+            pestana.opener = null;
+        }
+        const enlace = destinatario?.whatsapp
+            ? `https://wa.me/${destinatario.whatsapp.replace(/\D/g, '')}?text=${encodeURIComponent(lista.texto)}`
+            : null;
+        form.transform((d) => ({
+            tomada_por: d.tomada_por,
+            enviada: enviar,
+            medio: d.medio,
+            origenes:
+                d.medio === 'efectivo'
+                    ? d.origenes.map((o) => ({
+                          cuenta_financiera_id: o.cuenta_financiera_id || null,
+                          importe: o.importe,
+                      }))
+                    : [],
+        }));
+        form.post(route('panel.compras.ordenes.store'), {
+            onSuccess: () => {
+                if (pestana && enlace) {
+                    pestana.location.href = enlace;
+                }
+            },
+            onError: () => pestana?.close(),
+        });
+    };
+    // Todos los errores juntos, arriba del botón (cualquier dato que el servidor haya rechazado).
+    const listaErrores = [...new Set(Object.values(errores).filter((e): e is string => Boolean(e)))];
+
+    return (
+        <section className="space-y-4 rounded-2xl border border-brand-200 bg-white p-5">
+            <h2 className="text-base font-semibold text-gray-800">Tomar la lista</h2>
+            {lista.destinatarios.length > 0 && (
+                <Campo label="¿Quién va a comprar?" error={errores.tomada_por}>
+                    <select value={form.data.tomada_por} onChange={(e) => form.setData('tomada_por', e.target.value)} className={inputClase}>
+                        <option value="">Yo</option>
+                        {lista.destinatarios.map((d) => (
+                            <option key={d.id} value={d.id}>
+                                {d.nombre}
+                            </option>
+                        ))}
+                    </select>
+                </Campo>
+            )}
+            {destinatario?.whatsapp && (
+                <label className="flex items-center gap-2 text-sm text-gray-700">
+                    <input type="checkbox" checked={porWhatsapp} onChange={(e) => setPorWhatsapp(e.target.checked)} />
+                    Mandársela también por WhatsApp a {destinatario.nombre}
+                </label>
+            )}
+            <p className="text-xs text-gray-500">
+                Al tomarla se abre la orden de compra con la lista escrita para copiar y pegar, y a todos les llega el aviso de quién la tomó.
+            </p>
+            <fieldset>
+                <legend className="mb-1 text-sm font-medium text-gray-700">¿Cómo se paga?</legend>
+                <div className="flex flex-col gap-1.5 sm:flex-row sm:gap-4">
+                    <label className="flex items-center gap-2 text-sm">
+                        <input
+                            type="radio"
+                            checked={form.data.medio === 'efectivo'}
+                            disabled={!puedeRetirar}
+                            onChange={() => form.setData('medio', 'efectivo')}
+                        />
+                        Efectivo
+                    </label>
+                    <label className="flex items-center gap-2 text-sm">
+                        <input type="radio" checked={form.data.medio === 'transferencia'} onChange={() => form.setData('medio', 'transferencia')} />
+                        Transferencia
+                    </label>
+                </div>
+                {!puedeRetirar && <p className="mt-1 text-xs text-gray-500">Para darle efectivo hace falta poder retirar de la caja.</p>}
+            </fieldset>
+            {form.data.medio === 'efectivo' ? (
+                <>
+                    <Origenes cuentas={cuentas} origenes={form.data.origenes} onChange={(o) => form.setData('origenes', o)} errores={errores} />
+                    <p className="text-xs text-gray-500">Queda a rendir por quien va: al volver se carga lo comprado y el vuelto vuelve a la caja.</p>
+                </>
+            ) : (
+                <p className="rounded-lg bg-gray-50 px-3 py-2 text-sm text-gray-600">
+                    Se paga por transferencia: al volver se anota de qué cuenta salió cada pago. Lo que no se pague queda en Por pagar.
+                </p>
+            )}
+            {listaErrores.length > 0 && (
+                <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+                    <p className="font-medium">No se tomó la lista:</p>
+                    <ul className="list-disc pl-5">
+                        {listaErrores.map((e) => (
+                            <li key={e}>{e}</li>
+                        ))}
+                    </ul>
+                </div>
+            )}
+            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                <button type="button" onClick={onCancelar} className={botonSecundario}>
+                    Cancelar
+                </button>
+                <button type="button" onClick={tomar} disabled={form.processing} className={botonPrimario}>
+                    {destinatario?.whatsapp && porWhatsapp && <MessageCircle className="size-4" aria-hidden="true" />}
+                    {destinatario ? `Dársela a ${destinatario.nombre}` : 'La tomo yo'}
+                </button>
+            </div>
+        </section>
+    );
+}
+
+export default function Create({ lista, cuentas }: Props) {
+    const [tomando, setTomando] = useState(false);
+
+    return (
+        <AdminLayout title="Lista de compras">
+            <AvisoExito />
+            <div className="mx-auto max-w-4xl space-y-4">
+                <section className="space-y-3 rounded-2xl border border-gray-200 bg-white p-5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h1 className="text-lg font-semibold text-gray-800">Lista de compras</h1>
+                        <div className="flex flex-wrap justify-end gap-2">
+                            <OrdenesEnCurso resumen={lista} />
+                            <Link href={route('panel.compras.ordenes.index')} className={botonSecundario}>
+                                <History className="size-4" aria-hidden="true" />
+                                Historial
+                            </Link>
+                            <Link href={route('panel.compras.anotar')} className={botonSecundario}>
+                                Anotar una compra ya hecha
+                            </Link>
+                        </div>
                     </div>
+                    <p className="text-sm text-gray-600">
+                        Lo que hay que salir a comprar: para el stock, para una orden (lo piden los técnicos desde la orden) o para un pedido de un
+                        cliente. El proveedor se elige en cada renglón.
+                    </p>
+                    {!lista.disponible ? (
+                        <p className="text-sm text-amber-700">Esta base todavía no tiene la lista de compras: falta aplicar la migración.</p>
+                    ) : (
+                        <>
+                            {lista.abierta.length === 0 ? (
+                                <p className="rounded-lg bg-gray-50 px-3 py-4 text-center text-sm text-gray-500">
+                                    La lista está vacía: no falta comprar nada.
+                                </p>
+                            ) : (
+                                <ul className="divide-y divide-gray-100">
+                                    {lista.abierta.map((r) => (
+                                        <FilaLista key={`${r.id}-${r.cantidad}`} r={r} />
+                                    ))}
+                                </ul>
+                            )}
+                            <Agregar />
+                        </>
+                    )}
                 </section>
+                {lista.disponible &&
+                    lista.abierta.length > 0 &&
+                    (tomando ? (
+                        <Tomar lista={lista} cuentas={cuentas} onCancelar={() => setTomando(false)} />
+                    ) : (
+                        <div className="flex justify-end">
+                            <button type="button" onClick={() => setTomando(true)} className={`${botonPrimario} w-full sm:w-auto`}>
+                                <ShoppingCart className="size-4" aria-hidden="true" />
+                                Tomar la lista ({lista.abierta.length})
+                            </button>
+                        </div>
+                    ))}
             </div>
         </AdminLayout>
     );

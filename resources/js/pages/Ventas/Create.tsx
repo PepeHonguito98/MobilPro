@@ -25,11 +25,13 @@ import type { ProveedorElegido } from '@/components/ordenes/SelectorProveedor';
 import ExcedentePago, { excedenteValido, textoExcedente } from '@/components/operaciones/ExcedentePago';
 import type { DestinoExcedente } from '@/components/operaciones/ExcedentePago';
 import Seccion from '@/components/ui/Seccion';
+import HistorialVentas from '@/components/ventas/HistorialVentas';
 import AdminLayout from '@/layouts/AdminLayout';
 import { moneda } from '@/types/clientes';
 import { centavos, desdeCentavos, importeDesdeEntrada } from '@/types/operaciones';
 import type { AvisoDeMargen, ClienteElegido, ProductoOpcion } from '@/types/operaciones';
 import { enviarJson } from '@/lib/http';
+import { usePuede } from '@/lib/permisos';
 import { soloImporte } from '@/lib/importe';
 import { cuentaElegida, DatosTransferencia, opcionesCuenta, textoCuenta } from '@/components/finanzas/LineasPago';
 import { AltaRapida } from '@/components/finanzas/CompraRetiro';
@@ -56,6 +58,8 @@ type Props = {
     marcas?: MarcaOpcion[];
     /** «pedido» si se entró desde «Nuevo pedido». */
     modo_inicial?: 'venta' | 'pedido';
+    /** Lista de compras: lo que falta del pedido puede ir a la lista abierta o a una orden de compra en curso (null sin la migración). */
+    lista_compras?: { en_curso: { id: number; numero: string; tiene: string | null }[] } | null;
 };
 
 /** Complemento P01: además de artículos y equipos, la línea «Otro» (escrita a mano, sin inventario). */
@@ -77,7 +81,7 @@ type Item = {
 const OTRO = 'otro';
 const EQUIPOS = 'equipos';
 
-export default function Create({ medios, cuentas_cobro = [], pide_llegada = false, cliente: clienteInicial, saldo_habilitado = false, categorias = null, alicuotas = [], pedidos = false, marcas = [], modo_inicial = 'venta' }: Props) {
+export default function Create({ medios, cuentas_cobro = [], pide_llegada = false, cliente: clienteInicial, saldo_habilitado = false, categorias = null, alicuotas = [], pedidos = false, marcas = [], modo_inicial = 'venta', lista_compras = null }: Props) {
     // Pedido: el cliente encarga algo que no hay (cliente obligatorio, precio pactado y solo la seña).
     const [modo, setModo] = useState<'venta' | 'pedido'>(modo_inicial);
     const esPedido = modo === 'pedido';
@@ -89,6 +93,9 @@ export default function Create({ medios, cuentas_cobro = [], pide_llegada = fals
     // Cuenta vacía = la cuenta por defecto del medio (o «sin asignar»), igual que en el servidor.
     const [pagos, setPagos] = useState<{ medio: string; importe: string; cuenta_financiera_id?: string; llegada?: Llegada }[]>([{ medio: 'efectivo', importe: '' }]);
     const [confirmando, setConfirmando] = useState(false);
+    // Pedido: lo que falta va a la lista de compras ('' = la lista abierta; si no, el id de una orden de compra en curso).
+    const [aLaLista, setALaLista] = useState(true);
+    const [listaDestino, setListaDestino] = useState('');
     // Pago mayor que el total: vuelto o a cuenta del cliente (nunca se decide solo).
     const [destinoExcedente, setDestinoExcedente] = useState<DestinoExcedente | null>(null);
     // Complemento P01: qué se agrega ('' = buscar en todo, una categoría del inventario, equipos u «Otro»).
@@ -191,6 +198,7 @@ export default function Create({ medios, cuentas_cobro = [], pide_llegada = fals
                 return { ...x, proveedor: p, proveedor_id: p?.id ?? null, producto: { ...x.producto, precio } };
             }),
         );
+    const puede = usePuede();
     const faltaConteo = !esPedido && items.some((i) => i.producto.recuento_pendiente && (i.existentes ?? '') === '');
 
     const cambiarModo = (nuevo: 'venta' | 'pedido') => {
@@ -214,6 +222,7 @@ export default function Create({ medios, cuentas_cobro = [], pide_llegada = fals
         observaciones: data.observaciones,
         lineas: items.map((i) => ({ id: i.producto.id, cantidad: i.cantidad, precio: importeDesdeEntrada(i.precio), ...(i.proveedor_id ? { proveedor_id: i.proveedor_id } : {}) })),
         pagos: pagos.filter((p) => p.importe.trim() !== ''),
+        ...(lista_compras ? { a_la_lista: aLaLista, orden_compra_id: aLaLista && listaDestino !== '' ? Number(listaDestino) : null } : {}),
     });
     const datosVenta = () => ({
         ...data,
@@ -321,9 +330,12 @@ export default function Create({ medios, cuentas_cobro = [], pide_llegada = fals
                     <section className="rounded-2xl border border-gray-200 bg-white p-5">
                         <div className="mb-3 flex items-center justify-between">
                             <h2 className="text-lg font-semibold text-gray-800">{esPedido ? 'Nuevo pedido' : 'Nueva venta'}</h2>
-                            <Link href={route(esPedido ? 'panel.pedidos.index' : 'panel.ventas.index')} className={botonSecundario}>
-                                Volver
-                            </Link>
+                            <div className="flex flex-wrap items-center gap-2">
+                                {!esPedido && puede('ventas.ver') && <HistorialVentas />}
+                                <Link href={route(esPedido ? 'panel.pedidos.index' : 'panel.ventas.index')} className={botonSecundario}>
+                                    Volver
+                                </Link>
+                            </div>
                         </div>
                         {pedidos && <SelectorModo modo={modo} onChange={cambiarModo} />}
                         {categorias && (
@@ -731,6 +743,26 @@ export default function Create({ medios, cuentas_cobro = [], pide_llegada = fals
                             />
                         </Campo>
 
+                        {esPedido && lista_compras && (
+                            <div className="space-y-2 rounded-lg border border-gray-200 p-3">
+                                <label className="flex items-start gap-2 text-sm text-gray-700">
+                                    <input type="checkbox" checked={aLaLista} onChange={(e) => setALaLista(e.target.checked)} className="mt-0.5" />
+                                    <span>Agregar lo que falta a la lista de compras</span>
+                                </label>
+                                {aLaLista && lista_compras.en_curso.length > 0 && (
+                                    <Campo label="¿A qué lista?">
+                                        <select value={listaDestino} onChange={(e) => setListaDestino(e.target.value)} className={inputClase}>
+                                            <option value="">La lista abierta (la próxima que se tome)</option>
+                                            {lista_compras.en_curso.map((oc) => (
+                                                <option key={oc.id} value={oc.id}>
+                                                    {oc.numero} en curso{oc.tiene ? ` (la tiene ${oc.tiene})` : ''}
+                                                </option>
+                                            ))}
+                                        </select>
+                                    </Campo>
+                                )}
+                            </div>
+                        )}
                         <button
                             type="button"
                             onClick={() => setConfirmando(true)}
@@ -803,7 +835,11 @@ export default function Create({ medios, cuentas_cobro = [], pide_llegada = fals
                     )}
                     <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
                         {esPedido
-                            ? 'No descuenta stock: lo que haya o llegue queda reservado para este cliente. La seña entra a la caja y queda a su favor; la venta se crea al entregar.'
+                            ? `No descuenta stock: lo que haya o llegue queda reservado para este cliente. La seña es opcional: entra a la caja y queda a su favor; la venta se crea al entregar.${
+                                  lista_compras && aLaLista
+                                      ? ` Lo que falta va a ${listaDestino ? `la ${lista_compras.en_curso.find((oc) => String(oc.id) === listaDestino)?.numero ?? 'orden de compra'} en curso` : 'la lista de compras'}.`
+                                      : ''
+                              }`
                             : 'Al confirmar se descuenta el stock. Una venta confirmada no se borra: se anula o se devuelve.'}
                     </p>
                     {Object.keys(err).length > 0 && <p className="text-sm text-red-600">{Object.values(err)[0]}</p>}

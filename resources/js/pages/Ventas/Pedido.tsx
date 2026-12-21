@@ -1,7 +1,7 @@
 /**
  * Ficha de un pedido (/panel/pedidos/{id}): lo que encargó el cliente, la seña, lo apartado del stock y las acciones.
  *
- * - «Registrar compra» abre Nueva compra con el pedido elegido: lo que entra queda reservado para el cliente.
+ * - «Agregar a la lista de compras» suma lo que falta a la lista de compras: al comprarlo queda reservado para el cliente.
  * - «Entregar y cobrar» crea la venta VT con el precio pactado, usa la seña y cobra el resto.
  * - «Cancelar» libera lo reservado; la seña queda a favor del cliente o se le devuelve.
  */
@@ -79,7 +79,11 @@ type Props = {
         entregar: boolean;
         cancelar: boolean;
         comprar: boolean;
+        /** Mandar lo que falta a la lista de compras (quien registra compras o quien crea pedidos). */
+        a_la_lista?: boolean;
     };
+    /** Órdenes de compra en curso, para sumarles lo que falta. */
+    compras_en_curso?: { id: number; numero: string; tiene: string | null }[];
 };
 
 const SITUACION: Record<string, string> = {
@@ -96,8 +100,11 @@ export default function PedidoShow({
     cuentas_cobro = [],
     pide_llegada = false,
     permite,
+    compras_en_curso = [],
 }: Props) {
     const { errors } = usePage().props as { errors: Record<string, string> };
+    // A qué lista va lo que falta: '' = la lista abierta; si no, una orden de compra en curso.
+    const [listaDestino, setListaDestino] = useState('');
     const [modal, setModal] = useState<
         'senia' | 'entregar' | 'cancelar' | null
     >(null);
@@ -206,23 +213,69 @@ export default function PedidoShow({
                             </p>
                         ) : (
                             <p className="text-sm text-gray-700">
-                                Falta que llegue la mercadería. Cuando la
-                                compres, registrala con «Registrar compra» y
-                                queda apartada para este pedido. Si ya entró al
-                                stock por otro lado, usá «Apartar del stock».
+                                Falta que llegue la mercadería. Con «Agregar a
+                                la lista de compras» lo que falta va a la lista:
+                                al comprarlo queda apartado para este pedido. Si
+                                ya entró al stock por otro lado, usá «Apartar
+                                del stock».
                             </p>
                         )}
                         {abierto && (
                             <div className="flex flex-wrap gap-2 pt-2">
-                                {permite.comprar && !listo && (
-                                    <Link
-                                        href={route('panel.compras.create', {
-                                            pedido: pedido.id,
-                                        })}
-                                        className={botonPrimario}
-                                    >
-                                        Registrar compra
-                                    </Link>
+                                {permite.a_la_lista && !listo && (
+                                    <>
+                                        {compras_en_curso.length > 0 && (
+                                            <select
+                                                value={listaDestino}
+                                                onChange={(e) =>
+                                                    setListaDestino(
+                                                        e.target.value,
+                                                    )
+                                                }
+                                                className={`${inputClase} w-auto`}
+                                                aria-label="¿A qué lista?"
+                                            >
+                                                <option value="">
+                                                    A la lista abierta
+                                                </option>
+                                                {compras_en_curso.map((oc) => (
+                                                    <option
+                                                        key={oc.id}
+                                                        value={oc.id}
+                                                    >
+                                                        A la {oc.numero} en
+                                                        curso
+                                                        {oc.tiene
+                                                            ? ` (la tiene ${oc.tiene})`
+                                                            : ''}
+                                                    </option>
+                                                ))}
+                                            </select>
+                                        )}
+                                        <button
+                                            type="button"
+                                            className={botonPrimario}
+                                            onClick={() =>
+                                                router.post(
+                                                    route(
+                                                        'panel.pedidos.a_la_lista',
+                                                        pedido.id,
+                                                    ),
+                                                    listaDestino
+                                                        ? {
+                                                              orden_compra_id:
+                                                                  Number(
+                                                                      listaDestino,
+                                                                  ),
+                                                          }
+                                                        : {},
+                                                    { preserveScroll: true },
+                                                )
+                                            }
+                                        >
+                                            Agregar a la lista de compras
+                                        </button>
+                                    </>
                                 )}
                                 {permite.entregar && !listo && (
                                     <button

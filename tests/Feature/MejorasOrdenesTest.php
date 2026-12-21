@@ -237,13 +237,14 @@ test('el repuesto del inventario suma a la orden su precio de venta al usarlo, a
 test('fondo de módulos: usar → apartar → reponer con lo pagado, el saldo y deshacer', function () {
     $o = mjTomada();
     $r = mjUsar($o, mjArticulo());
-    mjUsar($o, mjArticulo(['categoria' => 'bateria', 'precio_venta' => 8000])); // solo cuentan los módulos
+    // Cuenta todo repuesto del inventario, no solo los módulos (decisión del propietario, diciembre de 2026).
+    mjUsar($o, mjArticulo(['categoria' => 'bateria', 'precio_venta' => 8000]));
     $fondo = fn (string $s = 'por_apartar') => mjComo($this->socio)->get(route('panel.modulos', ['situacion' => $s]))->assertOk()->viewData('page')['props']['fondo'];
-    expect($fondo()['filas'])->toHaveCount(1)->and($fondo()['totales']['por_apartar'])->toBe(['cantidad' => 1, 'importe' => '25000.00'])->and($fondo()['fondo'])->toBe('0.00');
+    expect($fondo()['filas'])->toHaveCount(2)->and($fondo()['totales']['por_apartar'])->toBe(['cantidad' => 2, 'importe' => '33000.00'])->and($fondo()['fondo'])->toBe('0.00');
 
     $plata = mjPlata();
     mjComo($this->socio)->post(route('panel.modulos.apartar'), ['ids' => [$r->id]] + $plata)->assertSessionHasNoErrors();
-    expect($fondo('apartado')['fondo'])->toBe('25000.00')->and($fondo()['filas'])->toBe([]);
+    expect($fondo('apartado')['fondo'])->toBe('25000.00')->and($fondo()['filas'])->toHaveCount(1); // queda la batería
     // Dos veces, no.
     mjComo($this->socio)->post(route('panel.modulos.apartar'), ['ids' => [$r->id]] + $plata)->assertSessionHasErrors('ids');
 
@@ -252,7 +253,7 @@ test('fondo de módulos: usar → apartar → reponer con lo pagado, el saldo y 
 
     mjComo($this->socio)->post(route('panel.modulos.deshacer'), ['ids' => [$r->id], 'situacion' => 'repuesto'])->assertSessionHasNoErrors();
     mjComo($this->socio)->post(route('panel.modulos.deshacer'), ['ids' => [$r->id], 'situacion' => 'apartado'])->assertSessionHasNoErrors();
-    expect($fondo()['totales']['por_apartar']['cantidad'])->toBe(1)->and($fondo()['fondo'])->toBe('0.00')
+    expect($fondo()['totales']['por_apartar']['cantidad'])->toBe(2)->and($fondo()['fondo'])->toBe('0.00')
         // Apartar mueve la plata entre las cuentas y deshacerlo la trae de vuelta (decisión de diciembre de 2026); reponer no mueve nada.
         ->and(DB::table('caja_movimientos')->pluck('tipo')->unique()->all())->toBe(['transferencia'])->and(DB::table('caja_movimientos')->count())->toBe(4)
         ->and(Cuentas::saldo($plata['cuenta_origen_id']))->toBe('0.00')->and(Cuentas::saldo($plata['cuenta_destino_id']))->toBe('0.00');

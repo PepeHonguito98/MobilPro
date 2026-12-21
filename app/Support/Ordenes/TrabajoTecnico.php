@@ -73,7 +73,7 @@ final class TrabajoTecnico
      */
     public static function cerrar(OrdenReparacion $orden, string $resultado, string $trabajo, ?string $observacion, User $usuario,
         array $repuestos = [], ?array $control = null, ?string $controlObservaciones = null, bool $confirmarEquipo = true,
-        array $externos = [], ?int $mensajeId = null): string
+        array $externos = [], ?int $mensajeId = null, bool $conControl = false, bool $reparacionMia = false): string
     {
         $trabajo = trim($trabajo);
         $observacion = $observacion !== null && trim($observacion) !== '' ? trim($observacion) : null;
@@ -83,9 +83,14 @@ final class TrabajoTecnico
 
         $externos = self::externosValidos($externos);
 
-        return DB::transaction(function () use ($orden, $resultado, $trabajo, $observacion, $usuario, $repuestos, $control, $controlObservaciones, $confirmarEquipo, $externos, $mensajeId) {
+        return DB::transaction(function () use ($orden, $resultado, $trabajo, $observacion, $usuario, $repuestos, $control, $controlObservaciones, $confirmarEquipo, $externos, $mensajeId, $conControl, $reparacionMia) {
             $orden = OrdenReparacion::query()->lockForUpdate()->findOrFail($orden->id);
-            self::exigirResponsable($orden, $usuario);
+            // Con control: otra persona cierra como lista la orden que tomó un técnico; firma el control de calidad y la
+            // reparación queda del técnico (o de quien cierra, si puede quedársela y lo pide).
+            $reparo = $conControl ? self::exigirCierreConControl($orden, $resultado, $control, $reparacionMia, $usuario) : $usuario;
+            if (! $conControl) {
+                self::exigirResponsable($orden, $usuario);
+            }
             if ($orden->estado === 'listo_para_retirar' || $orden->estado === 'sin_reparacion') {
                 // Segundo envío del mismo formulario (doble toque, reintento): ya está terminada.
                 throw ValidationException::withMessages(['orden' => "La orden {$orden->numero} ya está terminada («".OrdenReparacion::ESTADOS[$orden->estado].'»).']);
@@ -124,7 +129,9 @@ final class TrabajoTecnico
             $mensaje = self::mensajeInformado($orden, $mensajeId);
             $req->exigir();
 
-            Tecnicos::asignarSiCorresponde($orden, $usuario, 'Al terminar la orden');
+            if (! $conControl) {
+                Tecnicos::asignarSiCorresponde($orden, $usuario, 'Al terminar la orden');
+            }
 
             if ($resultado === 'no_reparada') {
                 self::usarRepuestos($orden, $articulos, $usuario, $externos);
@@ -146,7 +153,7 @@ final class TrabajoTecnico
                 $orden->refresh();
             }
             self::usarRepuestos($orden, $articulos, $usuario, $externos);
-            self::guardarReparacion($orden, $trabajo, $observacion, $usuario, $mensaje);
+            self::guardarReparacion($orden, $trabajo, $observacion, $usuario, $mensaje, $reparo);
             $controlTexto = '';
             if ($control !== null && $control !== [] && Correcciones::migrada()) {
                 // Opcional: queda registrado (con su resultado) y no frena la orden.
@@ -154,9 +161,10 @@ final class TrabajoTecnico
                 $orden->refresh();
                 $controlTexto = $c->resultado === 'aprobado' ? ' Control de calidad aprobado.' : ' Control de calidad registrado con observaciones.';
             }
-            FlujoOrden::cambiar($orden, 'listo_para_retirar', self::PREFIJO_OK.': '.$trabajo.($observacion ? "\n".$observacion : ''), $usuario);
+            $firma = $conControl ? "\nLista con el control de calidad de {$usuario->name}; reparación de {$reparo->name}." : '';
+            FlujoOrden::cambiar($orden, 'listo_para_retirar', self::PREFIJO_OK.': '.$trabajo.($observacion ? "\n".$observacion : '').$firma, $usuario);
 
-            return "Orden {$orden->numero} lista para retirar.{$controlTexto}";
+            return "Orden {$orden->numero} lista para retirar.{$controlTexto}".($conControl ? " La reparación queda de {$reparo->name}." : '');
         });
     }
 
@@ -529,6 +537,12 @@ final class TrabajoTecnico
             'puede_cerrar_no' => in_array('sin_reparacion', OrdenReparacion::TRANSICIONES[$estado] ?? [], true),
             'puede_falta_repuesto' => $autorizada && in_array('esperando_repuesto', OrdenReparacion::TRANSICIONES[$estado] ?? [], true),
             'puede_retomar' => $estado === 'esperando_repuesto',
+            // Cerrar con control de calidad la orden que tomó otro técnico (la reparación queda de ese técnico).
+            'cierre_con_control' => $abierta && in_array($estado, self::ESTADOS_CIERRE_OK, true) && $autorizada
+                && $orden->tecnico_id !== null && $orden->tecnico_id !== $usuario->id && $usuario->can('ordenes.control_calidad') ? [
+                    'tecnico' => User::query()->whereKey($orden->tecnico_id)->value('name'),
+                    'puede_quedarsela' => $usuario->can('ordenes.reparacion_propia'),
+                ] : null,
             'autorizada' => $autorizada,
             'material_faltante' => self::materialFaltante($orden),
             'cierre' => $orden->reparacion_fin ? [
@@ -556,14 +570,43 @@ final class TrabajoTecnico
         }
     }
 
-    private static function guardarReparacion(OrdenReparacion $orden, string $trabajo, ?string $observacion, User $usuario, ?OrdenMensajeCliente $mensaje = null): void
+    /**
+     * Cierre con control: la orden la tomó otro técnico, el resultado es OK y quien cierra firma el control de calidad (al
+     * menos un ítem respondido). Devuelve quién queda como autor de la reparación: el técnico de la orden o, si lo pide y
+     * tiene «ordenes.reparacion_propia», quien cierra.
+     *
+     * @param  array<mixed>|null  $control
+     */
+    private static function exigirCierreConControl(OrdenReparacion $orden, string $resultado, ?array $control, bool $reparacionMia, User $usuario): User
+    {
+        if ($resultado !== 'ok') {
+            throw ValidationException::withMessages(['resultado' => 'Con el control de calidad solo se cierra como ORDEN LISTA (OK).']);
+        }
+        if ($orden->tecnico_id === null || $orden->tecnico_id === $usuario->id) {
+            throw ValidationException::withMessages(['orden' => 'Esta orden no la tomó otro técnico: cerrala desde ORDEN LISTA como siempre.']);
+        }
+        if (! Correcciones::migrada() || $control === null || $control === []) {
+            throw ValidationException::withMessages(['control' => 'Para cerrar la orden de otro técnico, completá el control de calidad: es tu firma.']);
+        }
+        if ($reparacionMia) {
+            if (! $usuario->can('ordenes.reparacion_propia')) {
+                throw ValidationException::withMessages(['reparacion_mia' => 'No podés quedarte con la reparación: queda del técnico que tomó la orden.']);
+            }
+
+            return $usuario;
+        }
+
+        return User::query()->findOrFail($orden->tecnico_id);
+    }
+
+    private static function guardarReparacion(OrdenReparacion $orden, string $trabajo, ?string $observacion, User $usuario, ?OrdenMensajeCliente $mensaje = null, ?User $reparo = null): void
     {
         $orden->forceFill([
             'reparacion_trabajo' => $trabajo,
             'reparacion_observaciones' => $observacion,
             'reparacion_inicio' => $orden->reparacion_inicio ?? $orden->toma_at ?? now(),
             'reparacion_fin' => now(),
-            'reparacion_tecnico_id' => $usuario->id,
+            'reparacion_tecnico_id' => ($reparo ?? $usuario)->id,
         ] + (P01v3::migrada() ? ['reparacion_mensaje_id' => $mensaje?->id] : []))->save();
         // P01 v3: si el trabajo realizado no es lo que se informó al cliente, queda registrado (el mensaje no se toca).
         $informado = $mensaje !== null ? trim((string) ($mensaje->contenido['trabajo'] ?? '')) : null;

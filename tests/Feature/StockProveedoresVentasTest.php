@@ -199,8 +199,10 @@ test('el pedido guarda el proveedor elegido, toma su precio y la compra del pedi
     $pedido = Pedido::query()->latest('id')->firstOrFail();
     sp3Como($this->admin)->get(route('panel.pedidos.show', $pedido))->assertOk()
         ->assertInertia(fn ($p) => $p->where('pedido.items.0.proveedor', 'PROV B'));
-    sp3Como($this->admin)->get(route('panel.compras.create', ['pedido' => $pedido->id]))->assertOk()
-        ->assertInertia(fn ($p) => $p->where('pedido.proveedor', ['id' => $this->provB->id, 'nombre' => 'PROV B']));
+    // Lo que falta del pedido pasa a la lista de compras con el proveedor elegido en el pedido.
+    sp3Como($this->admin)->post(route('panel.pedidos.a_la_lista', $pedido))->assertSessionHasNoErrors();
+    sp3Como($this->admin)->get(route('panel.compras.create'))->assertOk()
+        ->assertInertia(fn ($p) => $p->where('lista.abierta.0.proveedor_elegido', ['id' => $this->provB->id, 'nombre' => 'PROV B']));
 });
 
 test('el pedido acepta cualquier proveedor (también uno nuevo) con el precio del artículo, y rechaza uno que no existe', function () {

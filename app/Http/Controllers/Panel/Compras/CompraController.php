@@ -14,6 +14,7 @@ use App\Models\Proveedor;
 use App\Models\ProveedorMovimiento;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
+use App\Support\Esquema\DivisasDinero;
 use App\Support\Esquema\P01Complemento;
 use App\Support\Esquema\Pedidos as EsquemaPedidos;
 use App\Support\Esquema\ProveedoresMoneda;
@@ -26,6 +27,7 @@ use App\Support\Inventario\AltaArticulo;
 use App\Support\Inventario\Stock;
 use App\Support\Permisos\DatosEconomicos;
 use App\Support\Tesoreria\Compras;
+use App\Support\Tesoreria\Cuentas;
 use App\Support\Ventas\Pedidos;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -103,22 +105,36 @@ class CompraController extends Controller
         ]);
     }
 
+    /**
+     * Lista de compras: lo que hay que salir a comprar (para el stock, una orden o un pedido), las órdenes de compra en
+     * curso y, al tomarla, de dónde sale la plata.
+     */
     public function create(Request $request): Response
     {
-        $pedido = EsquemaPedidos::migrada() && $request->integer('pedido')
-            ? Pedido::query()->with(['items', 'cliente'])->where('estado', 'abierto')->find($request->integer('pedido')) : null;
-
         return Inertia::render('Compras/Create', [
+            'lista' => OrdenCompraController::resumen(),
+            // De dónde sale el efectivo al tomarla: la caja y las cuentas en pesos, con su saldo.
+            'cuentas' => DivisasDinero::migrada() ? collect(Cuentas::paraPago())->filter(fn (array $c) => $c['moneda'] === Divisas::PRINCIPAL && $c['medio'] !== 'efectivo')->values()->all() : [],
+            'categorias' => P01Complemento::migrada() ? ArticuloInventario::CATEGORIAS : null,
+            'marcas' => Marca::query()->orderBy('nombre')->get(['id', 'nombre']),
+        ]);
+    }
+
+    /** Anotar una compra ya hecha (con su comprobante, fecha y pago), fuera de la lista de compras. */
+    public function anotar(Request $request): Response
+    {
+        return Inertia::render('Compras/Anotar', [
             'opciones' => [
                 'comprobantes' => collect(ProveedorMovimiento::COMPROBANTES)->map(fn ($t, $v) => ['valor' => $v, 'texto' => $t])->values(),
                 // Primero «con la caja del día» (efectivo de hoy, figura en el cierre); después cada medio.
-                'medios' => collect([Tesoreria::PAGAR_CON_CAJA => 'Sí, con el efectivo de la caja del día'] + MedioPago::opciones())
+                'medios' => collect(self::mediosDePago())
                     ->map(fn ($t, $v) => ['valor' => $v, 'texto' => $t])->values(),
             ],
+            // De qué cuenta sale el pago (con su saldo) y las divisas con su valor, como en Gastos.
+            'cuentas' => DivisasDinero::migrada() ? Cuentas::paraPago() : [],
+            'divisas' => DivisasDinero::migrada() ? Divisas::opciones() : [],
             'ahora' => now(CuentaCorriente::ZONA)->format('Y-m-d\TH:i'),
             'alicuotas' => Desglose::opciones(),
-            'pedidos' => EsquemaPedidos::migrada() ? self::pedidosAbiertos() : null,
-            'pedido' => $pedido ? self::pedidoElegido($pedido) : null,
             'categorias' => P01Complemento::migrada() ? ArticuloInventario::CATEGORIAS : null,
             'marcas' => Marca::query()->orderBy('nombre')->get(['id', 'nombre']),
         ]);
@@ -144,6 +160,16 @@ class CompraController extends Controller
             'lineas.*.precio_venta' => ['nullable', 'string', 'max:20'],
             'ingresar_stock' => ['boolean'],
             'pagar_ahora' => ['nullable', 'string', 'max:30'],
+            // De qué cuenta salió la plata (vacío: la cuenta por defecto del medio). En divisa, cantidad y cotización.
+            'cuenta_financiera_id' => ['nullable', 'integer'],
+            'importe_moneda' => ['nullable', 'string', 'max:20'],
+            'cotizacion' => ['nullable', 'string', 'max:20'],
+            // Pago desde varias cuentas (las cajitas): cada una con su importe (en divisa, cantidad y cotización).
+            'pagos' => ['nullable', 'array', 'max:10'],
+            'pagos.*.cuenta_financiera_id' => ['required', 'integer'],
+            'pagos.*.importe' => ['nullable', 'string', 'max:20'],
+            'pagos.*.importe_moneda' => ['nullable', 'string', 'max:20'],
+            'pagos.*.cotizacion' => ['nullable', 'string', 'max:20'],
         ] + Desglose::REGLAS, ['proveedor_id.required' => 'Elegí el proveedor.', 'importe.required' => 'Indicá el importe total.']);
         $d['tipo'] = 'compra';
         $d['importe'] = Dinero::desdeEntrada($d['importe']) ?? '0';
@@ -172,6 +198,20 @@ class CompraController extends Controller
         }
 
         return redirect()->route('panel.compras.index')->with('success', $texto.(! empty($d['ingresar_stock']) && ($d['lineas'] ?? []) !== [] ? ' Los ítems entraron al stock.' : '').' Compra #'.$compra->id.'.');
+    }
+
+    /**
+     * «¿Se pagó en el momento?»: primero efectivo y transferencia (con sus cuentas en cajitas), después «con la caja del
+     * día» y el resto de los medios.
+     *
+     * @return array<string, string>
+     */
+    private static function mediosDePago(): array
+    {
+        $medios = MedioPago::opciones();
+        $primeros = array_intersect_key($medios, array_flip(['efectivo', 'transferencia']));
+
+        return $primeros + [Tesoreria::PAGAR_CON_CAJA => 'Con el efectivo de la caja del día'] + $medios;
     }
 
     /**
@@ -204,37 +244,6 @@ class CompraController extends Controller
         $a = AltaArticulo::crearRapido($request);
 
         return response()->json(['id' => $a->id, 'nombre' => Stock::nombre($a->fresh())]);
-    }
-
-    /** @return list<array{id: int, numero: string, cliente: string, items: string}> */
-    private static function pedidosAbiertos(): array
-    {
-        return Pedido::query()->with(['items:id,pedido_id,descripcion,cantidad', 'cliente:id,nombre,apellido'])->where('estado', 'abierto')
-            ->orderByDesc('id')->limit(100)->get()
-            ->map(fn (Pedido $p) => ['id' => $p->id, 'numero' => $p->numero, 'cliente' => $p->cliente?->nombreCompleto() ?? '',
-                'items' => $p->items->map(fn ($i) => "{$i->cantidad} × {$i->descripcion}")->join(', ')])->all();
-    }
-
-    /** @return array{id: int, numero: string, cliente: string, lineas: list<array{tipo: string, id: int, descripcion: string, cantidad: int}>} */
-    private static function pedidoElegido(Pedido $pedido): array
-    {
-        return ['id' => $pedido->id, 'numero' => $pedido->numero, 'cliente' => $pedido->cliente?->nombreCompleto() ?? '',
-            'lineas' => $pedido->items->filter(fn ($i) => $i->reservado < $i->cantidad)
-                ->map(fn ($i) => ['tipo' => 'articulo', 'id' => $i->articulo_inventario_id, 'descripcion' => $i->descripcion, 'cantidad' => $i->cantidad - $i->reservado])->values()->all(),
-            // Si todo lo que falta es del mismo proveedor elegido en el pedido, la compra arranca con él.
-            'proveedor' => self::proveedorDelPedido($pedido)];
-    }
-
-    /** @return array{id: int, nombre: string}|null */
-    private static function proveedorDelPedido(Pedido $pedido): ?array
-    {
-        $ids = $pedido->items->filter(fn ($i) => $i->reservado < $i->cantidad)->map(fn ($i) => $i->proveedor_id ?? null)->unique()->values();
-        if ($ids->count() !== 1 || $ids[0] === null) {
-            return null;
-        }
-        $p = Proveedor::query()->find($ids[0], ['id', 'nombre']);
-
-        return $p === null ? null : ['id' => $p->id, 'nombre' => $p->nombre];
     }
 
     private static function fecha(mixed $valor): string

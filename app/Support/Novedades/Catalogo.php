@@ -25,6 +25,93 @@ final class Catalogo
     {
         return [
             [
+                'clave' => '2027-01-plata-clientes',
+                'fecha' => '2026-12-21',
+                'titulo' => 'Plata a favor de clientes en Cuentas',
+                'sector' => ['panel.finanzas.cuentas'],
+                'capacidades' => ['finanzas.ver'],
+                'pasos' => [
+                    ['imagen' => 'novedades/2027-01-plata-clientes/1.png', 'texto' => 'En Finanzas → Cuentas, «Plata a favor de clientes» muestra cuánta plata tienen a favor los clientes y de quién es (tocá el nombre para ir a su ficha). Es lo que pueden usar para pagar, como en su billetera: lo que deben no se descuenta y las señas de pedidos u órdenes abiertos no cuentan. Es plata de ellos, como una deuda del negocio: no se le agrega ni se transfiere plata, baja sola cuando la usan o se les devuelve. Si nadie tiene plata a favor, figura en cero.'],
+                ],
+            ],
+            [
+                'clave' => '2027-01-eliminar-usuarios',
+                'fecha' => '2026-12-21',
+                'titulo' => 'Eliminar cuentas de usuario en MODO AVATAR y la lista asignada sin perderse',
+                'sector' => ['panel.usuarios.index', 'panel.compras.create'],
+                'capacidades' => ['usuarios.administrar', 'compras.registrar'],
+                'pasos' => [
+                    ['imagen' => 'novedades/2027-01-eliminar-usuarios/1.png', 'texto' => 'Con el MODO AVATAR encendido, en Usuarios cada cuenta tiene «Eliminar» (por ejemplo, para las cuentas de pruebas viejas). Antes de confirmar ves qué registró en cada base y qué pasa con cada cosa: lo que tiene uso (ventas, caja, órdenes…) pasa a la cuenta que elijas, la autoría de la auditoría queda en blanco y el rol, los permisos y las notificaciones se borran. Pide el motivo y escribir el nombre, y queda en las intervenciones. La propia cuenta y la del superadministrador no se eliminan. Además, al asignar la lista de compras a otra persona, el WhatsApp se abre recién cuando la orden de compra quedó en curso; si falta algo, se ve qué es arriba del botón.', 'capacidades' => ['usuarios.administrar']],
+                ],
+            ],
+            [
+                'clave' => '2027-01-historial-compras',
+                'fecha' => '2026-12-21',
+                'titulo' => 'Historial de compras, lista para copiar, aviso a todos y pedidos sin venta',
+                'sector' => ['panel.compras.create', 'panel.pedidos.index', 'panel.ordenes.show'],
+                'capacidades' => ['compras.registrar', 'ventas.ver'],
+                'pasos' => [
+                    ['imagen' => 'novedades/2027-01-historial-compras/1.png', 'texto' => 'En la Lista de compras, «Historial» muestra todas las órdenes de compra: quién salió a comprar, cómo se pagó, qué se compró y cuánto. Al tomar la lista podés elegir a cualquier persona del personal; se abre la orden de compra con la «Lista para pasar», lista para copiar y pegar, y a todos les llega en la campanita quién la tomó. Al cerrarla en efectivo, el vuelto esperado se calcula solo (lo llevado menos lo comprado). Si un repuesto comprado para una orden quedó en el inventario, la orden lo avisa y quien hace de cajero lo carga con «Cargar a la orden».', 'capacidades' => ['compras.registrar']],
+                    ['imagen' => 'novedades/2027-01-historial-compras/2.png', 'texto' => 'En Pedidos, el botón «Sin venta» muestra los pedidos que no se transformaron en venta: los que siguen abiertos y los cancelados, con los días que llevan y el motivo de la cancelación.', 'capacidades' => ['ventas.ver']],
+                ],
+            ],
+            [
+                'clave' => '2027-01-lista-vigente',
+                'fecha' => '2026-12-20',
+                'titulo' => 'Pedidos a la lista de compras y proveedores locales o importadores',
+                'sector' => ['panel.proveedores.index', 'panel.ventas.create', 'panel.ordenes.show'],
+                'capacidades' => ['proveedores.ver', 'ventas.crear', 'compras.registrar', 'ordenes.trabajar'],
+                'pasos' => [
+                    ['imagen' => 'novedades/2027-01-lista-vigente/1.png', 'texto' => 'En Proveedores ves de cada uno su número (WhatsApp o teléfono, tocalo para escribirle o llamarlo), dónde está y si es Local o Importador. La categoría se cambia en su ficha; los que ya estaban quedaron como Local. En la lista de compras solo se eligen proveedores locales.', 'capacidades' => ['proveedores.ver']],
+                    ['imagen' => 'novedades/2027-01-lista-vigente/2.png', 'texto' => 'Al crear un pedido, la casilla «Agregar lo que falta a la lista de compras» viene marcada: lo que no hay en stock queda en la lista, que sigue abierta hasta que alguien la tome. La seña es opcional. Si alguien ya salió a comprar, podés elegir sumarlo a esa orden de compra en curso. Lo mismo desde «Pedir repuesto» en la orden y desde la ficha del pedido.', 'capacidades' => ['ventas.crear']],
+                ],
+            ],
+            [
+                'clave' => '2027-01-ordenes-compra',
+                'fecha' => '2026-12-20',
+                'titulo' => 'Lista de compras y órdenes de compra',
+                'sector' => ['panel.ordenes.show', 'panel.compras.create'],
+                'capacidades' => ['ordenes.trabajar', 'compras.registrar'],
+                'pasos' => [
+                    ['imagen' => 'novedades/2027-01-ordenes-compra/1.png', 'texto' => 'Desde la orden, «Pedir repuesto» anota lo que hace falta comprar para ese equipo, aunque no haya stock o no esté en el inventario. En la orden se ve en qué quedó: en la lista, salieron a comprarlo, comprado o no se consiguió.'],
+                    ['imagen' => 'novedades/2027-01-lista-compras/1.png', 'texto' => 'Nueva compra ahora es la «Lista de compras»: lo que hay que salir a comprar, para el stock, para una orden o para un pedido de un cliente («Agregar a la lista de compras» desde el pedido). El proveedor se elige en cada renglón. Con «Tomar la lista» se elige quién va y cómo se paga: en efectivo (por defecto), cuánto se le da y de dónde, la caja y/o una o varias cuentas, y queda a rendir por quien va; o por transferencia, que se anota al volver. Ahí nace la orden de compra en curso (OC): al volver se carga qué se compró, a qué costo y precio, y si va a la orden, al pedido (queda apartado) o al inventario. Lo que no se consiguió vuelve a la lista. Una compra ya hecha, con su comprobante, se carga con «Anotar una compra ya hecha».'],
+                ],
+            ],
+            [
+                'clave' => '2027-01-pantallas-chicas',
+                'fecha' => '2026-12-20',
+                'titulo' => 'Todo entra en el celular',
+                'sector' => ['panel'],
+                'capacidades' => [],
+                'pasos' => [
+                    ['imagen' => 'novedades/2027-01-pantallas-chicas/1.png', 'texto' => 'En el celular la barra de arriba muestra solo los íconos, así el título de la página se lee entero. Se revisaron todas las pantallas a lo ancho de un celular: nada queda cortado, y las tablas anchas se deslizan de costado dentro de su recuadro.'],
+                ],
+            ],
+            [
+                'clave' => '2027-01-ficha-proveedor',
+                'fecha' => '2026-12-20',
+                'titulo' => 'Ficha del proveedor y compras pagadas con varias cuentas',
+                'sector' => ['panel.proveedores.index', 'panel.compras.create'],
+                'capacidades' => ['proveedores.ver', 'compras.registrar'],
+                'pasos' => [
+                    ['imagen' => 'novedades/2027-01-ficha-proveedor/1.png', 'texto' => 'Cada proveedor tiene su ficha: tocá su nombre en Proveedores. Ahí ves los artículos que te provee, con su stock y su precio, y, si ves finanzas, cuánto se le debe y sus últimas compras y pagos.'],
+                    ['imagen' => 'novedades/2027-01-ficha-proveedor/2.png', 'texto' => 'Cargá sus contactos (WhatsApp, teléfono, correo) para escribirle con un toque, y su dirección, localidad y notas.'],
+                    ['imagen' => 'novedades/2027-01-ficha-proveedor/3.png', 'texto' => 'En Nueva compra, «¿Se pagó en el momento?» ofrece primero Efectivo y Transferencia. Tocá las cajitas de las cuentas de las que salió la plata, una o varias, cada una con su importe. Lo que no se paga queda en Por pagar.'],
+                ],
+            ],
+            [
+                'clave' => '2027-01-historial-cuenta-cierre',
+                'fecha' => '2026-12-20',
+                'titulo' => 'Historial de ventas, cuenta de la compra y cierre con control',
+                'sector' => ['panel.ventas.create', 'panel.compras.create', 'panel.ordenes.show'],
+                'capacidades' => ['ventas.ver', 'compras.registrar', 'ordenes.control_calidad'],
+                'pasos' => [
+                    ['imagen' => 'novedades/2027-01-historial-cuenta-cierre/1.png', 'texto' => 'En Nueva venta, «Historial de ventas» muestra las últimas ventas con un buscador, sin perder la venta que estás cargando. Cada una se abre en otra pestaña.'],
+                    ['imagen' => 'novedades/2027-01-ficha-proveedor/3.png', 'texto' => 'En Nueva compra, si se pagó, elegís las cuentas de las que salió la plata, con su saldo. Desde una cuenta en divisa cargás la cantidad y la cotización.'],
+                    ['imagen' => 'novedades/2027-01-historial-cuenta-cierre/3.png', 'texto' => 'Una orden que tomó un técnico la puede cerrar como lista otra persona: completa el control de calidad, que es su firma, y la reparación queda del técnico. Socios y Programador pueden quedarse con la reparación.'],
+                ],
+            ],
+            [
                 'clave' => '2027-01-cotizados-taller',
                 'fecha' => '2026-12-19',
                 'titulo' => 'Cotizados en el taller',

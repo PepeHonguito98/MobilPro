@@ -4,7 +4,7 @@
  * Búsqueda por nombre, paginación y modos de vista comunes; la edición en la fila
  * está en el modo «Detalles».
  */
-import { router, useForm, usePage } from '@inertiajs/react';
+import { Link, router, useForm, usePage } from '@inertiajs/react';
 import { Truck } from 'lucide-react';
 import { useState } from 'react';
 import type { FormEvent } from 'react';
@@ -29,7 +29,31 @@ type Proveedor = {
     gastos?: Gasto[];
     /** Total de los gastos encadenados, en % («18.11»). */
     recargo?: string;
+    /** Local (se le compra con la lista de compras) o importador; null sin la migración. */
+    categoria?: 'local' | 'importador' | null;
+    /** Primer WhatsApp o teléfono, con su enlace (wa.me o tel:). */
+    contacto?: { tipo: string; valor: string; url: string | null } | null;
+    /** Dirección · localidad. */
+    ubicacion?: string | null;
 };
+
+const CATEGORIA: Record<string, { texto: string; clase: string }> = {
+    local: { texto: 'Local', clase: 'bg-sky-50 text-sky-700' },
+    importador: { texto: 'Importador', clase: 'bg-violet-50 text-violet-700' },
+};
+
+/** Número del proveedor: se toca para escribirle o llamarlo. */
+function Numero({ contacto }: { contacto: Proveedor['contacto'] }) {
+    if (!contacto) return <span className="text-gray-400">—</span>;
+    const texto = `${contacto.tipo === 'whatsapp' ? 'WhatsApp' : 'Tel.'} ${contacto.valor}`;
+    return contacto.url ? (
+        <a href={contacto.url} target="_blank" rel="noopener noreferrer" className="whitespace-nowrap text-brand-700 hover:underline">
+            {texto}
+        </a>
+    ) : (
+        <span className="whitespace-nowrap">{texto}</span>
+    );
+}
 type Gasto = { nombre: string; porcentaje: string };
 
 /**
@@ -84,7 +108,22 @@ function FilaProveedor({
                         {errors.nombre && <span className="text-xs text-red-500">{errors.nombre}</span>}
                     </form>
                 ) : (
-                    proveedor.nombre
+                    <Link href={route('panel.proveedores.show', proveedor.id)} className="text-brand-700 hover:underline">
+                        {proveedor.nombre}
+                    </Link>
+                )}
+            </td>
+            <td className="px-4 py-3 text-sm text-gray-600">
+                <Numero contacto={proveedor.contacto} />
+            </td>
+            <td className="px-4 py-3 text-sm text-gray-600">{proveedor.ubicacion ?? <span className="text-gray-400">—</span>}</td>
+            <td className="px-4 py-3 text-sm">
+                {proveedor.categoria ? (
+                    <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${CATEGORIA[proveedor.categoria]?.clase ?? ''}`}>
+                        {CATEGORIA[proveedor.categoria]?.texto ?? proveedor.categoria}
+                    </span>
+                ) : (
+                    <span className="text-gray-400">—</span>
                 )}
             </td>
             <td className="px-4 py-3 text-right text-sm text-gray-600 tabular-nums">{proveedor.articulos}</td>
@@ -150,7 +189,16 @@ function FilaProveedor({
 type Filtros = { buscar: string; por_pagina: number };
 
 /** MODO AVATAR: elimina el proveedor y sus vínculos con artículos (el servidor no lo permite si tiene dinero registrado). */
-function ModalEliminarProveedor({ proveedor, onClose }: { proveedor: Proveedor; onClose: () => void }) {
+export function ModalEliminarProveedor({
+    proveedor,
+    onClose,
+    volverALista = false,
+}: {
+    proveedor: Pick<Proveedor, 'id' | 'nombre' | 'articulos'>;
+    onClose: () => void;
+    /** Desde la ficha: al eliminarlo, vuelve a la lista (la ficha ya no existe). */
+    volverALista?: boolean;
+}) {
     const form = useForm({ motivo: '', confirmacion: '' });
     const listo = form.data.motivo.trim().length >= 5 && form.data.confirmacion.trim().toUpperCase() === proveedor.nombre.toUpperCase();
     const errores = form.errors as Record<string, string | undefined>;
@@ -175,7 +223,12 @@ function ModalEliminarProveedor({ proveedor, onClose }: { proveedor: Proveedor; 
                     </button>
                     <button
                         type="button"
-                        onClick={() => form.delete(route('panel.avatar.proveedores.eliminar', proveedor.id), { preserveScroll: true, onSuccess: onClose })}
+                        onClick={() =>
+                            form.delete(route('panel.avatar.proveedores.eliminar', { proveedor: proveedor.id, ...(volverALista ? { volver: 'lista' } : {}) }), {
+                                preserveScroll: true,
+                                onSuccess: onClose,
+                            })
+                        }
                         disabled={form.processing || !listo}
                         className={botonPrimario}
                     >
@@ -297,10 +350,16 @@ export default function Index({
     const registros: Registro[] = proveedores.data.map((p) => ({
         id: p.id,
         titulo: p.nombre,
+        href: route('panel.proveedores.show', p.id),
         subtitulo: p.articulos === 1 ? '1 artículo' : `${p.articulos} artículos`,
         icono: <Truck />,
-        etiquetas: [{ texto: p.activo ? 'Activo' : 'Inactivo', clase: p.activo ? 'bg-green-50 text-green-700' : 'bg-gray-100 text-gray-500' }],
+        etiquetas: [
+            { texto: p.activo ? 'Activo' : 'Inactivo', clase: p.activo ? 'bg-green-50 text-green-700' : 'bg-gray-100 text-gray-500' },
+            ...(p.categoria && CATEGORIA[p.categoria] ? [CATEGORIA[p.categoria]] : []),
+        ],
         datos: [
+            { etiqueta: 'Número', valor: <Numero contacto={p.contacto} /> },
+            { etiqueta: 'Ubicación', valor: p.ubicacion ?? '—' },
             { etiqueta: 'Artículos', valor: p.articulos },
             ...(monedas ? [{ etiqueta: 'Moneda', valor: `${p.moneda ?? 'ARS'}${p.gastos?.length ? ` +${(p.recargo ?? '0').replace('.', ',')} %` : ''}` }] : []),
         ],
@@ -375,10 +434,13 @@ export default function Index({
                     vacio={vacio}
                     detalles={
                         <div className="custom-scrollbar overflow-x-auto">
-                            <table className="w-full min-w-[500px]">
+                            <table className="w-full min-w-[800px]">
                                 <thead className="border-b border-gray-200 bg-gray-50">
                                     <tr>
                                         <th className="px-4 py-3 text-left text-xs font-medium text-gray-500">Nombre</th>
+                                        <th className="px-4 py-3 text-left text-xs font-medium text-gray-500">Número</th>
+                                        <th className="px-4 py-3 text-left text-xs font-medium text-gray-500">Ubicación</th>
+                                        <th className="px-4 py-3 text-left text-xs font-medium text-gray-500">Categoría</th>
                                         <th className="px-4 py-3 text-right text-xs font-medium text-gray-500">Artículos</th>
                                         {monedas && <th className="px-4 py-3 text-left text-xs font-medium text-gray-500">Moneda y gastos</th>}
                                         <th className="px-4 py-3 text-left text-xs font-medium text-gray-500">Estado</th>
@@ -391,7 +453,7 @@ export default function Index({
                                     ))}
                                     {proveedores.data.length === 0 && (
                                         <tr>
-                                            <td colSpan={monedas ? 5 : 4} className="px-4 py-10 text-center text-sm text-gray-500">
+                                            <td colSpan={monedas ? 8 : 7} className="px-4 py-10 text-center text-sm text-gray-500">
                                                 {vacio}
                                             </td>
                                         </tr>

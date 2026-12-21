@@ -52,6 +52,11 @@ export default function ProveedorCuenta({ proveedor, movimientos, opciones, ahor
             <Link href={route('panel.finanzas.proveedores')} className="mb-3 inline-flex items-center gap-1 text-sm text-brand-600 hover:underline">
                 <ArrowLeft className="size-4" aria-hidden /> Todos los proveedores
             </Link>
+            {puede('proveedores.ver') && (
+                <Link href={route('panel.proveedores.show', proveedor.id)} className="mb-3 ml-4 inline-flex items-center gap-1 text-sm text-brand-600 hover:underline">
+                    Ficha de {proveedor.nombre} (contactos y dirección)
+                </Link>
+            )}
             <AvisoGestion />
             <AvisoExito />
             <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">

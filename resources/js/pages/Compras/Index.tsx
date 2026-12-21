@@ -121,10 +121,10 @@ export default function Index({
                     />
                 </div>
                 <Link
-                    href={route('panel.compras.create')}
+                    href={route('panel.compras.anotar')}
                     className={botonPrimario}
                 >
-                    <Plus className="size-4" aria-hidden /> Nueva compra
+                    <Plus className="size-4" aria-hidden /> Anotar una compra
                 </Link>
             </div>
             <p className="mb-3 text-sm text-gray-600">

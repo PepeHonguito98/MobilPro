@@ -10,7 +10,6 @@ use App\Support\Avatar\Papelera;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
 use App\Support\Esquema\MejorasOrdenes;
-use App\Support\Esquema\P01Complemento;
 use App\Support\Esquema\PersonalHoras;
 use App\Support\Tesoreria\Bolsillo;
 use Illuminate\Database\Query\Builder;
@@ -20,9 +19,11 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
- * Fondo de módulos: la plata que el taller aparta por cada módulo que usa en una reparación, para reponerlo después.
+ * Fondo de repuestos (antes, solo de módulos): la plata que el taller aparta por cada repuesto que usa en una
+ * reparación, para reponerlo después.
  *
- * Cada módulo del inventario usado en una orden entra solo («por apartar»), por su precio de venta al usarlo. Se marca
+ * Cada repuesto del inventario (cualquier categoría) usado en una orden entra solo («por apartar»), por su precio de
+ * venta al usarlo. Se marca
  * cuando se apartó la plata y cuando se repuso, con lo que se pagó.
  *
  * Apartar mueve el dinero (decisión del propietario, diciembre de 2026): pasa de una cuenta a otra, o lo pone un socio de
@@ -219,10 +220,14 @@ final class FondoModulos
         return mb_strimwidth($filas->map(fn (OrdenRepuesto $r) => $r->orden->numero)->unique()->implode(', '), 0, 400, '…');
     }
 
-    /** Situación de un repuesto de la orden, o null si no es un módulo del inventario que cuente en el fondo. */
+    /**
+     * Situación de un repuesto de la orden, o null si no es un artículo del inventario. Cuenta todo repuesto del
+     * inventario (decisión del propietario, diciembre de 2026: antes solo los módulos), también los comprados con una
+     * orden de compra para esa orden, que entran al stock y salen para ella.
+     */
     public static function situacion(OrdenRepuesto $r): ?string
     {
-        if (! MejorasOrdenes::migrada() || $r->articulo_inventario_id === null || ($r->articulo?->categoria ?? 'modulo') !== 'modulo') {
+        if (! MejorasOrdenes::migrada() || $r->articulo_inventario_id === null) {
             return null;
         }
 
@@ -266,13 +271,12 @@ final class FondoModulos
         });
     }
 
-    /** Módulos del inventario en una situación (misma regla que situacion()). */
+    /** Repuestos del inventario en una situación (misma regla que situacion()). */
     private static function en(string $situacion): Builder
     {
         $q = DB::table('orden_repuestos')
             ->join('articulos_inventario', 'articulos_inventario.id', '=', 'orden_repuestos.articulo_inventario_id')
             ->join('ordenes_reparacion', 'ordenes_reparacion.id', '=', 'orden_repuestos.orden_id')
-            ->when(P01Complemento::migrada(), fn (Builder $x) => $x->where('articulos_inventario.categoria', 'modulo'))
             ->tap(Papelera::sin('ordenes_reparacion'));
 
         return match ($situacion) {

@@ -52,11 +52,11 @@ export default function UserMenu() {
                     {user.user.name.charAt(0).toUpperCase()}
                 </span>
                 <span className="hidden text-sm font-medium sm:block">{user.user.name}</span>
-                <ChevronDownIcon className={`size-5 text-gray-500 transition-transform ${open ? 'rotate-180' : ''}`} />
+                <ChevronDownIcon className={`hidden size-5 text-gray-500 transition-transform sm:block ${open ? 'rotate-180' : ''}`} />
             </button>
 
             {open && (
-                <div className="shadow-theme-lg absolute right-0 mt-3 w-64 rounded-2xl border border-gray-200 bg-white p-3">
+                <div className="shadow-theme-lg absolute right-0 mt-3 w-64 max-w-[calc(100vw-1.5rem)] rounded-2xl border border-gray-200 bg-white p-3">
                     <div className="border-b border-gray-200 px-3 pb-3">
                         <p className="text-sm font-medium text-gray-700">{user.user.name}</p>
                         <p className="text-xs text-gray-500">{user.user.email}</p>

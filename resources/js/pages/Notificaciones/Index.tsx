@@ -9,7 +9,9 @@ import { botonSecundario } from '@/components/clientes/ui';
 import Paginacion from '@/components/ui/Paginacion';
 import AdminLayout from '@/layouts/AdminLayout';
 import { marcarLeida, marcarTodasLeidas } from '@/lib/notificaciones';
+import { usePuede } from '@/lib/permisos';
 import type { Paginado } from '@/types/inventario';
+import { destinoNotificacion } from '@/types/notificaciones';
 import type { Notificacion } from '@/types/notificaciones';
 
 type Alcance = 'mias' | 'todas';
@@ -22,6 +24,7 @@ type Props = {
 };
 
 export default function Index({ notificaciones, sin_leer, alcance, ve_todas }: Props) {
+    const puedeCompras = usePuede()('compras.registrar');
     const [ocupado, setOcupado] = useState(false);
     const [error, setError] = useState(false);
 
@@ -75,7 +78,7 @@ export default function Index({ notificaciones, sin_leer, alcance, ve_todas }: P
                     {notificaciones.data.map((n) => (
                         <li key={n.id} className={`flex items-center gap-3 px-4 py-3 sm:px-6 ${n.leida ? '' : 'bg-brand-50'}`}>
                             <Link
-                                href={route('panel.ordenes.show', n.orden_id)}
+                                href={destinoNotificacion(n, puedeCompras)}
                                 onClick={() => {
                                     // Abrir la de otra persona no se la da por leída.
                                     if (n.propia && !n.leida) void marcarLeida(n.id);

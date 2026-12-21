@@ -240,3 +240,20 @@ test('un artículo en un pedido abierto no se elimina; con el pedido cerrado se 
     pycComo($this->admin)->delete(route('panel.inventario.destroy', $this->modulo))->assertSessionHasNoErrors();
     expect($this->modulo->fresh())->not->toBeNull()->and($this->modulo->fresh()->activo)->toBeFalse();
 });
+
+test('«Sin venta»: lista los pedidos abiertos y los cancelados (no los entregados), con sus días y el motivo', function () {
+    $this->travelTo(now()->subDays(5));
+    $abierto = pycPedido($this->vendedor);
+    $cancelado = pycPedido($this->vendedor);
+    $this->travelBack();
+    pycComo($this->admin)->post(route('panel.pedidos.cancelar', $cancelado), ['motivo' => 'Consiguió en otro lado', 'senia' => 'a_favor'])->assertSessionHasNoErrors();
+    $entregado = pycPedido($this->vendedor);
+    $entregado->update(['estado' => 'entregado']);
+
+    pycComo($this->vendedor)->get(route('panel.pedidos.index', ['estado' => 'sin_venta']))->assertOk()->assertInertia(fn ($p) => $p
+        ->where('filtros.estado', 'sin_venta')
+        ->has('pedidos.data', 2)
+        ->where('pedidos.data.0.numero', $abierto->numero)->where('pedidos.data.0.dias', 5)->where('pedidos.data.0.motivo', null)
+        ->where('pedidos.data.1.numero', $cancelado->numero)->where('pedidos.data.1.dias', 5)
+        ->where('pedidos.data.1.motivo', 'Consiguió en otro lado'));
+});

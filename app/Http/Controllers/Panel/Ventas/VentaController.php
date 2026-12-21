@@ -25,7 +25,9 @@ use App\Support\Clientes\Billetera;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
 use App\Support\Clientes\Excedente;
+use App\Support\Compras\OrdenesCompra;
 use App\Support\Esquema\Etapa22;
+use App\Support\Esquema\OrdenesCompra as EsquemaOrdenesCompra;
 use App\Support\Esquema\P01Complemento;
 use App\Support\Esquema\Pedidos as EsquemaPedidos;
 use App\Support\Finanzas\Margen;
@@ -36,6 +38,7 @@ use App\Support\Tesoreria\Cuentas;
 use App\Support\Ventas\Devoluciones;
 use App\Support\Ventas\HistorialVentas;
 use App\Support\Ventas\RegistroVentas;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -71,14 +74,7 @@ class VentaController extends Controller
             ->with(['cliente:id,nombre,apellido,deleted_at', 'usuario:id,name', 'detalles:id,venta_id,descripcion,cantidad', 'pagos:id,venta_id,medio'])
             ->withCount('detalles')
             ->when(! $completo, fn ($q) => HistorialVentas::limitar($q))
-            ->when($filtros['buscar'] !== '', function ($q) use ($filtros) {
-                $like = Normalizador::contiene($filtros['buscar']);
-                $q->where(fn ($q) => $q->whereRaw('LOWER(numero) LIKE ? ESCAPE \'!\'', [$like])
-                    ->orWhereRaw('LOWER(COALESCE(numero_anterior, \'\')) LIKE ? ESCAPE \'!\'', [$like]) // etapa 16B
-
-                    ->orWhereHas('cliente', fn ($c) => $c->withTrashed()->buscar($filtros['buscar']))
-                    ->orWhereHas('detalles', fn ($d) => $d->whereRaw('LOWER(descripcion) LIKE ? ESCAPE \'!\'', [$like])));
-            })
+            ->when($filtros['buscar'] !== '', fn ($q) => self::filtrarBusqueda($q, $filtros['buscar']))
             ->when($filtros['estado'] !== '', fn ($q) => $q->where('estado', $filtros['estado']))
             ->when($filtros['desde'] !== '', fn ($q) => $q->where('fecha', '>=', $filtros['desde'].' 00:00:00'))
             ->when($filtros['hasta'] !== '', fn ($q) => $q->where('fecha', '<=', $filtros['hasta'].' 23:59:59'))
@@ -139,6 +135,8 @@ class VentaController extends Controller
             // Pedidos: selector «Venta | Pedido» (false en una base sin la migración).
             'pedidos' => EsquemaPedidos::migrada(),
             'modo_inicial' => EsquemaPedidos::migrada() && $request->query('modo') === 'pedido' ? 'pedido' : 'venta',
+            // Pedido: lo que falta puede ir a la lista de compras (abierta o a una orden de compra en curso).
+            'lista_compras' => EsquemaOrdenesCompra::listaCompras() ? ['en_curso' => OrdenesCompra::enCurso()] : null,
             'marcas' => EsquemaPedidos::migrada() ? Marca::query()->orderBy('nombre')->get(['id', 'nombre']) : [],
             // Complemento P01: categorías del inventario para el selector y la opción «Otro» (null sin la migración).
             'categorias' => P01Complemento::migrada() ? ArticuloInventario::CATEGORIAS : null,
@@ -248,17 +246,13 @@ class VentaController extends Controller
         if (mb_strlen($texto) < 2) {
             return response()->json([]);
         }
-        $like = Normalizador::contiene($texto);
 
         return response()->json(Venta::query()
             ->with(['cliente:id,nombre,apellido,deleted_at', 'usuario:id,name', 'detalles:id,venta_id,descripcion,cantidad', 'pagos:id,venta_id,medio'])
             ->withCount('detalles')
             ->when($avatar, fn ($q) => $q->withoutGlobalScope(Papelera::ALCANCE))
             ->when(! HistorialVentas::completo($request->user()), fn ($q) => HistorialVentas::limitar($q))
-            ->where(fn ($q) => $q->whereRaw('LOWER(numero) LIKE ? ESCAPE \'!\'', [$like])
-                ->orWhereRaw('LOWER(COALESCE(numero_anterior, \'\')) LIKE ? ESCAPE \'!\'', [$like])
-                ->orWhereHas('cliente', fn ($c) => $c->withTrashed()->buscar($texto))
-                ->orWhereHas('detalles', fn ($d) => $d->whereRaw('LOWER(descripcion) LIKE ? ESCAPE \'!\'', [$like])))
+            ->tap(fn ($q) => self::filtrarBusqueda($q, $texto))
             ->orderByDesc('fecha')->orderByDesc('id')->limit(10)->get()
             ->map(fn (Venta $v) => self::fila($v) + ['eliminada' => ($v->getAttributes()['avatar_eliminada_at'] ?? null) !== null])->values());
     }
@@ -518,6 +512,34 @@ class VentaController extends Controller
                 ])->values(),
             ],
         ]);
+    }
+
+    /**
+     * Historial en Nueva venta: las últimas 30 ventas (con el mismo buscador y el mismo límite de fechas que el listado),
+     * para consultarlas sin dejar la venta que se está cargando.
+     */
+    public function historial(Request $request): JsonResponse
+    {
+        $buscar = mb_substr(trim((string) $request->query('buscar', '')), 0, 100);
+        $ventas = Venta::query()
+            ->with(['cliente:id,nombre,apellido,deleted_at', 'usuario:id,name', 'detalles:id,venta_id,descripcion,cantidad', 'pagos:id,venta_id,medio'])
+            ->withCount('detalles')
+            ->when(! HistorialVentas::completo($request->user()), fn ($q) => HistorialVentas::limitar($q))
+            ->when($buscar !== '', fn ($q) => self::filtrarBusqueda($q, $buscar))
+            ->orderByDesc('fecha')->orderByDesc('id')->limit(30)->get()
+            ->map(fn (Venta $v) => self::fila($v))->values();
+
+        return response()->json($ventas);
+    }
+
+    /** Buscador del listado: número, número anterior, cliente o producto. */
+    private static function filtrarBusqueda(Builder $q, string $texto): void
+    {
+        $like = Normalizador::contiene($texto);
+        $q->where(fn ($q) => $q->whereRaw('LOWER(numero) LIKE ? ESCAPE \'!\'', [$like])
+            ->orWhereRaw('LOWER(COALESCE(numero_anterior, \'\')) LIKE ? ESCAPE \'!\'', [$like]) // etapa 16B
+            ->orWhereHas('cliente', fn ($c) => $c->withTrashed()->buscar($texto))
+            ->orWhereHas('detalles', fn ($d) => $d->whereRaw('LOWER(descripcion) LIKE ? ESCAPE \'!\'', [$like])));
     }
 
     private static function fila(Venta $v): array

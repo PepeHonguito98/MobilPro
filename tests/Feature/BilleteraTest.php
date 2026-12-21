@@ -291,3 +291,36 @@ test('al entregar la orden, la billetera funciona como en la venta: usar menos b
     'usar menos billetera' => ['menos_billetera', '5000.00', '2000.00'],
     'vuelto' => ['vuelto', '3000.00', '0.00'],
 ]);
+
+test('la plata a favor de clientes en Cuentas: suma las billeteras, sin descontar deudas ni contar señas reservadas', function () {
+    // Sin plata a favor, la tarjeta figura en cero.
+    expect(Billetera::aFavorDeClientes())->toBe(['total' => '0.00', 'clientes' => []]);
+    // Laura: deja $10.000 y debe una orden de $8.000 → cuenta $10.000.
+    bilCredito('10000');
+    bilOrdenAprobada('8000');
+    // Ana: solo la seña de un pedido abierto → no cuenta.
+    $ana = Cliente::create(['nombre' => 'Ana', 'apellido' => 'Pérez']);
+    bilComo($this->vendedor)->post(route('panel.pedidos.store'), [
+        'cliente_id' => $ana->id, 'lineas' => [['id' => $this->modulo->id, 'cantidad' => 1, 'precio' => '9000']],
+        'pagos' => [['medio' => 'efectivo', 'importe' => '4000']],
+    ])->assertSessionHasNoErrors();
+    // Beto: debe $5.000 y pagó $2.000 → sigue debiendo, no aparece.
+    $beto = Cliente::create(['nombre' => 'Beto', 'apellido' => 'Ruiz']);
+    CuentaCorriente::registrar($beto, ['tipo' => 'cargo', 'importe' => '5000', 'concepto' => 'Cargo'], $this->admin);
+    CuentaCorriente::registrar($beto, ['tipo' => 'pago', 'importe' => '2000', 'concepto' => 'Pago parcial'], $this->admin);
+    // Carla: deja $3.000.
+    $carla = Cliente::create(['nombre' => 'Carla', 'apellido' => 'Sosa']);
+    CuentaCorriente::registrar($carla, ['tipo' => 'credito', 'importe' => '3000', 'concepto' => 'A favor'], $this->admin);
+
+    $r = Billetera::aFavorDeClientes();
+    expect($r['total'])->toBe('13000.00')
+        ->and($r['clientes'])->toBe([
+            ['id' => $this->cliente->id, 'nombre' => $this->cliente->nombreCompleto(), 'importe' => '10000.00'],
+            ['id' => $carla->id, 'nombre' => $carla->nombreCompleto(), 'importe' => '3000.00'],
+        ]);
+
+    bilComo($this->admin)->get(route('panel.finanzas.cuentas'))->assertOk()
+        ->assertInertia(fn ($p) => $p->where('a_favor_clientes.total', '13000.00')->has('a_favor_clientes.clientes', 2));
+    // La página exige finanzas.ver: el técnico no la ve.
+    bilComo($this->tecnico)->get(route('panel.finanzas.cuentas'))->assertForbidden();
+});

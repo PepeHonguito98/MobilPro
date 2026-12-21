@@ -35,12 +35,12 @@ export default function BotonEnVivo() {
             href={route('panel.operaciones')}
             title={titulo}
             aria-label={titulo}
-            className="relative inline-flex h-10 items-center gap-2 rounded-lg border border-gray-200 px-2.5 text-sm font-medium text-gray-700 hover:bg-gray-100 lg:h-11 lg:px-3"
+            className="relative inline-flex h-10 shrink-0 items-center gap-2 rounded-lg border border-gray-200 px-2.5 text-sm font-medium text-gray-700 hover:bg-gray-100 lg:h-11 lg:px-3"
         >
             <Activity className="size-5 text-brand-500" aria-hidden />
             <span className="hidden sm:inline">En vivo</span>
             {c && (
-                <span className="inline-flex items-center gap-1 text-xs text-gray-500" aria-hidden>
+                <span className="hidden items-center gap-1 text-xs text-gray-500 sm:inline-flex" aria-hidden>
                     <span className="size-2 rounded-full bg-emerald-500" />
                     {c.conectados}
                 </span>

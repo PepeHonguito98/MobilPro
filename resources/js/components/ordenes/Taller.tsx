@@ -327,6 +327,7 @@ export function Repuestos({ orden }: { orden: OrdenDetalle }) {
     const [devolviendo, setDevolviendo] = useState<number | null>(null);
     const [dandoBaja, setDandoBaja] = useState<number | null>(null);
     const [confirmando, setConfirmando] = useState<number | null>(null);
+    const [pidiendo, setPidiendo] = useState(false);
     const confirmar = (id: number) => {
         setConfirmando(id);
         router.post(route('panel.ordenes.repuestos.confirmar', [orden.id, id]), {}, { preserveScroll: true, onFinish: () => setConfirmando(null) });
@@ -334,6 +335,8 @@ export function Repuestos({ orden }: { orden: OrdenDetalle }) {
     // Etapa 16A: usar y devolver repuestos exige "ordenes.trabajar".
     const trabaja = usePuede()('ordenes.trabajar');
     const habilitado = trabaja && ESTADOS_REPUESTOS.includes(orden.estado);
+    // Repuesto comprado que quedó en el inventario: lo carga a la orden quien hace de cajero (por ahora, los socios).
+    const puedeCargarCompra = usePuede()('compras.registrar') && ESTADOS_REPUESTOS.includes(orden.estado);
 
     return (
         <Tarjeta
@@ -341,9 +344,14 @@ export function Repuestos({ orden }: { orden: OrdenDetalle }) {
             titulo="Repuestos utilizados"
             acciones={
                 habilitado && (
-                    <button type="button" onClick={() => setAbierto(true)} className={botonPrimario}>
-                        + Usar repuesto
-                    </button>
+                    <span className="flex flex-wrap gap-2">
+                        <button type="button" onClick={() => setPidiendo(true)} className={botonSecundario}>
+                            Pedir repuesto
+                        </button>
+                        <button type="button" onClick={() => setAbierto(true)} className={botonPrimario}>
+                            + Usar repuesto
+                        </button>
+                    </span>
                 )
             }
         >
@@ -427,10 +435,125 @@ export function Repuestos({ orden }: { orden: OrdenDetalle }) {
                 </p>
             )}
             {orden.repuestos.some((r) => r.estado === 'usado') && <AvisoMargen margen={orden.margen?.vigente} className="mt-2" />}
+            {(orden.pedidos_compra ?? []).length > 0 && (
+                <div className="mt-3 border-t border-gray-100 pt-3">
+                    <p className="mb-1 text-xs font-semibold text-gray-600 uppercase">Pedidos para comprar</p>
+                    <ul className="space-y-1 text-sm">
+                        {(orden.pedidos_compra ?? []).map((p) => (
+                            <li key={p.id} className="flex flex-wrap justify-between gap-x-3">
+                                <span className="text-gray-800">
+                                    {p.cantidad} × {p.descripcion}
+                                </span>
+                                <span className={`text-xs ${p.estado === 'recibido' && !p.falta_cargar ? 'text-green-700' : 'text-amber-700'}`}>{p.texto}</span>
+                                {p.falta_cargar && puedeCargarCompra && (
+                                    <button
+                                        type="button"
+                                        onClick={() => router.post(route('panel.compras.ordenes.a_la_orden', p.falta_cargar!), {}, { preserveScroll: true })}
+                                        className={`${botonSecundario} px-2.5 py-1 text-xs`}
+                                    >
+                                        Cargar a la orden
+                                    </button>
+                                )}
+                            </li>
+                        ))}
+                    </ul>
+                </div>
+            )}
             {abierto && <UsarRepuesto orden={orden} onClose={() => setAbierto(false)} />}
+            {pidiendo && <PedirRepuesto orden={orden} onClose={() => setPidiendo(false)} />}
             {devolviendo !== null && <DevolverRepuesto orden={orden} repuestoId={devolviendo} onClose={() => setDevolviendo(null)} />}
             {dandoBaja !== null && <BajaRepuesto orden={orden} repuestoId={dandoBaja} onClose={() => setDandoBaja(null)} />}
         </Tarjeta>
+    );
+}
+
+/**
+ * Pide un repuesto para salir a comprar: del inventario (aunque no tenga stock) o escrito a mano. Queda en la lista de
+ * compras (Lista de compras) asociado a esta orden; no la pausa.
+ */
+function PedirRepuesto({ orden, onClose }: { orden: OrdenDetalle; onClose: () => void }) {
+    const { data, setData, post, processing, errors } = useForm<{
+        articulo_inventario_id: number | null;
+        descripcion: string;
+        cantidad: string;
+        nota: string;
+        orden_compra_id: string;
+    }>({ articulo_inventario_id: null, descripcion: '', cantidad: '1', nota: '', orden_compra_id: '' });
+    const enCurso = orden.compras_en_curso ?? [];
+    const [elegido, setElegido] = useState<string | null>(null);
+    const enviar = (e: FormEvent) => {
+        e.preventDefault();
+        post(route('panel.ordenes.pedir_repuesto', orden.id), { preserveScroll: true, onSuccess: onClose });
+    };
+    return (
+        <Modal abierto titulo="Pedir repuesto para comprar" onClose={onClose}>
+            <form onSubmit={enviar} className="space-y-3 text-sm">
+                <p className="text-gray-600">Queda en la lista de compras para esta orden, aunque no haya stock ni esté en el inventario.</p>
+                {elegido ? (
+                    <p className="flex flex-wrap items-center gap-2">
+                        <span className="font-medium text-gray-800">{elegido}</span>
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setElegido(null);
+                                setData('articulo_inventario_id', null);
+                            }}
+                            className="text-xs text-brand-600 hover:underline"
+                        >
+                            Cambiar
+                        </button>
+                    </p>
+                ) : (
+                    <>
+                        <BuscadorProducto
+                            tipo="articulo"
+                            permitirSinStock
+                            placeholder="Buscar en el inventario (opcional)…"
+                            onElegir={(p) => {
+                                setElegido(p.nombre);
+                                setData('articulo_inventario_id', p.id);
+                            }}
+                        />
+                        <Campo label="O escribí qué repuesto hace falta" error={errors.descripcion}>
+                            <input value={data.descripcion} onChange={(e) => setData('descripcion', e.target.value)} className={inputClase} maxLength={200} />
+                        </Campo>
+                    </>
+                )}
+                <div className="grid gap-3 sm:grid-cols-2">
+                    <Campo label="Cantidad" error={errors.cantidad}>
+                        <input
+                            inputMode="numeric"
+                            value={data.cantidad}
+                            onChange={(e) => setData('cantidad', e.target.value.replace(/\D/g, ''))}
+                            className={inputClase}
+                        />
+                    </Campo>
+                    <Campo label="Nota (opcional)" error={errors.nota}>
+                        <input value={data.nota} onChange={(e) => setData('nota', e.target.value)} className={inputClase} maxLength={500} placeholder="Ej.: el original" />
+                    </Campo>
+                </div>
+                {enCurso.length > 0 && (
+                    <Campo label="¿A qué lista?" error={(errors as Record<string, string | undefined>).orden_compra_id}>
+                        <select value={data.orden_compra_id} onChange={(e) => setData('orden_compra_id', e.target.value)} className={inputClase}>
+                            <option value="">La lista abierta (la próxima que se tome)</option>
+                            {enCurso.map((oc) => (
+                                <option key={oc.id} value={oc.id}>
+                                    {oc.numero} en curso{oc.tiene ? ` (la tiene ${oc.tiene})` : ''}
+                                </option>
+                            ))}
+                        </select>
+                    </Campo>
+                )}
+                <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                    <button type="button" onClick={onClose} className={botonSecundario}>
+                        Cancelar
+                    </button>
+                    <button type="submit" disabled={processing || (!data.articulo_inventario_id && data.descripcion.trim().length < 2)} className={botonPrimario}>
+                        Pedir
+                    </button>
+                </div>
+            </form>
+        </Modal>
     );
 }
 

@@ -131,8 +131,8 @@ export const navGrupos: NavGrupo[] = [
                 capacidad: "ventas.crear",
             },
             {
-                // Compra de mercadería a un proveedor (entra al stock; se paga o queda en Por pagar).
-                label: "Nueva compra",
+                // Lista de compras: lo que hay que salir a comprar (para el stock, una orden o un pedido).
+                label: "Lista de compras",
                 route: "panel.compras.create",
                 icon: <PackagePlus className="size-5" />,
                 inertia: true,
@@ -300,7 +300,7 @@ export const navGrupos: NavGrupo[] = [
             },
             {
                 // Plata que se aparta por cada módulo usado en una orden, para reponerlo.
-                label: "Módulos por reponer",
+                label: "Repuestos por reponer",
                 route: "panel.modulos",
                 icon: <PiggyBank className="size-6" />,
                 inertia: true,

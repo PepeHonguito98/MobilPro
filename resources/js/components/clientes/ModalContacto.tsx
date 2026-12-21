@@ -18,6 +18,8 @@ type Props = {
     esPrimero: boolean;
     tipos: Opcion[];
     onClose: () => void;
+    /** Otras rutas (p. ej., los contactos de un proveedor). Sin esto, las del cliente `clienteId`. */
+    urls?: { crear: string; editar: (contactoId: number) => string };
 };
 
 const editable = (c: Contacto | null, esPrimero: boolean): ContactoEditable =>
@@ -32,7 +34,7 @@ const editable = (c: Contacto | null, esPrimero: boolean): ContactoEditable =>
           }
         : contactoVacio(esPrimero);
 
-export default function ModalContacto({ abierto, clienteId, contacto, esPrimero, tipos, onClose }: Props) {
+export default function ModalContacto({ abierto, clienteId, contacto, esPrimero, tipos, onClose, urls }: Props) {
     const { data, setData, post, put, processing, errors, clearErrors } = useForm(editable(contacto, esPrimero));
 
     // Al abrir, el formulario arranca con el contacto elegido (o vacío).
@@ -48,9 +50,9 @@ export default function ModalContacto({ abierto, clienteId, contacto, esPrimero,
         e.preventDefault();
         const opciones = { preserveScroll: true, onSuccess: () => onClose() };
         if (contacto) {
-            put(route('panel.clientes.contactos.update', { cliente: clienteId, contacto: contacto.id }), opciones);
+            put(urls ? urls.editar(contacto.id) : route('panel.clientes.contactos.update', { cliente: clienteId, contacto: contacto.id }), opciones);
         } else {
-            post(route('panel.clientes.contactos.store', clienteId), opciones);
+            post(urls ? urls.crear : route('panel.clientes.contactos.store', clienteId), opciones);
         }
     };
 

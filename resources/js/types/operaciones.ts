@@ -168,6 +168,8 @@ export type TrabajoTecnicoOrden = {
     puede_cerrar_no: boolean;
     puede_falta_repuesto: boolean;
     puede_retomar: boolean;
+    /** Cerrar con control de calidad la orden que tomó otro técnico (null = no corresponde). */
+    cierre_con_control?: { tecnico: string | null; puede_quedarsela: boolean } | null;
     autorizada: boolean;
     material_faltante: string | null;
     cierre: { fecha: string; tecnico: string | null; trabajo: string | null } | null;
@@ -436,6 +438,18 @@ export type OrdenDetalle = OrdenFila & {
         /** Plata apartada para reponer el módulo (solo con «modulos.apartar»). */
         fondo?: 'por_apartar' | 'apartado' | 'repuesto' | 'revisar' | null;
     }[];
+    /** Repuestos pedidos desde la orden para salir a comprar, y en qué quedaron. */
+    pedidos_compra?: {
+        id: number;
+        descripcion: string;
+        cantidad: number;
+        estado: string;
+        texto: string;
+        /** Comprado pero quedó en el inventario: renglón de la orden de compra para «Cargar a la orden». */
+        falta_cargar?: number | null;
+    }[];
+    /** Órdenes de compra en curso, para sumarles lo que se pide (alguien ya salió a comprar). */
+    compras_en_curso?: { id: number; numero: string; tiene: string | null }[];
     pruebas: {
         id: number;
         prueba: string;

@@ -505,7 +505,7 @@ test('capturas de la novedad «Precios por proveedor»', async ({ sesion }) => {
         await page.getByLabel('Precio pactado $ (c/u)').locator('xpath=ancestor::li[1]').screenshot({ path: `${carpeta}/4.png` });
 
         // 4. Nueva compra: la línea pide el precio de venta (no se registra la compra).
-        await page.goto('/panel/compras/nueva');
+        await page.goto('/panel/compras/anotar');
         await page.getByRole('searchbox', { name: 'Buscar producto' }).fill('a22 5g');
         await page.getByRole('button', { name: /A22 5G/ }).filter({ hasText: 'Stock: 8' }).first().click();
         await expect(page.getByText('Precio de venta $')).toBeVisible();
@@ -533,6 +533,264 @@ test('capturas de la novedad «Cotizados en el taller»', async ({ sesion }) => 
         await limpiar(page);
         await espera.evaluate((el) => el.scrollIntoView());
         await espera.screenshot({ path: `${carpeta}/1.png` });
+    } finally {
+        await page.goto('/panel');
+        await elegirEntorno(page, null);
+    }
+});
+
+test('capturas de la novedad «Historial, cuenta de la compra y cierre con control»', async ({ sesion }) => {
+    test.setTimeout(120_000);
+    const carpeta = 'public/novedades/2027-01-historial-cuenta-cierre';
+    const { page } = await sesion('programador');
+    await page.setViewportSize({ width: 1366, height: 860 });
+
+    await page.goto('/panel');
+    await elegirEntorno(page, 'demo');
+    try {
+        // Solo navegación: no se confirma ninguna venta, compra ni orden.
+        // 1. Historial de ventas en Nueva venta.
+        await page.goto('/panel/ventas/nueva');
+        await page.getByRole('button', { name: 'Historial de ventas' }).click();
+        const panel = page.getByRole('dialog', { name: 'Historial de ventas' });
+        await expect(panel.getByRole('link').first()).toBeVisible();
+        await page.screenshot({ path: `${carpeta}/1.png` });
+        await page.keyboard.press('Escape');
+
+        // 2. Nueva compra: las cajitas de cuentas se capturan en la novedad «Ficha del proveedor…» (3.png).
+
+        // 3. Orden que tomó un técnico: el cierre pide el control de calidad y la reparación queda de ese técnico.
+        await page.goto('/panel/ordenes/11');
+        const aviso = page.getByText(/^La tomó /);
+        await expect(aviso).toBeVisible();
+        await expect(page.getByText('Control de calidad (obligatorio: es tu firma)')).toBeVisible();
+        await limpiar(page);
+        await aviso.evaluate((el) => { el.scrollIntoView({ block: 'start' }); window.scrollBy(0, -140); });
+        await page.screenshot({ path: `${carpeta}/3.png` });
+    } finally {
+        await page.goto('/panel');
+        await elegirEntorno(page, null);
+    }
+});
+
+test('capturas de la novedad «Ficha del proveedor y compras pagadas con varias cuentas»', async ({ sesion }) => {
+    test.setTimeout(120_000);
+    const carpeta = 'public/novedades/2027-01-ficha-proveedor';
+    const { page } = await sesion('programador');
+    await page.setViewportSize({ width: 1366, height: 860 });
+
+    await page.goto('/panel');
+    await elegirEntorno(page, 'demo');
+    try {
+        // Solo navegación: no se guarda ningún contacto ni compra.
+        // 1. La ficha de un proveedor con artículos.
+        await page.goto('/panel/proveedores/6');
+        await expect(page.getByRole('heading', { name: 'Contactos' })).toBeVisible();
+        await limpiar(page);
+        await page.screenshot({ path: `${carpeta}/1.png` });
+
+        // 2. Agregar un contacto (WhatsApp): se abre el formulario y se cierra sin guardar.
+        await page.getByRole('button', { name: 'Agregar contacto' }).click();
+        await expect(page.getByRole('heading', { name: 'Agregar contacto' })).toBeVisible();
+        await page.getByLabel('Tipo').selectOption('whatsapp');
+        await page.screenshot({ path: `${carpeta}/2.png` });
+        await page.keyboard.press('Escape');
+
+        // 3. Nueva compra pagada por transferencia desde dos cuentas.
+        await page.goto('/panel/compras/anotar');
+        await page.getByLabel('Importe total de la compra $').fill('150000');
+        await page.getByLabel('¿Se pagó en el momento?').selectOption('transferencia');
+        const cajitas = page.getByText('¿De qué cuentas salió?').locator('xpath=following-sibling::div[1]//button');
+        // Dos cuentas en pesos (la primera de la DEMO es en USDT).
+        const enPesos = cajitas.filter({ hasText: '$' });
+        await enPesos.nth(0).click();
+        await page.getByLabel(/^Salió de .* \$$/).first().fill('100000');
+        await enPesos.nth(1).click();
+        await expect(page.getByText(/^Pagado /)).toBeVisible();
+        await limpiar(page);
+        await page.getByText(/^Pagado /).evaluate((el) => { el.scrollIntoView({ block: 'end' }); window.scrollBy(0, 40); });
+        await page.screenshot({ path: `${carpeta}/3.png` });
+    } finally {
+        await page.goto('/panel');
+        await elegirEntorno(page, null);
+    }
+});
+
+test('capturas de la novedad «Todo entra en el celular»', async ({ sesion }) => {
+    test.setTimeout(120_000);
+    const carpeta = 'public/novedades/2027-01-pantallas-chicas';
+    const { page } = await sesion('programador');
+    await page.goto('/panel');
+    await elegirEntorno(page, 'demo');
+    try {
+        // Solo navegación: Nueva venta en el ancho de un celular.
+        await page.setViewportSize({ width: 360, height: 740 });
+        await page.goto('/panel/ventas/nueva');
+        await expect(page.getByRole('heading', { name: 'Nueva venta', level: 1 })).toBeVisible();
+        await page.screenshot({ path: `${carpeta}/1.png` });
+    } finally {
+        await page.setViewportSize({ width: 1366, height: 860 });
+        await page.goto('/panel');
+        await elegirEntorno(page, null);
+    }
+});
+
+test('capturas de la novedad «Lista de compras: órdenes de compra»', async ({ sesion }) => {
+    test.setTimeout(120_000);
+    const carpeta = 'public/novedades/2027-01-ordenes-compra';
+    const { page } = await sesion('programador');
+    await page.setViewportSize({ width: 1366, height: 860 });
+    await page.goto('/panel');
+    await elegirEntorno(page, 'demo');
+    try {
+        // Solo navegación: se abre el pedido y el modal, sin guardar nada.
+        // 1. Pedir un repuesto desde la orden (aunque no haya stock).
+        await page.goto('/panel/ordenes/11');
+        await page.getByRole('button', { name: 'Pedir repuesto' }).click();
+        await expect(page.getByRole('heading', { name: 'Pedir repuesto para comprar' })).toBeVisible();
+        await page.getByLabel('O escribí qué repuesto hace falta').fill('Flex de carga original');
+        await page.getByLabel('Nota (opcional)').fill('el original, no alternativo');
+        await limpiar(page);
+        await page.screenshot({ path: `${carpeta}/1.png` });
+        // El paso 2 de esa novedad usa la captura de la «Lista de compras» (su propia prueba, más abajo).
+    } finally {
+        await page.goto('/panel');
+        await elegirEntorno(page, null);
+    }
+});
+
+test('capturas de la novedad «Lista de compras»', async ({ sesion }) => {
+    test.setTimeout(120_000);
+    const carpeta = 'public/novedades/2027-01-lista-compras';
+    const { page } = await sesion('programador');
+    await page.setViewportSize({ width: 1366, height: 860 });
+    await page.goto('/panel');
+    await elegirEntorno(page, 'demo');
+    try {
+        // Solo navegación: se escribe un renglón sin agregarlo.
+        await page.goto('/panel/compras/nueva');
+        await expect(page.getByRole('heading', { name: 'Lista de compras', level: 1 }).last()).toBeVisible();
+        await page.getByLabel('Qué hay que comprar').fill('Pegamento B7000');
+        await limpiar(page);
+        await page.screenshot({ path: `${carpeta}/1.png` });
+    } finally {
+        await page.goto('/panel');
+        await elegirEntorno(page, null);
+    }
+});
+
+test('capturas de la novedad «Pedidos a la lista de compras y proveedores»', async ({ sesion }) => {
+    test.setTimeout(120_000);
+    const carpeta = 'public/novedades/2027-01-lista-vigente';
+    const { page } = await sesion('programador');
+    await page.setViewportSize({ width: 1366, height: 860 });
+    await page.goto('/panel');
+    await elegirEntorno(page, 'demo');
+    try {
+        // 1. Proveedores con número, ubicación y categoría (solo navegación).
+        await page.goto('/panel/proveedores');
+        await expect(page.getByRole('columnheader', { name: 'Categoría' })).toBeVisible();
+        await limpiar(page);
+        await page.screenshot({ path: `${carpeta}/1.png` });
+
+        // 2. Nuevo pedido: la casilla de la lista de compras (no se confirma nada).
+        await page.goto('/panel/ventas/nueva?modo=pedido');
+        await expect(page.getByText('Agregar lo que falta a la lista de compras')).toBeVisible();
+        await limpiar(page);
+        await page.screenshot({ path: `${carpeta}/2.png` });
+    } finally {
+        await page.goto('/panel');
+        await elegirEntorno(page, null);
+    }
+});
+
+test('capturas de la novedad «Historial de compras y pedidos sin venta»', async ({ sesion }) => {
+    test.setTimeout(120_000);
+    const carpeta = 'public/novedades/2027-01-historial-compras';
+    const { page } = await sesion('programador');
+    await page.setViewportSize({ width: 1366, height: 860 });
+    await page.goto('/panel');
+    await elegirEntorno(page, 'demo');
+    try {
+        // 1. Lista de compras con el botón «Historial» (solo navegación).
+        await page.goto('/panel/compras/nueva');
+        await expect(page.getByRole('link', { name: 'Historial', exact: true })).toBeVisible();
+        await limpiar(page);
+        await page.screenshot({ path: `${carpeta}/1.png` });
+
+        // 2. Pedidos con el filtro «Sin venta».
+        await page.goto('/panel/pedidos?estado=sin_venta');
+        await expect(page.getByRole('button', { name: 'Sin venta' })).toBeVisible();
+        await limpiar(page);
+        await page.screenshot({ path: `${carpeta}/2.png` });
+    } finally {
+        await page.goto('/panel');
+        await elegirEntorno(page, null);
+    }
+});
+
+/** Enciende o apaga el MODO AVATAR de la cuenta (preferencia propia). */
+async function modoAvatar(page: Page, activo: boolean): Promise<void> {
+    const estado = await page.evaluate(async (activo) => {
+        const token = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') ?? '';
+        const r = await fetch('/panel/preferencias/avatar', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json', Accept: 'text/html', 'X-CSRF-TOKEN': token },
+            body: JSON.stringify({ activo }),
+            credentials: 'same-origin',
+            redirect: 'manual',
+        });
+        return r.type === 'opaqueredirect' ? 200 : r.status;
+    }, activo);
+    expect(estado).toBe(200);
+}
+
+test('capturas de la novedad «Eliminar usuarios en MODO AVATAR»', async ({ sesion }) => {
+    test.setTimeout(120_000);
+    const carpeta = 'public/novedades/2027-01-eliminar-usuarios';
+    const { page } = await sesion('programador');
+    await page.setViewportSize({ width: 1366, height: 860 });
+    await page.goto('/panel');
+    await elegirEntorno(page, 'demo');
+    // Después de cambiar la base se recarga: con la pestaña vieja el servidor rechaza el pedido (409).
+    await page.goto('/panel');
+    await modoAvatar(page, true);
+    try {
+        // Solo se abre la ventana de «Eliminar»: no se elimina nada.
+        await page.goto('/panel/usuarios');
+        const fila = page
+            .locator('li')
+            .filter({ hasText: 'E2E' })
+            .filter({ has: page.getByRole('button', { name: 'Eliminar' }) })
+            .first();
+        await fila.getByRole('button', { name: 'Eliminar' }).click();
+        await expect(page.getByText('Pasar sus registros a', { exact: false })).toBeVisible();
+        await expect(page.getByText('Revisando sus registros…')).toHaveCount(0);
+        await limpiar(page);
+        await page.screenshot({ path: `${carpeta}/1.png` });
+        await page.getByRole('button', { name: 'Cancelar' }).click();
+    } finally {
+        await page.goto('/panel');
+        await modoAvatar(page, false);
+        await page.goto('/panel');
+        await elegirEntorno(page, null);
+    }
+});
+
+test('capturas de la novedad «Plata a favor de clientes en Cuentas»', async ({ sesion }) => {
+    test.setTimeout(120_000);
+    const carpeta = 'public/novedades/2027-01-plata-clientes';
+    const { page } = await sesion('programador');
+    await page.setViewportSize({ width: 1366, height: 860 });
+    await page.goto('/panel');
+    await elegirEntorno(page, 'demo');
+    try {
+        // Solo navegación: la DEMO tiene un cliente ficticio con plata a favor.
+        await page.goto('/panel/finanzas/cuentas');
+        const tarjeta = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Plata a favor de clientes' }) });
+        await expect(tarjeta).toBeVisible();
+        await limpiar(page);
+        await tarjeta.screenshot({ path: `${carpeta}/1.png` });
     } finally {
         await page.goto('/panel');
         await elegirEntorno(page, null);

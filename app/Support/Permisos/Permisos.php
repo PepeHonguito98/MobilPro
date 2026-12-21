@@ -55,6 +55,7 @@ final class Permisos
         'ordenes.tomar' => ['Órdenes', 'editar', 'Tomar y liberar trabajos disponibles (y recibir órdenes asignadas)'],
         // Correcciones funcionales: checklist de control de calidad (primer o segundo control).
         'ordenes.control_calidad' => ['Órdenes', 'editar', 'Registrar el control de calidad (checklist) de una orden reparada'],
+        'ordenes.reparacion_propia' => ['Órdenes', 'editar', 'Quedarse con la reparación al cerrar con control de calidad la orden de otro técnico'],
         // Etapa 18: órdenes pactadas (fecha pactada, prioridad, posición, responsable).
         'ordenes.pactar' => ['Órdenes', 'editar', 'Cambiar el pacto de una orden y resolver solicitudes de cambio'],
         'ordenes.solicitar_cambio' => ['Órdenes', 'crear', 'Pedir cambios de prioridad, posición o fecha pactada'],
@@ -145,7 +146,7 @@ final class Permisos
             'ordenes.editar', 'ordenes.trabajar', 'ordenes.tomar', 'ordenes.asignar', 'ordenes.supervisar', 'solicitudes.resolver',
             'caja.retirar', 'caja.cerrar', 'caja.supervisar', 'tesoreria.retiro_desconocida', 'divisas.ver', 'divisas.editar',
             'inventario.costos', 'inventario.recuento', 'inventario.contar', 'inventario.valores', 'inventario.eliminar', 'faltantes.gestionar', 'modulos.apartar', 'personal.gestionar', 'clini.usar',
-            'compras.registrar',
+            'compras.registrar', 'ordenes.control_calidad', 'ordenes.reparacion_propia',
         ]],
         'vendedor' => ['Vendedor', 'Ventas, clientes, recepción de órdenes y cotizaciones.', [
             'clientes.ver', 'clientes.crear', 'clientes.editar', 'cuentas.ver', 'cuentas.cobrar',

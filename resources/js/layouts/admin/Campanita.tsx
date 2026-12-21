@@ -14,6 +14,7 @@ import { marcarLeida, marcarTodasLeidas } from '@/lib/notificaciones';
 import { usePuede } from '@/lib/permisos';
 import { escucharNotificaciones, iniciarPresencia, publicarNotificaciones } from '@/lib/presencia';
 import { configurarSonido, prepararSonido } from '@/lib/sonido';
+import { destinoNotificacion } from '@/types/notificaciones';
 import type { Notificacion } from '@/types/notificaciones';
 
 export default function Campanita() {
@@ -22,6 +23,7 @@ export default function Campanita() {
     const [lista, setLista] = useState<Notificacion[] | null>(null);
     const [error, setError] = useState(false);
     const verOrdenes = usePuede()('ordenes.ver');
+    const puedeCompras = usePuede()('compras.registrar');
 
     const { sonido } = usePage().props;
 
@@ -108,7 +110,7 @@ export default function Campanita() {
                             lista?.map((n) => (
                                 <li key={n.id}>
                                     <Link
-                                        href={route('panel.ordenes.show', n.orden_id)}
+                                        href={destinoNotificacion(n, puedeCompras)}
                                         onClick={() => {
                                             setAbierta(false);
                                             if (!n.leida) void marcarLeida(n.id);

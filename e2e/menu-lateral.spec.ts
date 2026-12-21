@@ -29,7 +29,7 @@ const ORDEN = [
     'Caja',
     'Cuentas',
     'Por pagar',
-    'Módulos por reponer',
+    'Repuestos por reponer',
     'Proveedores',
     'Divisas',
     'Historial de ventas',

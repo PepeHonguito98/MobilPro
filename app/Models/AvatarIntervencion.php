@@ -38,6 +38,7 @@ class AvatarIntervencion extends Model
         'conteo_deshacer' => 'Conteo de recuento deshecho',
         'recuento_eliminar' => 'Eliminación de recuento de stock',
         'proveedor_eliminar' => 'Eliminación de proveedor',
+        'usuario_eliminar' => 'Eliminación de usuario',
         'persona_eliminar' => 'Eliminación de una persona del personal',
         'horas_editar' => 'Modificación de horas trabajadas',
         'horas_eliminar' => 'Eliminación de horas trabajadas',

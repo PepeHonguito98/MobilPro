@@ -5,10 +5,12 @@ namespace App\Support\Ordenes;
 use App\Models\Cliente;
 use App\Models\ClienteContacto;
 use App\Models\ClienteMovimiento;
+use App\Models\Faltante;
 use App\Models\InventarioMovimiento;
 use App\Models\MedioPago;
 use App\Models\OrdenAsignacion;
 use App\Models\OrdenCambio;
+use App\Models\OrdenCompraItem;
 use App\Models\OrdenCosto;
 use App\Models\OrdenCotizacion;
 use App\Models\OrdenNota;
@@ -26,9 +28,11 @@ use App\Support\Clientes\Contactos;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
 use App\Support\Clientes\Telefonos;
+use App\Support\Compras\OrdenesCompra;
 use App\Support\Esquema\Correcciones;
 use App\Support\Esquema\Etapa22;
 use App\Support\Esquema\MejorasOrdenes;
+use App\Support\Esquema\OrdenesCompra as OrdenesCompraEsquema;
 use App\Support\Esquema\P01Complemento;
 use App\Support\Esquema\P01v3;
 use App\Support\Finanzas\Costos;
@@ -189,6 +193,10 @@ final class FichaOrden
                 // Complemento P01: proveedor del repuesto (null si no se indicó o la base no tiene la migración).
                 'proveedor' => $r->getAttribute('proveedor_id') ? $r->proveedor?->nombre : null,
             ])->values(),
+            // Repuestos pedidos desde la orden para salir a comprar (la lista de compras).
+            'pedidos_compra' => self::pedidosCompra($orden),
+            // Órdenes de compra en curso, para sumarles lo que se pide (alguien ya salió a comprar).
+            'compras_en_curso' => OrdenesCompra::enCurso(),
             'pruebas' => $orden->pruebas->map(fn ($p) => [
                 'id' => $p->id, 'prueba' => $p->prueba, 'resultado' => $p->resultado, 'resultado_texto' => OrdenPrueba::RESULTADOS[$p->resultado],
                 'observacion' => $p->observacion, 'usuario' => $p->usuario?->name, 'fecha' => $p->fecha->setTimezone(CuentaCorriente::ZONA)->format('d/m/Y H:i'),
@@ -434,5 +442,41 @@ final class FichaOrden
                     ->map(fn (User $u) => ['valor' => (string) $u->id, 'texto' => $u->name.' · nivel '.Jerarquia::nivel($u)])->values()->all()
                 : [],
         ];
+    }
+
+    /**
+     * Repuestos pedidos para esta orden en la lista de compras y en qué quedaron: en la lista, en curso (con su orden
+     * de compra), comprado o no conseguido (vuelve a la lista). Los descartados no se muestran.
+     *
+     * @return list<array{id: int, descripcion: string, cantidad: int, estado: string, texto: string}>
+     */
+    private static function pedidosCompra(OrdenReparacion $orden): array
+    {
+        if (! MejorasOrdenes::migrada()) {
+            return [];
+        }
+        $faltantes = Faltante::query()->where('orden_id', $orden->id)->where('estado', '!=', 'descartado')->orderBy('id')->get();
+        $ultimos = OrdenesCompraEsquema::migrada() && $faltantes->isNotEmpty()
+            ? OrdenCompraItem::query()->with('ordenCompra:id,numero')->whereIn('faltante_id', $faltantes->pluck('id'))->orderBy('id')->get()->keyBy('faltante_id')
+            : collect();
+
+        return $faltantes->map(function (Faltante $f) use ($ultimos) {
+            $item = $ultimos->get($f->id);
+            $oc = $item?->ordenCompra?->numero;
+            // Comprado: si quedó en el inventario (y no en la orden), falta cargarlo a la orden.
+            $enInventario = $f->estado === 'recibido' && $item?->resultado === 'comprado' && $item->destino === 'inventario';
+            $texto = match (true) {
+                $enInventario => 'Comprado, quedó en el inventario'.($oc ? " ({$oc})" : '').': falta cargarlo a la orden',
+                $f->estado === 'recibido' && $item?->destino === 'orden' => 'Comprado y cargado en la orden'.($oc ? " ({$oc})" : ''),
+                $f->estado === 'recibido' => 'Comprado'.($oc ? " ({$oc})" : ''),
+                $f->estado === 'pedido' => 'Salieron a comprarlo'.($oc ? " ({$oc})" : ''),
+                $item?->resultado === 'no_comprado' => "No se consiguió en {$oc}: sigue en la lista de compras",
+                default => 'En la lista de compras',
+            };
+
+            return ['id' => $f->id, 'descripcion' => $f->descripcion, 'cantidad' => $f->cantidad, 'estado' => $f->estado, 'texto' => $texto,
+                // Renglón de la orden de compra para «Cargar a la orden» (solo si quedó en el inventario).
+                'falta_cargar' => $enInventario ? $item->id : null];
+        })->values()->all();
     }
 }

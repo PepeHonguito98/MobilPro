@@ -45,6 +45,8 @@ final class PreparadorDemo
         'dispositivo_codigos',
         'compatibilidad_lotes',
         'proveedores',
+        // Ficha del proveedor: sus contactos (2027_01_09).
+        'proveedor_contactos',
         'proveedor_gastos',
         'articulos_inventario',
         'articulo_fotos',

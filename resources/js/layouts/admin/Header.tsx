@@ -27,21 +27,23 @@ type Props = {
 
 export default function Header({ title, mobileOpen, onToggleSidebar }: Props) {
     return (
-        <header className="sticky top-0 z-30 flex w-full items-center justify-between gap-2 border-b sm:gap-4 border-gray-200 bg-white px-4 py-3 lg:px-6 lg:py-4">
-            <div className="flex min-w-0 items-center gap-4">
+        <header className="sticky top-0 z-30 flex w-full items-center justify-between gap-2 border-b border-gray-200 bg-white px-3 py-3 sm:gap-4 sm:px-4 lg:px-6 lg:py-4">
+            <div className="flex min-w-0 items-center gap-2 sm:gap-4">
                 <button
                     type="button"
                     onClick={onToggleSidebar}
                     aria-label="Abrir o cerrar el menú"
-                    className="flex size-10 items-center justify-center rounded-lg border border-gray-200 text-gray-500 hover:bg-gray-100 lg:size-11"
+                    className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-gray-200 text-gray-500 hover:bg-gray-100 lg:size-11"
                 >
                     {mobileOpen ? <XIcon className="size-6" /> : <MenuIcon className="size-6" />}
                 </button>
 
-                <h1 className="truncate text-lg font-semibold text-gray-800">{title}</h1>
+                <h1 className="truncate text-base font-semibold text-gray-800 sm:text-lg" title={title}>
+                    {title}
+                </h1>
             </div>
 
-            <div className="flex shrink-0 items-center gap-1.5 sm:gap-3">
+            <div className="flex shrink-0 items-center gap-1 sm:gap-3">
                 <IndicadorAvatar />
                 <RelojNegocio />
                 <BotonTema />

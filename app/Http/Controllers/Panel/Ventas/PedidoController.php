@@ -14,6 +14,8 @@ use App\Support\Clientes\Billetera;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
 use App\Support\Clientes\Excedente;
+use App\Support\Compras\OrdenesCompra;
+use App\Support\Esquema\OrdenesCompra as EsquemaOrdenesCompra;
 use App\Support\Finanzas\Transferencias;
 use App\Support\Inventario\AltaArticulo;
 use App\Support\Inventario\Stock;
@@ -23,6 +25,8 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Attributes\Controllers\Middleware;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -35,15 +39,20 @@ use Inertia\Response;
 #[Middleware('verified')]
 class PedidoController extends Controller
 {
+    /** Filtro del listado: los pedidos que no se transformaron en venta (abiertos y cancelados). */
+    private const SIN_VENTA = 'sin_venta';
+
     public function index(Request $request): Response
     {
         Pedidos::exigir();
         $filtros = [
             'buscar' => trim((string) $request->query('buscar', '')),
-            'estado' => array_key_exists((string) $request->query('estado'), Pedido::ESTADOS) ? (string) $request->query('estado') : '',
+            // «sin_venta»: los que no se transformaron en venta (abiertos y cancelados).
+            'estado' => array_key_exists((string) $request->query('estado'), Pedido::ESTADOS) || $request->query('estado') === self::SIN_VENTA ? (string) $request->query('estado') : '',
         ];
         $pedidos = Pedido::query()->with(['cliente:id,nombre,apellido,deleted_at', 'items', 'usuario:id,name', 'venta:id,numero'])
-            ->when($filtros['estado'] !== '', fn ($q) => $q->where('estado', $filtros['estado']))
+            ->when($filtros['estado'] === self::SIN_VENTA, fn ($q) => $q->whereIn('estado', ['abierto', 'cancelado']))
+            ->when($filtros['estado'] !== '' && $filtros['estado'] !== self::SIN_VENTA, fn ($q) => $q->where('estado', $filtros['estado']))
             ->when($filtros['buscar'] !== '', function ($q) use ($filtros) {
                 $like = Normalizador::contiene($filtros['buscar']);
                 $q->where(fn ($q) => $q->whereRaw('LOWER(numero) LIKE ? ESCAPE \'!\'', [$like])
@@ -60,6 +69,12 @@ class PedidoController extends Controller
                 'items' => $p->items->map(fn (PedidoItem $i) => "{$i->cantidad} × {$i->descripcion}")->join(', '),
                 'total' => Pedidos::total($p), 'senia' => $senias[$p->id]['pagado'] ?? '0.00',
                 'estado' => $p->estado, 'situacion' => Pedidos::situacion($p), 'venta' => $p->venta?->numero, 'usuario' => $p->usuario?->name,
+                // Días que lleva (abierto) o que llevó hasta cancelarse; fecha y motivo de la cancelación.
+                // Días de calendario: «fecha» se guarda en hora local; «cerrado_at» y now(), en UTC.
+                'dias' => (int) Carbon::parse($p->fecha->format('Y-m-d'))->diffInDays(Carbon::parse(
+                    ($p->estado === 'cancelado' && $p->cerrado_at ? $p->cerrado_at->copy() : now())->timezone(CuentaCorriente::ZONA)->format('Y-m-d'))),
+                'cerrado' => $p->estado === 'cancelado' ? $p->cerrado_at?->timezone(CuentaCorriente::ZONA)->format('d/m/Y H:i') : null,
+                'motivo' => $p->estado === 'cancelado' ? $p->motivo_cancelacion : null,
             ]),
             'filtros' => $filtros,
             'estados' => Pedido::ESTADOS,
@@ -78,16 +93,27 @@ class PedidoController extends Controller
             'lineas.*.precio' => ['nullable', 'regex:/^\d{1,12}\.\d{2}$/'],
             'lineas.*.proveedor_id' => ['nullable', 'integer', 'min:1'],
             'observaciones' => ['nullable', 'string', 'max:2000'],
+            // Lo que falta va a la lista de compras (abierta o a una orden de compra en curso).
+            'a_la_lista' => ['boolean'],
+            'orden_compra_id' => ['nullable', 'integer'],
         ], ['cliente_id.required' => 'Un pedido necesita el cliente.', 'lineas.required' => 'Agregá al menos un artículo.', 'lineas.min' => 'Agregá al menos un artículo.']);
         if (($datos['pagos'] ?? []) !== [] && ! $request->user()->can('ventas.cobrar')) {
             abort(403);
         }
         Transferencias::exigirEleccion($datos['pagos'] ?? []);
-        $pedido = Pedidos::crear($datos, $request->user());
+        $aLaLista = ! empty($datos['a_la_lista']) && EsquemaOrdenesCompra::listaCompras();
+        $ordenCompraId = ! empty($datos['orden_compra_id']) ? (int) $datos['orden_compra_id'] : null;
+        unset($datos['a_la_lista'], $datos['orden_compra_id']);
+        [$pedido, $agregados] = DB::transaction(function () use ($datos, $request, $aLaLista, $ordenCompraId) {
+            $pedido = Pedidos::crear($datos, $request->user());
+
+            return [$pedido, $aLaLista ? OrdenesCompra::desdePedido($pedido, $request->user(), $ordenCompraId, true) : 0];
+        });
         $senia = Pedidos::senado($pedido);
 
         return redirect()->route('panel.pedidos.show', $pedido)->with('success', "Pedido {$pedido->numero} creado"
-            .(Dinero::esPositivo($senia) ? ' con '.Dinero::formatear($senia).' de seña (entró a la caja y queda a favor del cliente).' : ' sin seña.'));
+            .(Dinero::esPositivo($senia) ? ' con '.Dinero::formatear($senia).' de seña (entró a la caja y queda a favor del cliente).' : ' sin seña.')
+            .($agregados > 0 ? ' Lo que falta quedó en la lista de compras.' : ''));
     }
 
     public function show(Request $request, Pedido $pedido): Response
@@ -130,7 +156,10 @@ class PedidoController extends Controller
                 'entregar' => $usuario->can('ventas.crear'),
                 'cancelar' => $usuario->can('ventas.anular'),
                 'comprar' => $usuario->can('compras.registrar'),
+                // Mandar lo que falta a la lista de compras: quien registra compras o quien crea pedidos.
+                'a_la_lista' => EsquemaOrdenesCompra::listaCompras() && ($usuario->can('compras.registrar') || $usuario->can('ventas.crear')),
             ],
+            'compras_en_curso' => OrdenesCompra::enCurso(),
         ]);
     }
 

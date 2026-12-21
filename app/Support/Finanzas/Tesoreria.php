@@ -232,6 +232,53 @@ final class Tesoreria
     }
 
     /**
+     * Compra pagada en el momento desde varias cuentas: cada línea es un pago al proveedor desde su cuenta (en pesos con
+     * `importe`; en divisa con `importe_moneda` y `cotizacion`), aplicado a la compra. La suma en pesos no puede superar
+     * el total; lo que no cubre queda en Por pagar.
+     *
+     * @param  list<array<string, mixed>>  $pagos
+     */
+    private static function pagosDeVariasCuentas(Proveedor $p, ProveedorMovimiento $compra, string $total, array $pagos, ?string $fecha, User $u): void
+    {
+        if (count($pagos) > 10) {
+            throw ValidationException::withMessages(['pagos' => 'Como máximo 10 cuentas por pago.']);
+        }
+        $lineas = [];
+        $suma = '0.00';
+        foreach ($pagos as $i => $l) {
+            $cuenta = CuentaFinanciera::query()->where('activa', true)->find((int) ($l['cuenta_financiera_id'] ?? 0))
+                ?? throw ValidationException::withMessages(["pagos.{$i}.cuenta_financiera_id" => 'Elegí una cuenta activa.']);
+            if (in_array($cuenta->id, array_column($lineas, 'cuenta'), true)) {
+                throw ValidationException::withMessages(["pagos.{$i}.cuenta_financiera_id" => "La cuenta {$cuenta->nombre} está dos veces."]);
+            }
+            if (Cuentas::enDivisa($cuenta)) {
+                $cantidad = Dinero::desdeEntrada($l['importe_moneda'] ?? null);
+                $cotizacion = Dinero::desdeEntrada($l['cotizacion'] ?? null);
+                if ($cantidad === null || ! Dinero::esPositivo($cantidad) || $cotizacion === null || ! Dinero::esPositivo($cotizacion)) {
+                    throw ValidationException::withMessages(["pagos.{$i}.importe_moneda" => "Indicá cuánto salió de {$cuenta->nombre} en {$cuenta->moneda} y la cotización."]);
+                }
+                $pesos = Dinero::multiplicar($cantidad, $cotizacion);
+                $lineas[] = ['cuenta' => $cuenta->id, 'datos' => ['importe_moneda' => $cantidad, 'cotizacion' => $cotizacion]];
+            } else {
+                $pesos = Dinero::desdeEntrada($l['importe'] ?? null);
+                if ($pesos === null || ! Dinero::esPositivo($pesos)) {
+                    throw ValidationException::withMessages(["pagos.{$i}.importe" => "Indicá cuánto salió de {$cuenta->nombre}."]);
+                }
+                $lineas[] = ['cuenta' => $cuenta->id, 'datos' => ['importe' => $pesos]];
+            }
+            $suma = Dinero::sumar($suma, $pesos);
+        }
+        if (Dinero::comparar($suma, $total) > 0) {
+            throw ValidationException::withMessages(['pagos' => 'Lo pagado ('.Dinero::formatear($suma).') supera el total de la compra ('.Dinero::formatear($total).').']);
+        }
+        $descripcion = 'Pago de la compra'.($compra->comprobante_numero ? " {$compra->comprobante_numero}" : '');
+        foreach ($lineas as $l) {
+            self::movimientoProveedor($p, ['tipo' => 'pago', 'importe' => $l['datos']['importe'] ?? '0', 'fecha' => $fecha, 'descripcion' => $descripcion,
+                'cuenta_financiera_id' => $l['cuenta'], 'compra_id' => $compra->id] + $l['datos'], $u);
+        }
+    }
+
+    /**
      * Pago (gasto o compra) desde la cuenta elegida: usa el medio de la cuenta y, si es en divisa, la cantidad y la
      * cotización; el importe en pesos (para categorías, deudas, informes y contabilidad) resulta de las dos. Sin cuenta
      * elegida, los datos quedan igual.
@@ -389,11 +436,20 @@ final class Tesoreria
                 $elegidas = array_key_exists('imputaciones', $d) && is_array($d['imputaciones']) && $d['imputaciones'] !== [] ? $d['imputaciones'] : null;
                 Compras::imputar($m, $elegidas, $u);
             }
-            if ($pagarAhora !== null) {
+            if ($pagarAhora !== null && ! $conCaja && is_array($d['pagos'] ?? null) && $d['pagos'] !== []) {
+                // Varias cuentas para un mismo pago: un pago por cuenta, cada uno aplicado a esta compra.
+                self::pagosDeVariasCuentas($p, $m, $importe, array_values($d['pagos']), $d['fecha'] ?? null, $u);
+            } elseif ($pagarAhora !== null) {
                 // Un único pago, imputado a esta compra: un solo movimiento de proveedor y uno de caja.
+                // Sale de la cuenta elegida (o de la cuenta por defecto del medio). Desde una cuenta en divisa, el pago es la
+                // cantidad por la cotización: se aplica a esta compra hasta lo que le falta; si no alcanza, el resto queda en
+                // Por pagar, y si sobra, a cuenta del proveedor.
+                $cuentaPago = ! $conCaja && ($d['cuenta_financiera_id'] ?? null) !== null && $d['cuenta_financiera_id'] !== '' ? (int) $d['cuenta_financiera_id'] : null;
+                $enDivisa = $cuentaPago !== null && ($c = CuentaFinanciera::query()->find($cuentaPago)) !== null && Cuentas::enDivisa($c);
                 $pago = self::movimientoProveedor($p, ['tipo' => 'pago', 'importe' => $importe, 'medio' => $pagarAhora, 'fecha' => $conCaja ? null : ($d['fecha'] ?? null),
                     'descripcion' => 'Pago de la compra'.($m->comprobante_numero ? " {$m->comprobante_numero}" : '').($conCaja ? ' con la caja del día' : ''),
-                    'imputaciones' => [['compra_id' => $m->id, 'importe' => $importe]]], $u);
+                    'cuenta_financiera_id' => $cuentaPago, 'importe_moneda' => $d['importe_moneda'] ?? null, 'cotizacion' => $d['cotizacion'] ?? null]
+                    + ($enDivisa ? ['compra_id' => $m->id] : ['imputaciones' => [['compra_id' => $m->id, 'importe' => $importe]]]), $u);
                 unset($pago);
             }
 

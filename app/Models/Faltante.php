@@ -41,4 +41,10 @@ class Faltante extends Model
     {
         return $this->belongsTo(User::class, 'user_id');
     }
+
+    /** Renglón del pedido de cliente para el que se compra (lista de compras). */
+    public function pedidoItem(): BelongsTo
+    {
+        return $this->belongsTo(PedidoItem::class, 'pedido_item_id');
+    }
 }

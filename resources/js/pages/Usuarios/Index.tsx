@@ -15,9 +15,9 @@
  * modifica; solo él asigna "Admin programador".
  */
 import { Link, router, useForm, usePage } from '@inertiajs/react';
-import { Check, KeyRound, LogOut, Mail, Pencil, Plus, Power, Settings2, ShieldCheck } from 'lucide-react';
+import { Check, KeyRound, LogOut, Mail, Pencil, Plus, Power, Settings2, ShieldCheck, Trash2 } from 'lucide-react';
 import type { FormEvent } from 'react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { route } from 'ziggy-js';
 import { AvisoExito, Campo, Modal, ModalConfirmar, botonPeligro, botonPrimario, botonSecundario, inputClase } from '@/components/clientes/ui';
 import Seccion from '@/components/ui/Seccion';
@@ -27,6 +27,8 @@ type Usuario = {
     id: number;
     nombre: string;
     email: string;
+    /** WhatsApp (+549…), para mandarle la lista de compras; false si la base todavía no tiene la columna. */
+    whatsapp?: string | false | null;
     rol: string | null;
     activo: boolean;
     verificado: boolean;
@@ -94,6 +96,9 @@ export default function Index({
     const [cerrando, setCerrando] = useState<Usuario | null>(null);
     const [procesando, setProcesando] = useState(false);
     const [ajustandoNivel, setAjustandoNivel] = useState<Usuario | null>(null);
+    // MODO AVATAR: eliminar cuentas (por ejemplo, las de pruebas viejas); sus registros pasan a otra cuenta.
+    const avatarActivo = Boolean(usePage().props.avatar?.activo);
+    const [eliminando, setEliminando] = useState<Usuario | null>(null);
 
     const nombreRol = (clave: string | null) => roles.find((r) => r.clave === clave)?.nombre ?? null;
     const nombreUsuario = (id: number | null) => usuarios.find((u) => u.id === id)?.nombre ?? `#${id}`;
@@ -253,6 +258,16 @@ export default function Index({
                                                 Activar
                                             </button>
                                         ))}
+                                    {avatarActivo && u.gestionable && (
+                                        <button
+                                            type="button"
+                                            onClick={() => setEliminando(u)}
+                                            className={`${botonSecundario} text-red-600 hover:bg-red-50`}
+                                        >
+                                            <Trash2 className="size-4" aria-hidden="true" />
+                                            Eliminar
+                                        </button>
+                                    )}
                                 </div>
                             </div>
                         </li>
@@ -298,6 +313,13 @@ export default function Index({
                 />
             )}
             {desactivando && <ModalDesactivar usuario={desactivando} onClose={() => setDesactivando(null)} />}
+            {eliminando && (
+                <ModalEliminar
+                    usuario={eliminando}
+                    destinos={usuarios.filter((x) => x.id !== eliminando.id && x.activo)}
+                    onClose={() => setEliminando(null)}
+                />
+            )}
             {ajustandoNivel && (
                 <ModalNivel
                     usuario={ajustandoNivel}
@@ -487,7 +509,7 @@ function ModalEditar({
     individuales: PermisoIndividual[];
     onClose: () => void;
 }) {
-    const { data, setData, put, processing, errors } = useForm({ nombre: usuario.nombre, email: usuario.email, rol: usuario.rol ?? '' });
+    const { data, setData, put, processing, errors } = useForm({ nombre: usuario.nombre, email: usuario.email, rol: usuario.rol ?? '', whatsapp: usuario.whatsapp || '' });
     const [cambiandoPermiso, setCambiandoPermiso] = useState<string | null>(null);
     const rolFijo = usuario.yo || usuario.protegido;
     const enviar = (e: FormEvent) => {
@@ -512,6 +534,18 @@ function ModalEditar({
                 <Campo label="Email" error={errors.email} ayuda="Si cambia, la persona tiene que confirmar el email nuevo.">
                     <input type="email" value={data.email} onChange={(e) => setData('email', e.target.value)} className={inputClase} />
                 </Campo>
+                {usuario.whatsapp !== false && (
+                    <Campo label="WhatsApp (opcional)" error={errors.whatsapp} ayuda="Celular con código de área. Sirve para mandarle la lista de compras.">
+                        <input
+                            type="tel"
+                            inputMode="tel"
+                            value={data.whatsapp}
+                            onChange={(e) => setData('whatsapp', e.target.value)}
+                            className={inputClase}
+                            placeholder="Ej.: 261 635-0112"
+                        />
+                    </Campo>
+                )}
                 <Campo
                     label="Rol"
                     error={errors.rol}
@@ -592,6 +626,96 @@ function ModalDesactivar({ usuario, onClose }: { usuario: Usuario; onClose: () =
                     </button>
                     <button type="submit" disabled={processing} className={botonPeligro}>
                         {processing ? 'Desactivando…' : 'Desactivar'}
+                    </button>
+                </div>
+            </form>
+        </Modal>
+    );
+}
+
+// ------------------------------------------------------------------ Eliminar (MODO AVATAR)
+
+type Uso = { tabla: string; columna: string; cantidad: number; regla: 'pasar' | 'nulo' | 'borrar'; texto: string };
+const BASES: Record<string, string> = { produccion: 'Base real', demo: 'DEMO', prueba: 'PRUEBA' };
+
+function ModalEliminar({ usuario, destinos, onClose }: { usuario: Usuario; destinos: Usuario[]; onClose: () => void }) {
+    const form = useForm({ destino_id: '', motivo: '', confirmacion: '' });
+    const errores = form.errors as Record<string, string | undefined>;
+    const [usos, setUsos] = useState<Record<string, Uso[]> | null>(null);
+    const [falla, setFalla] = useState<string | null>(null);
+    useEffect(() => {
+        const control = new AbortController();
+        fetch(route('panel.avatar.usuarios.usos', usuario.id), { headers: { Accept: 'application/json' }, signal: control.signal })
+            .then(async (r) => (r.ok ? setUsos(await r.json()) : setFalla('No se pudo ver qué registros tiene esta cuenta.')))
+            .catch(() => undefined);
+        return () => control.abort();
+    }, [usuario.id]);
+    const aPasar = usos
+        ? Object.values(usos)
+              .flat()
+              .some((u) => u.regla === 'pasar')
+        : false;
+    const enviar = (e: FormEvent) => {
+        e.preventDefault();
+        form.delete(route('panel.avatar.usuarios.eliminar', usuario.id), { preserveScroll: true, onSuccess: onClose });
+    };
+
+    return (
+        <Modal abierto titulo={`Eliminar a ${usuario.nombre}`} onClose={onClose}>
+            <form onSubmit={enviar} className="space-y-4" noValidate>
+                <p className="text-sm text-gray-700">
+                    MODO AVATAR. La cuenta se borra en la base real y en la demo y la prueba. Lo que registró pasa a la cuenta que elijas; queda constancia
+                    en las intervenciones con el motivo. No se puede deshacer.
+                </p>
+                {falla && <p className="text-sm text-red-600">{falla}</p>}
+                {usos === null && !falla && <p className="text-sm text-gray-500">Revisando sus registros…</p>}
+                {usos !== null && (
+                    <div className="max-h-56 space-y-2 overflow-y-auto rounded-lg bg-gray-50 p-3 text-xs text-gray-700">
+                        {Object.entries(usos).map(([base, filas]) => (
+                            <div key={base}>
+                                <p className="font-semibold text-gray-800">{BASES[base] ?? base}</p>
+                                {filas.length === 0 ? (
+                                    <p>Sin registros.</p>
+                                ) : (
+                                    <ul className="space-y-0.5">
+                                        {filas.map((f) => (
+                                            <li key={`${f.tabla}.${f.columna}`} className="flex justify-between gap-3">
+                                                <span className="min-w-0 truncate">
+                                                    {f.tabla}.{f.columna}
+                                                </span>
+                                                <span className="shrink-0 tabular-nums">
+                                                    {f.cantidad} · {f.texto}
+                                                </span>
+                                            </li>
+                                        ))}
+                                    </ul>
+                                )}
+                            </div>
+                        ))}
+                    </div>
+                )}
+                <Campo label={aPasar ? 'Pasar sus registros a' : 'Pasar sus registros a (no tiene)'} error={errores.destino_id ?? errores.usuario}>
+                    <select value={form.data.destino_id} onChange={(e) => form.setData('destino_id', e.target.value)} className={inputClase}>
+                        <option value="">Elegí una cuenta</option>
+                        {destinos.map((d) => (
+                            <option key={d.id} value={d.id}>
+                                {d.nombre}
+                            </option>
+                        ))}
+                    </select>
+                </Campo>
+                <Campo label="Motivo" error={errores.motivo}>
+                    <textarea value={form.data.motivo} onChange={(e) => form.setData('motivo', e.target.value)} rows={2} className={areaClase} />
+                </Campo>
+                <Campo label={`Escribí «${usuario.nombre}» para confirmar`} error={errores.confirmacion}>
+                    <input value={form.data.confirmacion} onChange={(e) => form.setData('confirmacion', e.target.value)} className={inputClase} />
+                </Campo>
+                <div className="flex justify-end gap-2">
+                    <button type="button" onClick={onClose} className={botonSecundario}>
+                        Cancelar
+                    </button>
+                    <button type="submit" disabled={form.processing || usos === null} className={botonPeligro}>
+                        {form.processing ? 'Eliminando…' : 'Eliminar la cuenta'}
                     </button>
                 </div>
             </form>

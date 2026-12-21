@@ -11,7 +11,7 @@ import { soloImporte } from '@/lib/importe';
 import type { Opcion } from '@/types/finanzas';
 
 /** Cuenta de la que puede salir un pago (Cuentas::paraPago), con su saldo en su moneda. */
-export type CuentaPagoOpcion = Opcion & { medio: string; moneda: string; saldo: string };
+export type CuentaPagoOpcion = Opcion & { medio: string; moneda: string; saldo: string; color?: string };
 
 export type DatosPago = { cuenta_financiera_id: string; medio: string; importe: string; importe_moneda: string; cotizacion: string };
 

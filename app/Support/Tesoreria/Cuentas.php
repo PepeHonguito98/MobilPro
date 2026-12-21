@@ -328,12 +328,12 @@ final class Cuentas
      * Cuentas activas de las que puede salir un pago (gasto, pago mensual, personal o compra), con su saldo en su moneda.
      * Las del sistema no se eligen: reciben lo que no tiene cuenta.
      *
-     * @return list<array{valor: string, texto: string, medio: string, moneda: string, saldo: string}>
+     * @return list<array{valor: string, texto: string, medio: string, moneda: string, saldo: string, color: string}>
      */
     public static function paraPago(): array
     {
         return collect(self::listar(true))->reject(fn (array $c) => $c['sistema'])
-            ->map(fn (array $c) => ['valor' => (string) $c['id'], 'texto' => $c['nombre'], 'medio' => $c['medio'], 'moneda' => $c['moneda'], 'saldo' => $c['saldo']])
+            ->map(fn (array $c) => ['valor' => (string) $c['id'], 'texto' => $c['nombre'], 'medio' => $c['medio'], 'moneda' => $c['moneda'], 'saldo' => $c['saldo'], 'color' => $c['color']])
             ->values()->all();
     }
 

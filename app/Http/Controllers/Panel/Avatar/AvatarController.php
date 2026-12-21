@@ -25,6 +25,7 @@ use App\Models\Proveedor;
 use App\Models\RecuentoStock;
 use App\Models\RecuentoStockItem;
 use App\Models\Socio;
+use App\Models\User;
 use App\Models\Venta;
 use App\Support\Avatar\CliniCargas as CliniCargasAvatar;
 use App\Support\Avatar\CuentasFinancieras;
@@ -43,9 +44,11 @@ use App\Support\Avatar\Personas;
 use App\Support\Avatar\Proveedores as ProveedoresAvatar;
 use App\Support\Avatar\Recuentos as RecuentosAvatar;
 use App\Support\Avatar\Socios as SociosAvatar;
+use App\Support\Avatar\Usuarios as UsuariosAvatar;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
 use App\Support\Demo\Entorno;
+use App\Support\Demo\ModoDemo;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -371,8 +374,43 @@ class AvatarController extends Controller
             throw ValidationException::withMessages(['confirmacion' => "Escribí {$proveedor->nombre} para confirmar."]);
         }
         $vinculos = ProveedoresAvatar::eliminar($proveedor, $this->intervencion($request));
+        // Desde la ficha del proveedor se vuelve a la lista: la ficha ya no existe.
+        $destino = $request->query('volver') === 'lista' ? redirect()->route('panel.proveedores.index') : back();
 
-        return back()->with('success', "Proveedor {$proveedor->nombre} eliminado".($vinculos > 0 ? " ({$vinculos} artículos quedaron sin ese proveedor)." : '.'));
+        return $destino->with('success', "Proveedor {$proveedor->nombre} eliminado".($vinculos > 0 ? " ({$vinculos} artículos quedaron sin ese proveedor)." : '.'));
+    }
+
+    /** Lo que tiene una cuenta en cada base, para el modal de «Eliminar usuario». */
+    public function usuarioUsos(Request $request, int $usuario): JsonResponse
+    {
+        $this->exigir($request);
+        $u = User::on(ModoDemo::conexionReal())->findOrFail($usuario);
+        UsuariosAvatar::exigirPermitido($request->user(), $u);
+        $nombres = ['pasar' => 'pasa a la otra cuenta', 'nulo' => 'queda en blanco', 'borrar' => 'se borra'];
+
+        return response()->json(collect(UsuariosAvatar::usos($u))->map(fn (array $filas) => array_map(fn (array $f) => [
+            'tabla' => $f['tabla'], 'columna' => $f['columna'], 'cantidad' => $f['cantidad'], 'regla' => $f['regla'], 'texto' => $nombres[$f['regla']],
+        ], $filas))->all());
+    }
+
+    /** Elimina una cuenta de usuario: sus registros pasan a otra cuenta elegida (en la real, la demo y la prueba). */
+    public function usuarioEliminar(Request $request, int $usuario): RedirectResponse
+    {
+        $this->exigir($request);
+        $u = User::on(ModoDemo::conexionReal())->findOrFail($usuario);
+        $datos = $request->validate([
+            'motivo' => ['required', 'string', 'min:5', 'max:450'],
+            'confirmacion' => ['required', 'string'],
+            'destino_id' => ['nullable', 'integer'],
+        ], ['motivo.min' => 'Explicá el motivo (mínimo 5 caracteres).', 'confirmacion.required' => "Escribí {$u->name} para confirmar."]);
+        if (mb_strtoupper(trim($datos['confirmacion'])) !== mb_strtoupper(trim($u->name))) {
+            throw ValidationException::withMessages(['confirmacion' => "Escribí {$u->name} para confirmar."]);
+        }
+        $destino = ! empty($datos['destino_id']) ? User::on(ModoDemo::conexionReal())->find((int) $datos['destino_id']) : null;
+        $pasados = UsuariosAvatar::eliminar($u, $destino, $this->intervencion($request));
+
+        return redirect()->route('panel.usuarios.index')->with('success', "Usuario {$u->name} eliminado"
+            .($pasados > 0 ? ": {$pasados} registros pasaron a {$destino?->name}." : '.'));
     }
 
     public function divisaEliminar(Request $request, Divisa $divisa): RedirectResponse
@@ -600,7 +638,7 @@ class AvatarController extends Controller
             'referencia' => $x->referencia, 'operacion' => AvatarIntervencion::OPERACIONES[$x->operacion] ?? $x->operacion,
             'campo' => match ($x->operacion) {
                 'editar' => Edicion::etiquetaDe($x->entidad, $x->campo), 'reversion', 'gasto_editar', 'cobro_huerfano', 'caja_eliminar', 'caja_recuperar', 'caja_cuenta',
-                'cuenta_eliminar', 'cuenta_tipo', 'cuenta_desactivar', 'socio_eliminar', 'entidad_eliminar', 'divisa_eliminar', 'cotizacion_eliminar', 'conteo_deshacer', 'recuento_eliminar', 'proveedor_eliminar',
+                'cuenta_eliminar', 'cuenta_tipo', 'cuenta_desactivar', 'socio_eliminar', 'entidad_eliminar', 'divisa_eliminar', 'cotizacion_eliminar', 'conteo_deshacer', 'recuento_eliminar', 'proveedor_eliminar', 'usuario_eliminar',
                 'persona_eliminar', 'horas_editar', 'horas_eliminar', 'costo_editar', 'modulo_importe' => $x->campo, default => null
             },
             'anterior' => $texto($x->anterior), 'nuevo' => $x->operacion === 'reversion' ? 'Revertido' : $texto($x->nuevo),

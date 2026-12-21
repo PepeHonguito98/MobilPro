@@ -20,6 +20,7 @@ use App\Http\Controllers\Panel\Clientes\ClienteController;
 use App\Http\Controllers\Panel\Clientes\ClienteMovimientoController;
 use App\Http\Controllers\Panel\Clini\CliniController;
 use App\Http\Controllers\Panel\Compras\CompraController;
+use App\Http\Controllers\Panel\Compras\OrdenCompraController;
 use App\Http\Controllers\Panel\Dispositivos\CatalogoRapidoController;
 use App\Http\Controllers\Panel\Dispositivos\DispositivoController;
 use App\Http\Controllers\Panel\Dispositivos\PreferenciasDispositivosController;
@@ -71,6 +72,7 @@ use App\Http\Controllers\Panel\Ordenes\PactadasController;
 use App\Http\Controllers\Panel\Ordenes\SolicitudesController;
 use App\Http\Controllers\Panel\Ordenes\TableroController;
 use App\Http\Controllers\Panel\Ordenes\TrabajoTecnicoController;
+use App\Http\Controllers\Panel\Proveedores\ProveedorContactoController;
 use App\Http\Controllers\Panel\Proveedores\ProveedorController;
 use App\Http\Controllers\Panel\Proveedores\ProveedorRapidoController;
 use App\Http\Controllers\Panel\Reseteo\ReseteoDatosController;
@@ -260,6 +262,13 @@ Route::put('/panel/proveedores/{proveedor}', [ProveedorController::class, 'updat
 Route::patch('/panel/proveedores/{proveedor}/activo', [ProveedorController::class, 'toggle'])->can('proveedores.editar')->name('panel.proveedores.toggle');
 // Moneda del proveedor (peso o una divisa) y gastos en porcentaje que se suman al costo de sus artículos.
 Route::put('/panel/proveedores/{proveedor}/costos', [ProveedorController::class, 'costos'])->can('proveedores.editar')->name('panel.proveedores.costos');
+// Ficha del proveedor: datos, contactos, dirección, artículos y (con finanzas) su cuenta.
+Route::get('/panel/proveedores/{proveedor}', [ProveedorController::class, 'show'])->whereNumber('proveedor')->can('proveedores.ver')->name('panel.proveedores.show');
+Route::scopeBindings()->group(function () {
+    Route::post('/panel/proveedores/{proveedor}/contactos', [ProveedorContactoController::class, 'store'])->can('proveedores.editar')->name('panel.proveedores.contactos.store');
+    Route::put('/panel/proveedores/{proveedor}/contactos/{contacto}', [ProveedorContactoController::class, 'update'])->can('proveedores.editar')->name('panel.proveedores.contactos.update');
+    Route::delete('/panel/proveedores/{proveedor}/contactos/{contacto}', [ProveedorContactoController::class, 'destroy'])->can('proveedores.editar')->name('panel.proveedores.contactos.destroy');
+});
 // Divisas: monedas y su valor en pesos argentinos (la moneda principal), con historial.
 Route::get('/panel/divisas', [DivisaController::class, 'index'])->can('divisas.ver')->name('panel.divisas.index');
 Route::post('/panel/divisas', [DivisaController::class, 'store'])->can('divisas.editar')->name('panel.divisas.store');
@@ -374,6 +383,8 @@ Route::post('/panel/ordenes/{orden}/credencial/ver', [OrdenCredencialController:
 Route::delete('/panel/ordenes/{orden}/credencial', [OrdenCredencialController::class, 'eliminar'])->can('credenciales.registrar')->name('panel.ordenes.credencial.destroy');
 // P01: trabajo del técnico (cerrar, falta repuesto, retomar, checklist opcional) y estadísticas del taller.
 Route::post('/panel/ordenes/{orden}/cerrar', [TrabajoTecnicoController::class, 'cerrar'])->can('ordenes.trabajar')->name('panel.ordenes.cerrar');
+// Cerrar como lista la orden que tomó otro técnico: firma el control de calidad y la reparación queda de ese técnico.
+Route::post('/panel/ordenes/{orden}/cerrar-con-control', [TrabajoTecnicoController::class, 'cerrarConControl'])->can('ordenes.control_calidad')->name('panel.ordenes.cerrar_con_control');
 // P01c: diagnóstico y precio en un paso (el permiso de cada parte lo controla el servicio) y aprobación del cliente.
 Route::post('/panel/ordenes/{orden}/diagnostico-precio', [TrabajoTecnicoController::class, 'diagnosticoPrecio'])->can('ordenes.ver')->name('panel.ordenes.diagnostico-precio');
 // P01 v3: mensaje al cliente (preparado → enviado). Mismo permiso de ruta que diagnóstico y precio; el resto lo controla el servicio.
@@ -419,7 +430,23 @@ Route::post('/panel/compras/articulos', [CompraController::class, 'articuloNuevo
 Route::get('/panel/compras/precios-proveedor', [CompraController::class, 'preciosProveedor'])->can('compras.registrar')->name('panel.compras.precios_proveedor');
 Route::get('/panel/compras/proveedores', [ProveedorRapidoController::class, 'buscar'])->can('compras.registrar')->name('panel.compras.proveedores');
 Route::post('/panel/compras/proveedores', [ProveedorRapidoController::class, 'crear'])->can('compras.registrar')->name('panel.compras.proveedor_nuevo');
+// Órdenes de compra (la listita): ponerla en curso, verla, cerrarla al volver y anularla.
+Route::get('/panel/compras/anotar', [CompraController::class, 'anotar'])->can('compras.registrar')->name('panel.compras.anotar');
+Route::post('/panel/compras/lista', [OrdenCompraController::class, 'agregar'])->can('compras.registrar')->name('panel.compras.lista.agregar');
+Route::put('/panel/compras/lista/{faltante}', [OrdenCompraController::class, 'editar'])->whereNumber('faltante')->can('compras.registrar')->name('panel.compras.lista.editar');
+Route::delete('/panel/compras/lista/{faltante}', [OrdenCompraController::class, 'quitar'])->whereNumber('faltante')->can('compras.registrar')->name('panel.compras.lista.quitar');
+// Quien ve el pedido; además, en el controlador: quien registra compras o quien crea pedidos.
+Route::post('/panel/pedidos/{pedido}/a-la-lista', [OrdenCompraController::class, 'desdePedido'])->whereNumber('pedido')->can('ventas.ver')->name('panel.pedidos.a_la_lista');
+Route::get('/panel/compras/ordenes', [OrdenCompraController::class, 'index'])->can('compras.registrar')->name('panel.compras.ordenes.index');
+// Repuesto comprado para una orden que quedó en el inventario: lo carga quien hace de cajero (por ahora, los socios).
+Route::post('/panel/compras/ordenes/items/{item}/a-la-orden', [OrdenCompraController::class, 'aLaOrden'])->whereNumber('item')->can('compras.registrar')->name('panel.compras.ordenes.a_la_orden');
+Route::post('/panel/compras/ordenes', [OrdenCompraController::class, 'store'])->can('compras.registrar')->name('panel.compras.ordenes.store');
+Route::get('/panel/compras/ordenes/{ordenCompra}', [OrdenCompraController::class, 'show'])->whereNumber('ordenCompra')->can('compras.registrar')->name('panel.compras.ordenes.show');
+Route::post('/panel/compras/ordenes/{ordenCompra}/cerrar', [OrdenCompraController::class, 'cerrar'])->whereNumber('ordenCompra')->can('compras.registrar')->name('panel.compras.ordenes.cerrar');
+Route::post('/panel/compras/ordenes/{ordenCompra}/anular', [OrdenCompraController::class, 'anular'])->whereNumber('ordenCompra')->can('compras.registrar')->name('panel.compras.ordenes.anular');
+Route::post('/panel/ordenes/{orden}/pedir-repuesto', [OrdenCompraController::class, 'pedirDesdeOrden'])->whereNumber('orden')->can('ordenes.trabajar')->name('panel.ordenes.pedir_repuesto');
 Route::get('/panel/ventas', [VentaController::class, 'index'])->can('ventas.ver')->name('panel.ventas.index');
+Route::get('/panel/ventas/historial', [VentaController::class, 'historial'])->can('ventas.ver')->name('panel.ventas.historial');
 Route::get('/panel/ventas/nueva', [VentaController::class, 'create'])->can('ventas.crear')->name('panel.ventas.create');
 Route::post('/panel/ventas', [VentaController::class, 'store'])->can('ventas.crear')->name('panel.ventas.store');
 // Aviso de costo mientras se arma la venta (JSON, solo lee).
@@ -494,6 +521,9 @@ Route::prefix('/panel/avatar')->name('panel.avatar.')->whereIn('modulo', ['orden
     Route::delete('/recuentos/conteos/{conteo}', [AvatarController::class, 'conteoDeshacer'])->whereNumber('conteo')->name('recuentos.conteos.deshacer');
     Route::delete('/recuentos/{recuento}', [AvatarController::class, 'recuentoEliminar'])->whereNumber('recuento')->name('recuentos.eliminar');
     Route::delete('/proveedores/{proveedor}', [AvatarController::class, 'proveedorEliminar'])->whereNumber('proveedor')->name('proveedores.eliminar');
+    // Cuentas de usuario (por ejemplo, las de pruebas viejas): sus registros pasan a otra cuenta.
+    Route::get('/usuarios/{usuario}/usos', [AvatarController::class, 'usuarioUsos'])->whereNumber('usuario')->name('usuarios.usos');
+    Route::delete('/usuarios/{usuario}', [AvatarController::class, 'usuarioEliminar'])->whereNumber('usuario')->name('usuarios.eliminar');
     Route::delete('/divisas/{divisa}', [AvatarController::class, 'divisaEliminar'])->whereNumber('divisa')->name('divisas.eliminar');
     Route::delete('/divisas/valores/{cotizacion}', [AvatarController::class, 'cotizacionEliminar'])->whereNumber('cotizacion')->name('divisas.valores.eliminar');
     Route::put('/cuentas/{cuenta}/tipo', [AvatarController::class, 'cuentaTipo'])->whereNumber('cuenta')->name('cuentas.tipo');

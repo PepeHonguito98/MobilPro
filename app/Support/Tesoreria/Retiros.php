@@ -4,6 +4,7 @@ namespace App\Support\Tesoreria;
 
 use App\Models\ArticuloInventario;
 use App\Models\CajaMovimiento;
+use App\Models\CuentaFinanciera;
 use App\Models\GastoCategoria;
 use App\Models\OrdenReparacion;
 use App\Models\OrdenRepuesto;
@@ -68,7 +69,16 @@ final class Retiros
             ->filter(fn (User $p) => $p->can('inventario.ver'));
     }
 
-    /** @param  array{importe: string, motivo: string, fecha?: ?string, responsable_id?: int|string|null}  $d */
+    /**
+     * Registra un retiro: la plata que se lleva alguien del personal y que después rinde.
+     *
+     * Con «origenes» (lista de compras) la plata sale de varias partes: la caja (cuenta vacía, efectivo) y/o cuentas en
+     * pesos (se la transfieren a quien sale). El retiro es uno, por el total, con una salida por origen; todo queda en
+     * «Fondos a rendir». Sin «origenes», sale todo de la caja en efectivo, como siempre.
+     *
+     * @param  array{importe?: string, motivo: string, fecha?: ?string, responsable_id?: int|string|null,
+     *     origenes?: list<array{cuenta_financiera_id?: int|string|null, importe?: ?string}>}  $d
+     */
     public static function registrar(array $d, ?UploadedFile $comprobante, User $u): RetiroCaja
     {
         self::exigirMigrada();
@@ -77,9 +87,12 @@ final class Retiros
             $responsable = self::candidatos()->firstWhere('id', (int) $d['responsable_id'])
                 ?? throw ValidationException::withMessages(['responsable_id' => 'Elegí una persona del personal con la cuenta activa (que pueda cargar lo comprado).']);
         }
-        $importe = Dinero::desdeEntrada($d['importe'] ?? null) ?? '0';
+        $origenes = isset($d['origenes']) ? self::origenes($d['origenes']) : null;
+        $importe = $origenes !== null
+            ? array_reduce($origenes, fn (string $s, array $o) => Dinero::sumar($s, $o['importe']), '0.00')
+            : (Dinero::desdeEntrada($d['importe'] ?? null) ?? '0');
         if (! Dinero::esPositivo($importe)) {
-            throw ValidationException::withMessages(['importe' => 'El importe tiene que ser mayor que cero.']);
+            throw ValidationException::withMessages([$origenes !== null ? 'origenes' : 'importe' => 'El importe tiene que ser mayor que cero.']);
         }
         $motivo = trim((string) ($d['motivo'] ?? ''));
         if (mb_strlen($motivo) < 3) {
@@ -92,13 +105,24 @@ final class Retiros
         $ruta = $comprobante ? Tesoreria::guardarComprobante($comprobante, 'retiros') : null;
 
         try {
-            return DB::transaction(function () use ($importe, $motivo, $fecha, $ruta, $u, $responsable) {
+            return DB::transaction(function () use ($importe, $motivo, $fecha, $ruta, $u, $responsable, $origenes) {
                 $r = RetiroCaja::create(['user_id' => $responsable->id, 'fecha' => $fecha, 'importe' => $importe, 'motivo' => $motivo, 'comprobante' => $ruta]);
                 $quien = $responsable->id === $u->id ? $u->name : "{$responsable->name} (cargó {$u->name})";
-                // El movimiento de caja queda a nombre de quien lo cargó.
-                $caja = Caja::registrar(['tipo' => 'retiro_personal', 'importe' => $importe, 'medio' => Jornadas::EFECTIVO, 'referencia' => $r,
-                    'concepto' => Str::limit("Retiro de {$quien}: {$motivo}", 197), 'fecha' => $fecha->format('Y-m-d H:i:s')], $u);
-                $r->forceFill(['caja_movimiento_id' => $caja->id])->save();
+                // El movimiento de caja queda a nombre de quien lo cargó. Con varios orígenes, uno por cada uno: el
+                // primero es el movimiento del retiro (su referencia); los demás lo llevan como origen (la referencia es
+                // única por tipo).
+                $primero = null;
+                foreach ($origenes ?? [['cuenta' => null, 'importe' => $importe]] as $o) {
+                    $caja = Caja::registrar(['tipo' => 'retiro_personal', 'importe' => $o['importe']]
+                        + ($primero === null ? ['referencia' => $r] : [])
+                        + ($origenes !== null ? ['origen' => $r] : [])
+                        + ['medio' => $o['cuenta']?->medio ?? Jornadas::EFECTIVO]
+                        + ($o['cuenta'] !== null ? ['cuenta_financiera_id' => $o['cuenta']->id] : [])
+                        + ['concepto' => Str::limit("Retiro de {$quien}: {$motivo}".($o['cuenta'] !== null ? " (desde {$o['cuenta']->nombre})" : ''), 197),
+                            'fecha' => $fecha->format('Y-m-d H:i:s')], $u);
+                    $primero ??= $caja;
+                }
+                $r->forceFill(['caja_movimiento_id' => $primero->id])->save();
 
                 return $r;
             });
@@ -110,7 +134,46 @@ final class Retiros
         }
     }
 
-    /** Anula un retiro sin rendir: su salida de caja se revierte. */
+    /**
+     * Valida de dónde sale la plata de un retiro: la caja (sin cuenta) y/o cuentas activas en pesos, cada una una vez y
+     * con importe mayor que cero.
+     *
+     * @param  mixed  $origenes
+     * @return list<array{cuenta: ?CuentaFinanciera, importe: string}>
+     */
+    private static function origenes($origenes): array
+    {
+        if (! is_array($origenes) || $origenes === []) {
+            throw ValidationException::withMessages(['origenes' => 'Elegí de dónde sale la plata: la caja o una cuenta, con su importe.']);
+        }
+        $vistos = [];
+        $salida = [];
+        foreach (array_values($origenes) as $i => $o) {
+            $id = $o['cuenta_financiera_id'] ?? null;
+            $cuenta = null;
+            if ($id !== null && $id !== '') {
+                $cuenta = CuentaFinanciera::query()->where('activa', true)->find((int) $id)
+                    ?? throw ValidationException::withMessages(["origenes.{$i}.cuenta_financiera_id" => 'Elegí una cuenta activa.']);
+                if (Cuentas::enDivisa($cuenta)) {
+                    throw ValidationException::withMessages(["origenes.{$i}.cuenta_financiera_id" => "{$cuenta->nombre} es en {$cuenta->moneda}: elegí una cuenta en pesos."]);
+                }
+            }
+            $clave = $cuenta?->id ?? 'caja';
+            if (isset($vistos[$clave])) {
+                throw ValidationException::withMessages(["origenes.{$i}.cuenta_financiera_id" => 'Cada cuenta va una sola vez.']);
+            }
+            $vistos[$clave] = true;
+            $importe = Dinero::desdeEntrada($o['importe'] ?? null);
+            if ($importe === null || ! Dinero::esPositivo($importe)) {
+                throw ValidationException::withMessages(["origenes.{$i}.importe" => 'Indicá cuánto sale de '.($cuenta->nombre ?? 'la caja').'.']);
+            }
+            $salida[] = ['cuenta' => $cuenta, 'importe' => $importe];
+        }
+
+        return $salida;
+    }
+
+    /** Anula un retiro sin rendir: sus salidas de caja se revierten. */
     public static function anular(RetiroCaja $retiro, string $motivo, User $u): void
     {
         $motivo = trim($motivo);
@@ -127,6 +190,14 @@ final class Retiros
             }
             if ($r->movimiento) {
                 Caja::revertir($r->movimiento, "Anulación del retiro: {$motivo}", $u, $r);
+            }
+            // Las demás salidas, si la plata salió de varias partes (sin referencia: es única por tipo).
+            $otras = CajaMovimiento::query()->where('origen_type', $r->getMorphClass())->where('origen_id', $r->id)
+                ->where('tipo', 'retiro_personal')->where('id', '!=', (int) $r->caja_movimiento_id)->orderBy('id')->get();
+            foreach ($otras as $salida) {
+                if (! $salida->reversion()->exists()) {
+                    Caja::revertir($salida, "Anulación del retiro: {$motivo}", $u);
+                }
             }
             $r->forceFill(['anulado_at' => now(), 'anulado_por' => $u->id, 'anulacion_motivo' => Str::limit($motivo, 250, '')])->save();
         });
@@ -192,9 +263,12 @@ final class Retiros
      * mismo importe, sin otra salida de caja). El vuelto vuelve a la caja en efectivo. Si compras y vuelto cubren todo
      * el retiro, queda rendido. Lo hace quien se llevó el dinero o un socio (caja.supervisar).
      *
+     * Con $ordenesDeLaLista (cierre de una orden de compra), las órdenes de cada línea las indicó el técnico al pedir el
+     * repuesto: quien cierra no necesita «ordenes.trabajar» para asignarlo.
+     *
      * @param  list<array{articulo_inventario_id: int|string, cantidad: int|string, importe: string, orden_id?: int|string|null, prueba?: bool, proveedor_id?: int|string|null, precio_venta?: ?string}>  $lineas
      */
-    public static function registrarCompra(RetiroCaja $retiro, array $lineas, User $u, ?string $vuelto = null): void
+    public static function registrarCompra(RetiroCaja $retiro, array $lineas, User $u, ?string $vuelto = null, bool $ordenesDeLaLista = false): void
     {
         self::exigirCompras();
         self::exigirResponsable($retiro, $u);
@@ -217,7 +291,7 @@ final class Retiros
             }
             $orden = null;
             if (($l['orden_id'] ?? null) !== null && $l['orden_id'] !== '') {
-                if (! $u->can('ordenes.trabajar')) {
+                if (! $ordenesDeLaLista && ! $u->can('ordenes.trabajar')) {
                     throw ValidationException::withMessages(["lineas.{$i}.orden_id" => 'No tenés permiso para registrar repuestos en órdenes: cargalo solo al inventario.']);
                 }
                 $orden = OrdenReparacion::query()->find((int) $l['orden_id'])

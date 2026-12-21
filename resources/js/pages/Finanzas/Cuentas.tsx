@@ -6,7 +6,7 @@
  * comisión y retenciones, aportes y retiros de socios y cierres de caja. No hay nada precargado:
  * las cuentas, los saldos, los porcentajes y las cuentas contables se eligen a mano.
  */
-import { router, usePage } from '@inertiajs/react';
+import { Link, router, usePage } from '@inertiajs/react';
 import { ArrowRightLeft, Landmark, Plus } from 'lucide-react';
 import { useState } from 'react';
 import { route } from 'ziggy-js';
@@ -46,6 +46,8 @@ type Props = {
     socios: Socio[];
     /** Lo que cada socio puso de su bolsillo y hay que devolverle. */
     deudas_socios: DeudaSocio[];
+    /** Billetera de cada cliente: plata de ellos que pueden usar para pagar (solo se muestra). */
+    a_favor_clientes: { total: string; clientes: DeudaSocio[] };
     contrapartidas: Op[];
     /** Usuarios activos que todavía no son socios (el socio se elige entre ellos). */
     usuarios_socio: string[];
@@ -338,6 +340,7 @@ export default function Cuentas(p: Props) {
                     </p>
                 </section>
             )}
+            <PlataClientes datos={p.a_favor_clientes} conFicha={puede('clientes.ver')} />
             {devolver && <ModalDevolverSocio deuda={devolver} cuentas={opcionesCuentas} onClose={() => setDevolver(null)} />}
 
             <div className="mb-4 grid gap-4 lg:grid-cols-2">
@@ -565,5 +568,36 @@ export default function Cuentas(p: Props) {
                 />
             )}
         </AdminLayout>
+    );
+}
+
+/** Plata a favor de los clientes: es de ellos (como una deuda del negocio). Solo se muestra: no se le agrega ni se transfiere. */
+function PlataClientes({ datos, conFicha }: { datos: { total: string; clientes: DeudaSocio[] }; conFicha: boolean }) {
+    return (
+        <section className="mb-4 rounded-2xl border border-gray-200 bg-white">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 px-4 py-3">
+                <h2 className="text-sm font-semibold text-gray-800">Plata a favor de clientes</h2>
+                <strong className="text-base text-gray-900 tabular-nums">{moneda(datos.total)}</strong>
+            </div>
+            {datos.clientes.length === 0 && <p className="px-4 py-3 text-sm text-gray-500">Ningún cliente tiene plata a favor.</p>}
+            <ul className="max-h-72 divide-y divide-gray-100 overflow-y-auto">
+                {datos.clientes.map((c) => (
+                    <li key={c.id} className="flex items-center justify-between gap-3 px-4 py-2 text-sm">
+                        {conFicha ? (
+                            <Link href={route('panel.clientes.show', c.id)} className="min-w-0 truncate text-brand-600 hover:underline">
+                                {c.nombre}
+                            </Link>
+                        ) : (
+                            <span className="min-w-0 truncate text-gray-800">{c.nombre}</span>
+                        )}
+                        <span className="shrink-0 tabular-nums">{moneda(c.importe)}</span>
+                    </li>
+                ))}
+            </ul>
+            <p className="border-t border-gray-100 px-4 py-2 text-xs text-gray-500">
+                Es plata de los clientes: la usan para pagar órdenes y ventas. No se le agrega ni se transfiere plata; baja sola cuando la usan o se
+                les devuelve. No cuenta lo que deben ni las señas de pedidos u órdenes abiertos.
+            </p>
+        </section>
     );
 }

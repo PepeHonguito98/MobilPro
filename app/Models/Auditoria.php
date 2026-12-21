@@ -41,6 +41,7 @@ class Auditoria extends Model
         'config.vistas' => 'Cambió las vistas por rol',
         'config.notificaciones' => 'Cambió las notificaciones por rol',
         'inventario.importar' => 'Importó un artículo al inventario',
+        'usuario.eliminado' => 'Eliminó la cuenta (MODO AVATAR)',
     ];
 
     public const UPDATED_AT = null;

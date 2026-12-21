@@ -339,6 +339,7 @@ export function OrdenLista({ orden, p01 }: { orden: OrdenDetalle; p01: TrabajoTe
         control: {} as Record<string, RespuestaCC>,
         control_observaciones: '',
         confirmar_equipo: true,
+        reparacion_mia: false,
     });
     transform((d) => ({
         ...d,
@@ -348,10 +349,13 @@ export function OrdenLista({ orden, p01 }: { orden: OrdenDetalle; p01: TrabajoTe
         control: Object.fromEntries(Object.entries(d.control).filter(([, r]) => r.resultado !== '')),
         confirmar_equipo: confirmable ? d.confirmar_equipo : true,
     }));
-    if (!trabaja || !seVeOrdenLista(orden, p01)) return null;
+    // La tomó otro técnico: quien cierra firma el control de calidad y la reparación queda de ese técnico.
+    const conControl = p01.cierre_con_control ?? null;
+    if ((!trabaja && !conControl) || !seVeOrdenLista(orden, p01)) return null;
 
     const err = sinRequisitos(errors as Record<string, string | undefined>);
     const ok = data.resultado === 'ok';
+    const firmaControl = conControl !== null && ok;
     const agregar = (p: { id: number; nombre: string; stock: number | null }) => {
         const ya = data.repuestos.find((r) => r.articulo_inventario_id === p.id);
         setData(
@@ -412,189 +416,214 @@ export function OrdenLista({ orden, p01 }: { orden: OrdenDetalle; p01: TrabajoTe
     const enviar = (e: FormEvent) => {
         e.preventDefault();
         if (guardando) return;
-        post(route('panel.ordenes.cerrar', orden.id), { preserveScroll: true });
+        post(route(firmaControl ? 'panel.ordenes.cerrar_con_control' : 'panel.ordenes.cerrar', orden.id), { preserveScroll: true });
     };
 
     return (
         <Tarjeta id="orden-lista" titulo="ORDEN LISTA">
             <form onSubmit={enviar} className="space-y-5">
-                {/* A. Repuestos */}
-                <section data-campo="orden-lista-repuestos" className="scroll-mt-28">
-                    <h4 className="mb-1 text-sm font-semibold text-gray-800">Repuestos usados</h4>
-                    <p className="mb-2 text-xs text-gray-500">Guardalos para que queden asignados a la orden, o terminala y se guardan solos. Los del inventario se descuentan del stock en ese momento.</p>
-                    {data.repuestos.length > 0 && (
-                        <ul className="mb-2 divide-y divide-gray-100 rounded-lg border border-gray-200">
-                            {data.repuestos.map((r, i) => (
-                                <li key={r.articulo_inventario_id} className="flex flex-wrap items-center gap-2 px-3 py-2">
-                                    <span className="min-w-0 flex-1 text-sm">
-                                        <span className="block truncate font-medium text-gray-800">{r.nombre}</span>
-                                        {r.stock !== null && (
-                                            <span className={`text-xs ${r.stock < r.cantidad ? 'font-semibold text-red-700' : 'text-gray-500'}`}>
-                                                Stock: {r.stock}
+                {conControl && (
+                    <div className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-3 text-sm text-sky-900">
+                        <p>
+                            La tomó <strong>{conControl.tecnico ?? 'otro técnico'}</strong>. Para cerrarla como lista completá el control de calidad: es
+                            tu firma. La reparación queda de {data.reparacion_mia ? 'vos' : (conControl.tecnico ?? 'ese técnico')}.
+                        </p>
+                        {conControl.puede_quedarsela && (
+                            <label className="mt-2 flex items-center gap-2">
+                                <input
+                                    type="checkbox"
+                                    checked={data.reparacion_mia}
+                                    onChange={(e) => setData('reparacion_mia', e.target.checked)}
+                                    className="size-4"
+                                />
+                                Me quedo con la reparación
+                            </label>
+                        )}
+                        {errors.reparacion_mia && <p className="mt-1 text-xs text-red-600">{errors.reparacion_mia}</p>}
+                    </div>
+                )}
+
+                {trabaja && (
+                    <>
+                        {/* A. Repuestos */}
+                        <section data-campo="orden-lista-repuestos" className="scroll-mt-28">
+                            <h4 className="mb-1 text-sm font-semibold text-gray-800">Repuestos usados</h4>
+                            <p className="mb-2 text-xs text-gray-500">Guardalos para que queden asignados a la orden, o terminala y se guardan solos. Los del inventario se descuentan del stock en ese momento.</p>
+                            {data.repuestos.length > 0 && (
+                                <ul className="mb-2 divide-y divide-gray-100 rounded-lg border border-gray-200">
+                                    {data.repuestos.map((r, i) => (
+                                        <li key={r.articulo_inventario_id} className="flex flex-wrap items-center gap-2 px-3 py-2">
+                                            <span className="min-w-0 flex-1 text-sm">
+                                                <span className="block truncate font-medium text-gray-800">{r.nombre}</span>
+                                                {r.stock !== null && (
+                                                    <span className={`text-xs ${r.stock < r.cantidad ? 'font-semibold text-red-700' : 'text-gray-500'}`}>
+                                                        Stock: {r.stock}
+                                                    </span>
+                                                )}
                                             </span>
-                                        )}
-                                    </span>
-                                    <button
-                                        type="button"
-                                        onClick={() => cantidad(r.articulo_inventario_id, -1)}
-                                        aria-label="Uno menos"
-                                        className="flex size-10 items-center justify-center rounded-lg border border-gray-200"
-                                    >
-                                        <Minus className="size-4" aria-hidden />
-                                    </button>
-                                    <span className="w-6 text-center text-base font-semibold" aria-live="polite">
-                                        {r.cantidad}
-                                    </span>
-                                    <button
-                                        type="button"
-                                        onClick={() => cantidad(r.articulo_inventario_id, 1)}
-                                        aria-label="Uno más"
-                                        className="flex size-10 items-center justify-center rounded-lg border border-gray-200"
-                                    >
-                                        <Plus className="size-4" aria-hidden />
-                                    </button>
-                                    <button
-                                        type="button"
-                                        onClick={() =>
-                                            setData(
-                                                'repuestos',
-                                                data.repuestos.filter((x) => x.articulo_inventario_id !== r.articulo_inventario_id),
-                                            )
-                                        }
-                                        aria-label={`Quitar ${r.nombre}`}
-                                        className="flex size-10 items-center justify-center rounded-lg text-red-600 hover:bg-red-50"
-                                    >
-                                        <Trash2 className="size-4" aria-hidden />
-                                    </button>
-                                    {conProveedor && (
-                                        <div className="w-full sm:max-w-xs">
-                                            <SelectorProveedor
-                                                valor={r.proveedor ?? null}
-                                                onChange={(p) => ponerProveedor(r.articulo_inventario_id, p)}
-                                                error={err[`repuestos.${i}.proveedor_id`]}
-                                            />
-                                        </div>
-                                    )}
-                                </li>
-                            ))}
-                        </ul>
-                    )}
-                    <BuscadorProducto
-                        tipo="articulo"
-                        placeholder="Buscar repuesto en el inventario…"
-                        onElegir={(p) => agregar({ id: p.id, nombre: p.nombre, stock: p.stock ?? null })}
-                    />
-                    {/* P01 v3: repuestos comprados afuera: no tocan el stock, el costo queda en la orden. */}
-                    {data.externos.length > 0 && (
-                        <ul className="mt-2 space-y-2" aria-label="Repuestos que no están en el inventario">
-                            {data.externos.map((x, i) => (
-                                <li key={x.clave} className="rounded-lg border border-amber-200 bg-amber-50 p-2">
-                                    <div className="mb-1 flex items-center justify-between gap-2">
-                                        <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900">
-                                            Fuera de inventario
-                                        </span>
+                                            <button
+                                                type="button"
+                                                onClick={() => cantidad(r.articulo_inventario_id, -1)}
+                                                aria-label="Uno menos"
+                                                className="flex size-10 items-center justify-center rounded-lg border border-gray-200"
+                                            >
+                                                <Minus className="size-4" aria-hidden />
+                                            </button>
+                                            <span className="w-6 text-center text-base font-semibold" aria-live="polite">
+                                                {r.cantidad}
+                                            </span>
+                                            <button
+                                                type="button"
+                                                onClick={() => cantidad(r.articulo_inventario_id, 1)}
+                                                aria-label="Uno más"
+                                                className="flex size-10 items-center justify-center rounded-lg border border-gray-200"
+                                            >
+                                                <Plus className="size-4" aria-hidden />
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() =>
+                                                    setData(
+                                                        'repuestos',
+                                                        data.repuestos.filter((x) => x.articulo_inventario_id !== r.articulo_inventario_id),
+                                                    )
+                                                }
+                                                aria-label={`Quitar ${r.nombre}`}
+                                                className="flex size-10 items-center justify-center rounded-lg text-red-600 hover:bg-red-50"
+                                            >
+                                                <Trash2 className="size-4" aria-hidden />
+                                            </button>
+                                            {conProveedor && (
+                                                <div className="w-full sm:max-w-xs">
+                                                    <SelectorProveedor
+                                                        valor={r.proveedor ?? null}
+                                                        onChange={(p) => ponerProveedor(r.articulo_inventario_id, p)}
+                                                        error={err[`repuestos.${i}.proveedor_id`]}
+                                                    />
+                                                </div>
+                                            )}
+                                        </li>
+                                    ))}
+                                </ul>
+                            )}
+                            <BuscadorProducto
+                                tipo="articulo"
+                                placeholder="Buscar repuesto en el inventario…"
+                                onElegir={(p) => agregar({ id: p.id, nombre: p.nombre, stock: p.stock ?? null })}
+                            />
+                            {/* P01 v3: repuestos comprados afuera: no tocan el stock, el costo queda en la orden. */}
+                            {data.externos.length > 0 && (
+                                <ul className="mt-2 space-y-2" aria-label="Repuestos que no están en el inventario">
+                                    {data.externos.map((x, i) => (
+                                        <li key={x.clave} className="rounded-lg border border-amber-200 bg-amber-50 p-2">
+                                            <div className="mb-1 flex items-center justify-between gap-2">
+                                                <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900">
+                                                    Fuera de inventario
+                                                </span>
+                                                <button
+                                                    type="button"
+                                                    onClick={() =>
+                                                        setData(
+                                                            'externos',
+                                                            data.externos.filter((y) => y.clave !== x.clave),
+                                                        )
+                                                    }
+                                                    aria-label={`Quitar ${x.descripcion || 'repuesto'}`}
+                                                    className="flex size-10 items-center justify-center rounded-lg text-red-600 hover:bg-red-50"
+                                                >
+                                                    <Trash2 className="size-4" aria-hidden />
+                                                </button>
+                                            </div>
+                                            <div className="grid grid-cols-2 gap-2 sm:grid-cols-[1fr_9rem_6rem]">
+                                                <label className="col-span-2 block sm:col-span-1">
+                                                    <span className="mb-0.5 block text-xs font-medium text-gray-700">Nombre</span>
+                                                    <input
+                                                        value={x.descripcion}
+                                                        onChange={(e) => ponerExterno(x.clave, { descripcion: e.target.value })}
+                                                        maxLength={150}
+                                                        placeholder="Ej.: módulo comprado en otro proveedor"
+                                                        className={inputClase}
+                                                    />
+                                                    {err[`externos.${i}.descripcion`] && (
+                                                        <span className="mt-0.5 block text-xs text-red-700">{err[`externos.${i}.descripcion`]}</span>
+                                                    )}
+                                                </label>
+                                                <label className="block">
+                                                    <span className="mb-0.5 block text-xs font-medium text-gray-700">Costo unitario $</span>
+                                                    <input
+                                                        value={x.costo}
+                                                        onChange={(e) => ponerExterno(x.clave, { costo: e.target.value.replace(/[^\d.,]/g, '') })}
+                                                        inputMode="decimal"
+                                                        placeholder="0"
+                                                        className={inputClase}
+                                                    />
+                                                    {err[`externos.${i}.costo`] && (
+                                                        <span className="mt-0.5 block text-xs text-red-700">{err[`externos.${i}.costo`]}</span>
+                                                    )}
+                                                </label>
+                                                <label className="block">
+                                                    <span className="mb-0.5 block text-xs font-medium text-gray-700">Cantidad</span>
+                                                    <input
+                                                        type="number"
+                                                        min={1}
+                                                        max={100}
+                                                        value={x.cantidad}
+                                                        onChange={(e) =>
+                                                            ponerExterno(x.clave, { cantidad: Math.max(1, Math.min(100, Number(e.target.value) || 1)) })
+                                                        }
+                                                        className={inputClase}
+                                                    />
+                                                </label>
+                                                {conProveedor && (
+                                                    <div className="col-span-2 sm:col-span-3 sm:max-w-xs">
+                                                        <SelectorProveedor
+                                                            valor={x.proveedor ?? null}
+                                                            onChange={(p) => ponerExterno(x.clave, { proveedor: p })}
+                                                            error={err[`externos.${i}.proveedor_id`]}
+                                                        />
+                                                    </div>
+                                                )}
+                                            </div>
+                                        </li>
+                                    ))}
+                                </ul>
+                            )}
+                            <button type="button" onClick={agregarExterno} className="mt-2 text-sm font-medium text-brand-600 underline">
+                                + Repuesto que no está en el inventario
+                            </button>
+                            {data.externos.length > 0 && (
+                                <p className="mt-1 text-xs text-gray-500">No descuenta stock. El costo queda registrado en la orden.</p>
+                            )}
+                            {elegidos > 0 && ESTADOS_REPUESTOS.includes(orden.estado) && (
+                                <div className="mt-3">
+                                    <div className="flex flex-wrap gap-2">
+                                        <button type="button" onClick={() => guardar('orden')} disabled={guardando !== null || processing} className={botonPrimario}>
+                                            {guardando === 'orden' ? 'Guardando…' : 'Guardar en la orden'}
+                                        </button>
                                         <button
                                             type="button"
-                                            onClick={() =>
-                                                setData(
-                                                    'externos',
-                                                    data.externos.filter((y) => y.clave !== x.clave),
-                                                )
-                                            }
-                                            aria-label={`Quitar ${x.descripcion || 'repuesto'}`}
-                                            className="flex size-10 items-center justify-center rounded-lg text-red-600 hover:bg-red-50"
+                                            onClick={() => guardar('prueba')}
+                                            disabled={guardando !== null || processing}
+                                            className={botonSecundario}
                                         >
-                                            <Trash2 className="size-4" aria-hidden />
+                                            {guardando === 'prueba' ? 'Guardando…' : 'Guardar como prueba'}
                                         </button>
                                     </div>
-                                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-[1fr_9rem_6rem]">
-                                        <label className="col-span-2 block sm:col-span-1">
-                                            <span className="mb-0.5 block text-xs font-medium text-gray-700">Nombre</span>
-                                            <input
-                                                value={x.descripcion}
-                                                onChange={(e) => ponerExterno(x.clave, { descripcion: e.target.value })}
-                                                maxLength={150}
-                                                placeholder="Ej.: módulo comprado en otro proveedor"
-                                                className={inputClase}
-                                            />
-                                            {err[`externos.${i}.descripcion`] && (
-                                                <span className="mt-0.5 block text-xs text-red-700">{err[`externos.${i}.descripcion`]}</span>
-                                            )}
-                                        </label>
-                                        <label className="block">
-                                            <span className="mb-0.5 block text-xs font-medium text-gray-700">Costo unitario $</span>
-                                            <input
-                                                value={x.costo}
-                                                onChange={(e) => ponerExterno(x.clave, { costo: e.target.value.replace(/[^\d.,]/g, '') })}
-                                                inputMode="decimal"
-                                                placeholder="0"
-                                                className={inputClase}
-                                            />
-                                            {err[`externos.${i}.costo`] && (
-                                                <span className="mt-0.5 block text-xs text-red-700">{err[`externos.${i}.costo`]}</span>
-                                            )}
-                                        </label>
-                                        <label className="block">
-                                            <span className="mb-0.5 block text-xs font-medium text-gray-700">Cantidad</span>
-                                            <input
-                                                type="number"
-                                                min={1}
-                                                max={100}
-                                                value={x.cantidad}
-                                                onChange={(e) =>
-                                                    ponerExterno(x.clave, { cantidad: Math.max(1, Math.min(100, Number(e.target.value) || 1)) })
-                                                }
-                                                className={inputClase}
-                                            />
-                                        </label>
-                                        {conProveedor && (
-                                            <div className="col-span-2 sm:col-span-3 sm:max-w-xs">
-                                                <SelectorProveedor
-                                                    valor={x.proveedor ?? null}
-                                                    onChange={(p) => ponerExterno(x.clave, { proveedor: p })}
-                                                    error={err[`externos.${i}.proveedor_id`]}
-                                                />
-                                            </div>
-                                        )}
-                                    </div>
-                                </li>
-                            ))}
-                        </ul>
-                    )}
-                    <button type="button" onClick={agregarExterno} className="mt-2 text-sm font-medium text-brand-600 underline">
-                        + Repuesto que no está en el inventario
-                    </button>
-                    {data.externos.length > 0 && (
-                        <p className="mt-1 text-xs text-gray-500">No descuenta stock. El costo queda registrado en la orden.</p>
-                    )}
-                    {elegidos > 0 && ESTADOS_REPUESTOS.includes(orden.estado) && (
-                        <div className="mt-3">
-                            <div className="flex flex-wrap gap-2">
-                                <button type="button" onClick={() => guardar('orden')} disabled={guardando !== null || processing} className={botonPrimario}>
-                                    {guardando === 'orden' ? 'Guardando…' : 'Guardar en la orden'}
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={() => guardar('prueba')}
-                                    disabled={guardando !== null || processing}
-                                    className={botonSecundario}
-                                >
-                                    {guardando === 'prueba' ? 'Guardando…' : 'Guardar como prueba'}
-                                </button>
-                            </div>
-                            <p className="mt-1 text-xs text-gray-500">
-                                Todavía sin guardar. Como prueba no cuenta en el costo hasta que confirmes que funciona.
-                            </p>
-                            <ErroresForm errores={errorGuardar} />
-                        </div>
-                    )}
-                    {enPrueba > 0 && (
-                        <p className="mt-2 rounded-lg bg-sky-50 px-3 py-2 text-sm text-sky-900">
-                            {enPrueba === 1 ? 'Hay 1 repuesto en prueba' : `Hay ${enPrueba} repuestos en prueba`}: antes de terminar, confirmá en «Repuestos utilizados»
-                            si funciona o devolvelo al stock.
-                        </p>
-                    )}
-                </section>
+                                    <p className="mt-1 text-xs text-gray-500">
+                                        Todavía sin guardar. Como prueba no cuenta en el costo hasta que confirmes que funciona.
+                                    </p>
+                                    <ErroresForm errores={errorGuardar} />
+                                </div>
+                            )}
+                            {enPrueba > 0 && (
+                                <p className="mt-2 rounded-lg bg-sky-50 px-3 py-2 text-sm text-sky-900">
+                                    {enPrueba === 1 ? 'Hay 1 repuesto en prueba' : `Hay ${enPrueba} repuestos en prueba`}: antes de terminar, confirmá en «Repuestos utilizados»
+                                    si funciona o devolvelo al stock.
+                                </p>
+                            )}
+                        </section>
+                    </>
+                )}
 
                 {/* B. Trabajo realizado (P01 v3: el mismo texto que se informó al cliente, salvo que se modifique) */}
                 <div data-campo="orden-lista-trabajo" className="scroll-mt-28">
@@ -673,7 +702,7 @@ export function OrdenLista({ orden, p01 }: { orden: OrdenDetalle; p01: TrabajoTe
                         </button>
                         <button
                             type="button"
-                            disabled={!p01.puede_cerrar_no}
+                            disabled={!p01.puede_cerrar_no || !trabaja}
                             onClick={() => setData('resultado', 'no_reparada')}
                             aria-pressed={!ok}
                             className={`flex h-14 items-center justify-center gap-2 rounded-xl border-2 text-base font-bold disabled:opacity-40 ${!ok ? 'border-red-600 bg-red-50 text-red-800' : 'border-gray-200 text-gray-600'}`}
@@ -707,12 +736,16 @@ export function OrdenLista({ orden, p01 }: { orden: OrdenDetalle; p01: TrabajoTe
                     </label>
                 )}
 
-                {/* D. Control de calidad opcional */}
+                {/* D. Control de calidad: opcional; obligatorio (es la firma) al cerrar la orden de otro técnico */}
                 {ok && items.length > 0 && (
-                    <details className="rounded-lg border border-gray-200">
-                        <summary className="cursor-pointer px-3 py-3 text-sm font-semibold text-gray-800">Control de calidad (opcional)</summary>
+                    <details open={firmaControl || undefined} data-campo="orden-lista-control" className="scroll-mt-28 rounded-lg border border-gray-200">
+                        <summary className="cursor-pointer px-3 py-3 text-sm font-semibold text-gray-800">
+                            {firmaControl ? 'Control de calidad (obligatorio: es tu firma)' : 'Control de calidad (opcional)'}
+                        </summary>
                         <div className="space-y-2 border-t border-gray-100 px-3 py-3">
-                            <p className="text-xs text-gray-500">Queda registrado si lo completás. No frena la orden.</p>
+                            <p className="text-xs text-gray-500">
+                                {firmaControl ? 'Respondé al menos un punto. Queda registrado a tu nombre.' : 'Queda registrado si lo completás. No frena la orden.'}
+                            </p>
                             <button
                                 type="button"
                                 onClick={() =>

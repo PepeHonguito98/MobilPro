@@ -42,7 +42,7 @@ final class Numerador
     /** Pedidos de clientes (seña por algo que no hay en stock). */
     public const PEDIDO = 'PD';
 
-    /** Reservada para el futuro módulo de compras (sin uso). */
+    /** Órdenes de compra: la lista que alguien se lleva para salir a comprar. */
     public const COMPRA = 'OC';
 
     /** Series en uso => tablas donde ya pueden existir números de esa serie. */
@@ -51,6 +51,7 @@ final class Numerador
         self::ORDEN_MAYORISTA => ['ordenes_reparacion', 'orden_reservas'],
         self::VENTA => ['ventas'],
         self::PEDIDO => ['pedidos'],
+        self::COMPRA => ['ordenes_compra'],
     ];
 
     /** Serie de una orden según la categoría del cliente guardada en la orden. */

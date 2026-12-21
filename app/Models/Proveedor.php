@@ -18,7 +18,10 @@ class Proveedor extends Model
 {
     protected $table = 'proveedores';
 
-    protected $fillable = ['nombre', 'moneda', 'activo'];
+    /** Local: se le compra saliendo con la lista de compras. Importador: no entra en la lista. */
+    public const CATEGORIAS = ['local' => 'Local', 'importador' => 'Importador'];
+
+    protected $fillable = ['nombre', 'moneda', 'activo', 'direccion', 'localidad', 'notas', 'categoria'];
 
     protected function casts(): array
     {
@@ -35,6 +38,12 @@ class Proveedor extends Model
         return $this->belongsToMany(ArticuloInventario::class, 'articulo_proveedor')
             ->withPivot(['coste_usdt', 'referencia', 'observaciones', 'preferido'])
             ->withTimestamps();
+    }
+
+    /** Contactos (WhatsApp, teléfono, correo…), el principal primero. */
+    public function contactos(): HasMany
+    {
+        return $this->hasMany(ProveedorContacto::class)->orderByDesc('principal')->orderBy('id');
     }
 
     /** Gastos en porcentaje (envío, comisiones…), en el orden en que se encadenan. */
