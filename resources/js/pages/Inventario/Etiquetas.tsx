@@ -24,6 +24,7 @@ import {
     inputClase,
 } from "@/components/clientes/ui";
 import { MarcaDemo } from "@/components/entorno/Entorno";
+import GenerarCodigosCaja from "@/components/inventario/GenerarCodigosCaja";
 import { useBusqueda } from "@/lib/busqueda";
 
 type CodigoEnCaja = { codigo: string; nombre: string; unidades: number };
@@ -602,6 +603,8 @@ export default function Etiquetas({
                         Imprimir o guardar PDF
                     </button>
                 </div>
+
+                <GenerarCodigosCaja />
 
                 <div
                     role="tablist"

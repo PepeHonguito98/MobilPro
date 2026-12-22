@@ -6,11 +6,16 @@ use App\Http\Controllers\Controller;
 use App\Models\Marca;
 use App\Support\Esquema\CodigosCaja;
 use App\Support\Inventario\Cajas\EtiquetasCajas;
+use App\Support\Inventario\Cajas\GeneracionCodigos;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Attributes\Controllers\Middleware;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
+use RuntimeException;
 
 /**
  * Etiquetas de las cajas del estante (10 × 9,5 cm, 6 por hoja A4), para imprimir o guardar como PDF desde el
@@ -62,5 +67,40 @@ class EtiquetasCajasController extends Controller
         $datos = $request->validate(['q' => ['nullable', 'string', 'max:80']]);
 
         return response()->json(EtiquetasCajas::buscar((string) ($datos['q'] ?? '')));
+    }
+
+    /** Botones «Generar faltantes» y «Regenerar todo»: primero se simula, sin guardar nada. */
+    public function simularCodigos(Request $request): JsonResponse
+    {
+        abort_unless(CodigosCaja::migrada(), 404);
+        $datos = $request->validate(['modo' => ['required', Rule::in(GeneracionCodigos::MODOS)]]);
+
+        try {
+            return response()->json(GeneracionCodigos::ejecutar($datos['modo'], true, $request->user()));
+        } catch (RuntimeException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+    }
+
+    /** Aplica lo simulado. «Regenerar todo» exige escribir REGENERAR: cambia los códigos de las etiquetas pegadas. */
+    public function generarCodigos(Request $request): RedirectResponse
+    {
+        abort_unless(CodigosCaja::migrada(), 404);
+        $datos = $request->validate([
+            'modo' => ['required', Rule::in(GeneracionCodigos::MODOS)],
+            'confirmar' => ['nullable', 'string', 'max:20'],
+        ]);
+        if ($datos['modo'] === 'todo' && mb_strtoupper(trim((string) ($datos['confirmar'] ?? ''))) !== 'REGENERAR') {
+            throw ValidationException::withMessages(['confirmar' => 'Para regenerar todos los códigos escribí REGENERAR.']);
+        }
+
+        try {
+            $r = GeneracionCodigos::ejecutar($datos['modo'], false, $request->user());
+        } catch (RuntimeException $e) {
+            throw ValidationException::withMessages(['modo' => $e->getMessage()]);
+        }
+
+        return back()->with('success', ($datos['modo'] === 'todo' ? "Se borraron {$r['borrados']} códigos y se asignaron {$r['asignados']} desde cero." : "Se asignaron {$r['asignados']} códigos de caja.")
+            .($r['sin_modelo'] !== [] ? ' '.count($r['sin_modelo']).' módulos quedaron sin código por no tener marca o modelo principal.' : ''));
     }
 }

@@ -164,6 +164,9 @@ Route::get('/panel/inventario', [InventarioController::class, 'index'])->can('in
 // Etiquetas de las cajas del estante (códigos de caja), para imprimir en A4 o guardar como PDF.
 Route::get('/panel/inventario/etiquetas', [EtiquetasCajasController::class, 'index'])->can('inventario.editar')->name('panel.inventario.etiquetas');
 Route::get('/panel/inventario/etiquetas/buscar', [EtiquetasCajasController::class, 'buscar'])->can('inventario.editar')->middleware('throttle:120,1')->name('panel.inventario.etiquetas.buscar');
+// Códigos de caja desde la página de etiquetas (solo Programador): se simula y después se aplica.
+Route::post('/panel/inventario/etiquetas/codigos/simular', [EtiquetasCajasController::class, 'simularCodigos'])->can('inventario.editar')->name('panel.inventario.etiquetas.codigos.simular');
+Route::post('/panel/inventario/etiquetas/codigos', [EtiquetasCajasController::class, 'generarCodigos'])->can('inventario.editar')->name('panel.inventario.etiquetas.codigos.generar');
 
 // Artículos de inventario (crear / editar con compatibilidades y proveedores).
 // create y edit aceptan ?volver=URL-del-listado: al guardar se vuelve ahí con un cartel de éxito.
