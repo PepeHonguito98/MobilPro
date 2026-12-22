@@ -2,6 +2,7 @@
 
 namespace App\Support\Notificaciones;
 
+use App\Models\AvisoIngreso;
 use App\Models\Notificacion;
 use App\Models\OrdenCompra;
 use App\Models\OrdenCotizacion;
@@ -147,6 +148,38 @@ final class Notificaciones
             $filas = DB::table('users')->whereIn('id', $ids)->pluck('id')->map(fn ($id) => [
                 'user_id' => (int) $id, 'tipo' => TiposNotificacion::COMPRA_TOMADA, 'orden_compra_id' => $ordenCompra->id,
                 'datos' => $datos, 'created_at' => now(),
+            ])->all();
+            if ($filas !== []) {
+                DB::table('notificaciones')->insert($filas);
+            }
+        });
+    }
+
+    /**
+     * K1: entró lo que un cliente esperaba. Se avisa a quienes ven clientes (vendedores, socios…), para que le escriban.
+     * El aviso lleva al Inicio («Clientes para avisar»).
+     */
+    public static function alLlegarIngreso(AvisoIngreso $aviso): void
+    {
+        self::sinInterrumpir(function () use ($aviso) {
+            if (! OrdenesCompraEsquema::notificacionesCompras() || RegistroActividad::silenciado()) {
+                return;
+            }
+            $config = TiposNotificacion::configuracion()[TiposNotificacion::INGRESO_ESPERADO];
+            if (! $config['activa']) {
+                return;
+            }
+            $datos = json_encode([
+                'numero' => $aviso->cliente?->nombreCompleto(),
+                'aviso_ingreso_id' => $aviso->id,
+                'detalle' => $aviso->llego_detalle,
+            ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
+            $ids = User::on(config('database.real'))->where('id', '<=', PreparadorDemo::ID_ACTORES)->where('activo', true)->get()
+                ->filter(fn (User $u) => Permisos::rol($u) === self::PROGRAMADOR
+                    || (Permisos::tiene($u, 'clientes.ver') && in_array(Permisos::rol($u), $config['roles'], true)))
+                ->pluck('id');
+            $filas = DB::table('users')->whereIn('id', $ids)->pluck('id')->map(fn ($id) => [
+                'user_id' => (int) $id, 'tipo' => TiposNotificacion::INGRESO_ESPERADO, 'datos' => $datos, 'created_at' => now(),
             ])->all();
             if ($filas !== []) {
                 DB::table('notificaciones')->insert($filas);
@@ -369,15 +402,18 @@ final class Notificaciones
             'id' => $n->id,
             'orden_id' => $n->orden_id,
             'numero' => $n->datos['numero'] ?? null,
-            'texto' => $n->tipo === TiposNotificacion::COMPRA_TOMADA
-                ? 'la tomó '.($n->datos['tiene'] ?? 'alguien').' para salir a comprar'.(isset($n->datos['renglones']) ? " · {$n->datos['renglones']} renglones" : '')
-                : (TiposNotificacion::TIPOS[$n->tipo][2] ?? 'actualizada'),
+            'texto' => match ($n->tipo) {
+                TiposNotificacion::COMPRA_TOMADA => 'la tomó '.($n->datos['tiene'] ?? 'alguien').' para salir a comprar'.(isset($n->datos['renglones']) ? " · {$n->datos['renglones']} renglones" : ''),
+                TiposNotificacion::INGRESO_ESPERADO => 'espera un aviso: entró '.($n->datos['detalle'] ?? 'lo que pidió').'. Avisale.',
+                default => TiposNotificacion::TIPOS[$n->tipo][2] ?? 'actualizada',
+            },
             'cliente' => $n->datos['cliente'] ?? null,
             'equipo' => $n->datos['equipo'] ?? null,
             'leida' => $n->leida_at !== null,
             'fecha' => $n->created_at?->setTimezone(CuentaCorriente::ZONA)->format('d/m/Y H:i'),
             'propia' => $propia,
             'destinatario' => $propia ? null : $n->usuario?->name,
-        ] + ($n->getAttribute('orden_compra_id') !== null ? ['orden_compra_id' => (int) $n->getAttribute('orden_compra_id')] : []);
+        ] + ($n->getAttribute('orden_compra_id') !== null ? ['orden_compra_id' => (int) $n->getAttribute('orden_compra_id')] : [])
+            + ($n->tipo === TiposNotificacion::INGRESO_ESPERADO ? ['aviso_ingreso' => true] : []);
     }
 }

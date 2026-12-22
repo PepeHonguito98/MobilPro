@@ -55,6 +55,8 @@ export function CabeceraTrabajo({
     onConfirmarModelo,
     acciones,
     cambiarDatos,
+    onIr,
+    onEditarDatos = null,
 }: {
     orden: OrdenDetalle;
     opciones: OpcionesOrden;
@@ -62,6 +64,10 @@ export function CabeceraTrabajo({
     trabaja: boolean;
     onCambiarEstado: (() => void) | null;
     onConfirmarModelo: () => void;
+    /** O1: cada dato del recuadro lleva a la sección de la ficha donde se ve o se corrige. */
+    onIr: (seccion: string) => void;
+    /** O1: técnico y fecha estimada abren su editor (null = sin permiso o con la orden cerrada). */
+    onEditarDatos?: (() => void) | null;
     /** P01 v2: comprobante y envío por WhatsApp (arriba a la derecha). */
     acciones?: ReactNode;
     /** P01 v2: «Cambiar técnico o fecha». */
@@ -138,7 +144,13 @@ export function CabeceraTrabajo({
                 )}
             </h2>
             <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-2">
-                <p className="text-lg font-semibold text-gray-900">{orden.cliente}</p>
+                <Link
+                    href={route('panel.clientes.show', orden.cliente_id)}
+                    className="text-lg font-semibold text-gray-900 decoration-gray-400 decoration-dashed underline-offset-4 hover:text-brand-700 hover:underline"
+                    title="Ver la ficha del cliente"
+                >
+                    {orden.cliente}
+                </Link>
                 <a
                     href={enlaceChat(orden.para_cliente.whatsapp)}
                     target="_blank"
@@ -152,7 +164,11 @@ export function CabeceraTrabajo({
                 </a>
             </div>
             <p className="mt-1 flex flex-wrap items-center gap-2 text-base font-medium text-gray-800">
-                {!p01.modelo_a_confirmar && orden.equipo}
+                {!p01.modelo_a_confirmar && (
+                    <IrA onClick={() => onIr('equipo')} titulo="Verificar o cambiar el modelo">
+                        {orden.equipo}
+                    </IrA>
+                )}
                 {p01.modelo_a_confirmar && (
                     <>
                         <span className="rounded bg-amber-100 px-1.5 py-0.5 text-xs font-semibold text-amber-900">Modelo a confirmar</span>
@@ -167,9 +183,13 @@ export function CabeceraTrabajo({
             <dl className="mt-3 grid grid-cols-1 gap-x-6 gap-y-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
                 <div className="sm:col-span-2 lg:col-span-1">
                     <dt className="text-xs font-medium text-gray-500">Falla</dt>
-                    <dd className="font-medium text-gray-900">{falla}</dd>
+                    <dd className="font-medium text-gray-900">
+                        <IrA onClick={() => onIr('recepcion')} titulo="Ver o corregir la falla">
+                            {falla}
+                        </IrA>
+                    </dd>
                 </div>
-                <PrecioOrden orden={orden} p01={p01} />
+                <PrecioOrden orden={orden} p01={p01} onIr={onIr} />
             </dl>
             {/* P01 v2: entrega, cobro y saldo, juntos. Y una vez entregada, imposible de confundir. */}
             {orden.estado === 'entregado' && orden.entrega ? (
@@ -183,19 +203,33 @@ export function CabeceraTrabajo({
             <dl className="mt-4 grid grid-cols-1 gap-x-6 gap-y-3 border-t border-gray-100 pt-4 text-sm sm:grid-cols-2 lg:grid-cols-3">
                 <div>
                     <dt className="text-xs font-medium text-gray-500">Técnico responsable</dt>
-                    <dd className={orden.tecnico ? 'font-medium text-gray-800' : 'text-gray-500 italic'}>{orden.tecnico ?? 'Sin técnico'}</dd>
+                    <dd className={orden.tecnico ? 'font-medium text-gray-800' : 'text-gray-500 italic'}>
+                        <IrA onClick={onEditarDatos} titulo="Cambiar el técnico">
+                            {orden.tecnico ?? 'Sin técnico'}
+                        </IrA>
+                    </dd>
                 </div>
                 <div>
                     <dt className="text-xs font-medium text-gray-500">Prometida al cliente</dt>
                     <dd className="text-gray-800">
-                        {p01.compromiso
-                            ? `${p01.compromiso_origen === 'estimada' ? 'Entrega estimada' : 'Pactada'}: ${p01.compromiso}`
-                            : 'Sin fecha prometida'}
+                        {/* Pactada con el cliente → su pacto; estimada o sin fecha → el editor de la fecha. */}
+                        <IrA
+                            onClick={p01.compromiso && p01.compromiso_origen !== 'estimada' ? () => onIr('pacto') : onEditarDatos}
+                            titulo="Cambiar la fecha prometida"
+                        >
+                            {p01.compromiso
+                                ? `${p01.compromiso_origen === 'estimada' ? 'Entrega estimada' : 'Pactada'}: ${p01.compromiso}`
+                                : 'Sin fecha prometida'}
+                        </IrA>
                     </dd>
                 </div>
                 <div>
                     <dt className="text-xs font-medium text-gray-500">Ingreso</dt>
-                    <dd className="text-gray-800">{orden.recepcion.fecha}</dd>
+                    <dd className="text-gray-800">
+                        <IrA onClick={() => onIr('recepcion')} titulo="Ver la recepción">
+                            {orden.recepcion.fecha}
+                        </IrA>
+                    </dd>
                     {cambiarDatos}
                 </div>
                 <div className="sm:col-span-2 lg:col-span-3">
@@ -214,18 +248,27 @@ export function CabeceraTrabajo({
                 </div>
                 <div className="sm:col-span-2 lg:col-span-3">
                     <AccesoCabecera orden={orden} />
+                    <button type="button" onClick={() => onIr('acceso')} className="mt-1 text-xs font-medium text-brand-600 underline">
+                        Cambiar el desbloqueo
+                    </button>
                 </div>
                 {p01.material_faltante && (
                     <div>
                         <dt className="text-xs font-medium text-gray-500">Falta</dt>
-                        <dd className="font-medium text-amber-900">{p01.material_faltante}</dd>
+                        <dd className="font-medium text-amber-900">
+                            <IrA onClick={() => onIr('repuestos')} titulo="Ver los repuestos">
+                                {p01.material_faltante}
+                            </IrA>
+                        </dd>
                     </div>
                 )}
                 {p01.cierre && (
                     <div className="sm:col-span-2 lg:col-span-3">
                         <dt className="text-xs font-medium text-gray-500">Reparación realizada</dt>
                         <dd className="text-gray-800">
-                            {p01.cierre.trabajo ?? 'Sin detalle'}
+                            <IrA onClick={() => onIr('reparacion')} titulo="Ver la reparación">
+                                {p01.cierre.trabajo ?? 'Sin detalle'}
+                            </IrA>
                             <span className="block text-xs text-gray-500">
                                 Cerró {p01.cierre.tecnico ?? 'Sistema'} el {p01.cierre.fecha}
                             </span>
@@ -319,7 +362,22 @@ function TipoOrden({ orden, p01 }: { orden: OrdenDetalle; p01: TrabajoTecnicoOrd
 }
 
 /** P01 v2: precio de la orden (presupuesto aprobado o el informado al recibir) y lo que falta cobrar. */
-function PrecioOrden({ orden, p01 }: { orden: OrdenDetalle; p01: TrabajoTecnicoOrden }) {
+/** O1: un dato del recuadro que lleva a donde se ve o se corrige (sin destino, queda como texto). */
+function IrA({ onClick, titulo, children }: { onClick: (() => void) | null; titulo: string; children: ReactNode }) {
+    if (!onClick) return <>{children}</>;
+    return (
+        <button
+            type="button"
+            onClick={onClick}
+            title={titulo}
+            className="text-left decoration-gray-400 decoration-dashed underline-offset-4 hover:text-brand-700 hover:underline"
+        >
+            {children}
+        </button>
+    );
+}
+
+function PrecioOrden({ orden, p01, onIr }: { orden: OrdenDetalle; p01: TrabajoTecnicoOrden; onIr: (seccion: string) => void }) {
     if (orden.totales === null) return null;
     const ultima = ultimaCotizacion(orden);
     const aprobado = ultima?.estado === 'aprobada' && ultima.total ? ultima.total : null;
@@ -333,10 +391,12 @@ function PrecioOrden({ orden, p01 }: { orden: OrdenDetalle; p01: TrabajoTecnicoO
             <div>
                 <dt className="text-xs font-medium text-gray-500">Precio</dt>
                 <dd className="text-lg font-bold text-gray-900">
-                    {aprobado
-                        ? moneda(aprobado)
-                        : (orden.recepcion.precio ?? <span className="text-base font-medium text-gray-500">Sin precio</span>)}
-                    {aprobado && <span className="ml-1 text-xs font-normal text-gray-500">aprobado</span>}
+                    <IrA onClick={() => onIr('diagnostico-precio')} titulo="Ver o cambiar el precio">
+                        {aprobado
+                            ? moneda(aprobado)
+                            : (orden.recepcion.precio ?? <span className="text-base font-medium text-gray-500">Sin precio</span>)}
+                        {aprobado && <span className="ml-1 text-xs font-normal text-gray-500">aprobado</span>}
+                    </IrA>
                 </dd>
             </div>
             {orden.estado !== 'entregado' && (
@@ -345,7 +405,9 @@ function PrecioOrden({ orden, p01 }: { orden: OrdenDetalle; p01: TrabajoTecnicoO
                         {pagado > 0 ? `Pagado ${moneda(orden.totales.pagado)} · resta` : 'Pendiente de pago'}
                     </dt>
                     <dd className={`text-lg font-bold ${resta && resta > 0 ? 'text-red-600' : 'text-gray-700'}`}>
-                        {resta === null ? 'Sin precio todavía' : resta > 0 ? moneda((resta / 100).toFixed(2)) : 'Nada'}
+                        <IrA onClick={() => onIr('pagos')} titulo="Ver los pagos">
+                            {resta === null ? 'Sin precio todavía' : resta > 0 ? moneda((resta / 100).toFixed(2)) : 'Nada'}
+                        </IrA>
                     </dd>
                 </div>
             )}

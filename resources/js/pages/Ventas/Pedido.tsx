@@ -21,6 +21,8 @@ import { Opciones } from '@/components/finanzas/Comun';
 import LineasPago from '@/components/finanzas/LineasPago';
 import type { LineaPago } from '@/components/finanzas/LineasPago';
 import { faltaLlegada } from '@/components/finanzas/LlegadaTransferencia';
+import EnviarComprobante from '@/components/ventas/EnviarComprobante';
+import type { ComprobanteParaEnviar } from '@/components/ventas/EnviarComprobante';
 import AdminLayout from '@/layouts/AdminLayout';
 import { soloImporte } from '@/lib/importe';
 import { moneda } from '@/types/clientes';
@@ -84,6 +86,8 @@ type Props = {
     };
     /** Órdenes de compra en curso, para sumarles lo que falta. */
     compras_en_curso?: { id: number; numero: string; tiene: string | null }[];
+    /** V2: comprobante para mandarle al cliente (texto con emojis e imagen). */
+    para_enviar?: ComprobanteParaEnviar;
 };
 
 const SITUACION: Record<string, string> = {
@@ -101,7 +105,9 @@ export default function PedidoShow({
     pide_llegada = false,
     permite,
     compras_en_curso = [],
+    para_enviar,
 }: Props) {
+    const [enviando, setEnviando] = useState(false);
     const { errors } = usePage().props as { errors: Record<string, string> };
     // A qué lista va lo que falta: '' = la lista abierta; si no, una orden de compra en curso.
     const [listaDestino, setListaDestino] = useState('');
@@ -155,12 +161,22 @@ export default function PedidoShow({
                                 </p>
                             )}
                         </div>
-                        <Link
-                            href={route('panel.pedidos.index')}
-                            className={botonSecundario}
-                        >
-                            Volver
-                        </Link>
+                        <div className="flex flex-wrap gap-2">
+                            {para_enviar && (
+                                <>
+                                    <button type="button" onClick={() => setEnviando(true)} className={botonSecundario}>
+                                        Enviar comprobante
+                                    </button>
+                                    <EnviarComprobante abierto={enviando} onClose={() => setEnviando(false)} comprobante={para_enviar} />
+                                </>
+                            )}
+                            <Link
+                                href={route('panel.pedidos.index')}
+                                className={botonSecundario}
+                            >
+                                Volver
+                            </Link>
+                        </div>
                     </div>
                     {pedido.venta && (
                         <p className="mt-3 rounded-lg bg-green-50 px-3 py-2 text-sm text-green-800">

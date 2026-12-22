@@ -17,6 +17,8 @@ import {
     inputClase,
     Modal,
 } from '@/components/clientes/ui';
+import { SeccionGarantias } from '@/components/inventario/GarantiasProveedor';
+import type { Garantia } from '@/components/inventario/GarantiasProveedor';
 import BuscadorProducto from '@/components/operaciones/BuscadorProducto';
 import { enlaceChat } from '@/components/ordenes/recepcion/ImagenWhatsApp';
 import AdminLayout from '@/layouts/AdminLayout';
@@ -55,6 +57,8 @@ type Props = {
     cerrados: Faltante[];
     sugeridos: Sugerido[];
     proveedores: Proveedor[];
+    garantias: { abiertas: Garantia[]; resueltas: Garantia[] };
+    garantias_disponible: boolean;
 };
 
 const chico = 'px-3 py-1.5 text-xs';
@@ -65,6 +69,8 @@ export default function Faltantes({
     cerrados,
     sugeridos,
     proveedores,
+    garantias,
+    garantias_disponible,
 }: Props) {
     const [agregando, setAgregando] = useState(false);
     const grupos = new Map<string, Faltante[]>();
@@ -117,6 +123,14 @@ export default function Faltantes({
                     />
                 ))}
             </div>
+
+            {garantias_disponible && (
+                <SeccionGarantias
+                    abiertas={garantias.abiertas}
+                    resueltas={garantias.resueltas}
+                    proveedores={proveedores}
+                />
+            )}
 
             {sugeridos.length > 0 && <Sugeridos filas={sugeridos} />}
 

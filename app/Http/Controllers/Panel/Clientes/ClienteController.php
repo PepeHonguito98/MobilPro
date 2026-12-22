@@ -9,11 +9,13 @@ use App\Models\ClienteContacto;
 use App\Models\ClienteDatosFiscales;
 use App\Models\ClienteMovimiento;
 use App\Models\MedioPago;
+use App\Support\Clientes\AvisosIngreso;
 use App\Support\Clientes\Billetera;
 use App\Support\Clientes\CategoriaCliente;
 use App\Support\Clientes\Contactos;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\HistorialCliente;
+use App\Support\Esquema\AvisosIngreso as AvisosIngresoEsquema;
 use App\Support\Permisos\VistaPreviaRol;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -127,6 +129,8 @@ class ClienteController extends Controller
         $cliente->load(['contactos', 'datosFiscales']);
 
         return Inertia::render('Clientes/Show', [
+            // K1: avisos de nuevo ingreso del cliente (null sin la migración).
+            'avisos_ingreso' => AvisosIngresoEsquema::migrada() ? AvisosIngreso::deCliente($cliente) : null,
             'cliente' => [
                 'id' => $cliente->id,
                 'nombre' => $cliente->nombre,

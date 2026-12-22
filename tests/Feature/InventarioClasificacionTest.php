@@ -40,7 +40,7 @@ function icEquipo(string $marca, string $modelo): EquipoVenta
 }
 
 test('las cinco categorías de siempre son Repuestos y la correspondencia no cambia datos', function () {
-    foreach (['modulo', 'glass', 'bateria', 'subplaca', 'tapa'] as $c) {
+    foreach (['modulo', 'glass', 'bateria', 'subplaca', 'tapa', 'refaccionado'] as $c) {
         expect(ArticuloInventario::clasificacionDe($c))->toBe('repuestos');
     }
     expect(ArticuloInventario::clasificacionDe(null))->toBe('repuestos')
@@ -70,7 +70,7 @@ test('el listado muestra Repuestos por defecto y filtra por clasificación con s
         ->assertInertia(fn (Assert $p) => $p->component('Inventario/Index')
             ->where('filtros.clasificacion', 'repuestos')
             ->has('articulos.data', 2)
-            ->has('categorias', 5)
+            ->has('categorias', 6)
             ->has('clasificaciones', 5)
             ->where('clasificaciones.0.clave', 'repuestos')->where('clasificaciones.0.cantidad', 2)
             ->where('clasificaciones.3.clave', 'accesorios')->where('clasificaciones.3.cantidad', 1));

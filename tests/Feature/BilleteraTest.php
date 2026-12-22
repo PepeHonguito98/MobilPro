@@ -16,9 +16,13 @@ use App\Models\Venta;
 use App\Support\Clientes\Billetera;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
+use App\Support\Clientes\Excedente;
+use App\Support\Finanzas\Caja;
 use App\Support\Finanzas\Contabilidad;
 use App\Support\Finanzas\Invariantes;
+use App\Support\Finanzas\SeleccionCuentas;
 use App\Support\Finanzas\Tesoreria;
+use App\Support\Tesoreria\Cuentas;
 
 beforeEach(function () {
     $this->sinRolImplicito();
@@ -323,4 +327,35 @@ test('la plata a favor de clientes en Cuentas: suma las billeteras, sin desconta
         ->assertInertia(fn ($p) => $p->where('a_favor_clientes.total', '13000.00')->has('a_favor_clientes.clientes', 2));
     // La página exige finanzas.ver: el técnico no la ve.
     bilComo($this->tecnico)->get(route('panel.finanzas.cuentas'))->assertForbidden();
+});
+
+test('la plata a favor de clientes se reparte por las cuentas de sus últimos cobros; lo que no se cobró queda aparte', function () {
+    $cajon = Cuentas::crearCuenta(['nombre' => 'Cajón', 'tipo' => 'efectivo'], $this->admin);
+    $banco = Cuentas::crearCuenta(['nombre' => 'Banco', 'tipo' => 'banco'], $this->admin);
+    $carla = Cliente::create(['nombre' => 'Carla', 'apellido' => 'Sosa']);
+    // Sin plata a favor, no hay reparto.
+    expect(Billetera::repartoPorCuentas())->toBe(['cuentas' => [], 'sin_cobro' => '0.00']);
+
+    // Laura deja $6.000 en el Cajón y después $4.000 por el Banco; Carla, $2.000 sin cuenta y $1.500 cargados a mano.
+    Excedente::acreditar($this->cliente, [['medio' => 'efectivo', 'importe' => '6000.00', 'cuenta_financiera_id' => $cajon->id]], 'Prueba', $this->admin, $this->cliente);
+    Excedente::acreditar($this->cliente, [['medio' => 'transferencia', 'importe' => '4000.00', 'cuenta_financiera_id' => $banco->id]], 'Prueba', $this->admin, $this->cliente);
+    Excedente::acreditar($carla, [['medio' => 'efectivo', 'importe' => '2000.00']], 'Prueba', $this->admin, $carla);
+    CuentaCorriente::registrar($carla, ['tipo' => 'credito', 'importe' => '1500', 'concepto' => 'A favor'], $this->admin);
+    // Un cobro revertido no cuenta: Carla dejó $9.000 más en el Banco y se anuló.
+    Excedente::acreditar($carla, [['medio' => 'transferencia', 'importe' => '9000.00', 'cuenta_financiera_id' => $banco->id]], 'Prueba', $this->admin, $carla);
+    $anulado = CajaMovimiento::query()->where('importe', 9000)->sole();
+    Caja::revertir($anulado, 'Error de carga', $this->admin);
+    CuentaCorriente::registrar($carla, ['tipo' => 'cargo', 'importe' => '9000', 'concepto' => 'Anulación del crédito'], $this->admin);
+
+    // Laura gasta $5.000 de su billetera: le quedan $5.000, que se toman de los cobros más nuevos (Banco $4.000, Cajón $1.000).
+    CuentaCorriente::registrar($this->cliente, ['tipo' => 'cargo', 'importe' => '5000', 'concepto' => 'Usó parte'], $this->admin);
+
+    // El cobro sin cuenta indicada quedó en la cuenta por defecto del efectivo (o «sin cuenta asignada» si no hay).
+    $deCarla = CajaMovimiento::query()->where('importe', 2000)->value('cuenta_financiera_id') ?? SeleccionCuentas::SIN_CUENTA;
+    expect(Billetera::repartoPorCuentas())->toBe([
+        'cuentas' => [$banco->id => '4000.00', $cajon->id => '1000.00', $deCarla => '2000.00'],
+        'sin_cobro' => '1500.00',
+    ]);
+    bilComo($this->admin)->get(route('panel.finanzas.cuentas'))->assertOk()
+        ->assertInertia(fn ($p) => $p->where('a_favor_clientes.total', '8500.00')->where('a_favor_cuentas.sin_cobro', '1500.00'));
 });

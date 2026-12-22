@@ -14,11 +14,14 @@ use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
 use App\Support\Compras\OrdenesCompra;
 use App\Support\Esquema\DivisasDinero;
+use App\Support\Esquema\Etapa1Tesoreria;
 use App\Support\Esquema\OrdenesCompra as Esquema;
 use App\Support\Esquema\P01Complemento;
+use App\Support\Esquema\PersonalHoras;
 use App\Support\Finanzas\Divisas;
 use App\Support\Inventario\Stock;
 use App\Support\Permisos\DatosEconomicos;
+use App\Support\Tesoreria\Bolsillo;
 use App\Support\Tesoreria\Cuentas;
 use App\Support\Tesoreria\Retiros;
 use Illuminate\Http\RedirectResponse;
@@ -168,6 +171,12 @@ class OrdenCompraController extends Controller
             'texto_para_pasar' => $ordenCompra->estado === 'en_curso' ? OrdenesCompra::textoParaQuienVa($ordenCompra) : null,
             'destinatarios' => OrdenesCompra::destinatarios(),
             'cuentas' => DivisasDinero::migrada() ? Cuentas::paraPago() : [],
+            // C2: de dónde más pudo salir el efectivo al cerrar (solo para quien puede registrar salidas de plata).
+            'efectivo_extra' => $ordenCompra->estado === 'en_curso' && $u->can('caja.retirar') && Etapa1Tesoreria::migrada() ? [
+                'cuentas' => collect(Cuentas::listar(true))->filter(fn (array $c) => $c['medio'] === 'efectivo' && $c['moneda'] === Divisas::PRINCIPAL && $c['id'] !== Bolsillo::id())
+                    ->map(fn (array $c) => ['valor' => (string) $c['id'], 'texto' => $c['nombre']])->values()->all(),
+                'socios' => PersonalHoras::migrada() ? Bolsillo::socios($u) : [],
+            ] : null,
             'divisas' => DivisasDinero::migrada() ? Divisas::opciones() : [],
             'marcas' => Marca::query()->orderBy('nombre')->get(['id', 'nombre']),
             'categorias' => P01Complemento::migrada() ? ArticuloInventario::CATEGORIAS : null,
@@ -184,6 +193,13 @@ class OrdenCompraController extends Controller
             'pagos.*.importe' => ['nullable', 'string', 'max:20'],
             'pagos.*.importe_moneda' => ['nullable', 'string', 'max:20'],
             'pagos.*.cotizacion' => ['nullable', 'string', 'max:20'],
+            // C2: efectivo que se puso de otro lado (otra cuenta de efectivo o el bolsillo de un socio).
+            'extras' => ['nullable', 'array', 'max:10'],
+            'extras.*.tipo' => ['required', 'string', 'in:cuenta,socio'],
+            'extras.*.cuenta_financiera_id' => ['nullable', 'integer'],
+            'extras.*.socio_id' => ['nullable', 'integer'],
+            'extras.*.modo' => ['nullable', 'string', 'in:aporte,devolver'],
+            'extras.*.importe' => ['nullable', 'string', 'max:20'],
             'items' => ['required', 'array', 'max:500'],
             'items.*.resultado' => ['required', 'string', 'in:comprado,no_comprado'],
             'items.*.articulo_inventario_id' => ['nullable', 'integer'],
@@ -200,6 +216,20 @@ class OrdenCompraController extends Controller
         OrdenesCompra::cerrar($ordenCompra, $d, $request->user());
 
         return redirect()->route('panel.compras.ordenes.show', $ordenCompra)->with('success', "Orden de compra {$ordenCompra->numero} cerrada: lo comprado quedó registrado.");
+    }
+
+    /** C1: suma a esta orden de compra en curso algo que no estaba en la lista. */
+    public function agregarItem(Request $request, OrdenCompra $ordenCompra): RedirectResponse
+    {
+        $d = $request->validate([
+            'articulo_inventario_id' => ['nullable', 'integer', 'exists:articulos_inventario,id'],
+            'descripcion' => ['nullable', 'required_without:articulo_inventario_id', 'string', 'min:2', 'max:200'],
+            'cantidad' => ['required', 'integer', 'min:1', 'max:10000'],
+            'nota' => ['nullable', 'string', 'max:500'],
+        ], ['descripcion.required_without' => 'Elegí un artículo o escribí qué se compró.']);
+        $item = OrdenesCompra::agregarAEnCurso($ordenCompra, $d, $request->user());
+
+        return back()->with('success', "«{$item->descripcion}» se sumó a la orden de compra {$ordenCompra->numero}.");
     }
 
     public function anular(Request $request, OrdenCompra $ordenCompra): RedirectResponse

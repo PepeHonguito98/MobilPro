@@ -18,6 +18,7 @@ use App\Support\Clientes\Excedente;
 use App\Support\Esquema\Correcciones;
 use App\Support\Esquema\Etapa22;
 use App\Support\Finanzas\Transferencias;
+use App\Support\Ordenes\CierreSinReparacion;
 use App\Support\Ordenes\Cotizaciones;
 use App\Support\Ordenes\DatosProtegidos;
 use App\Support\Ordenes\FlujoOrden;
@@ -358,11 +359,13 @@ class OrdenAccionController extends Controller
     public function bajaRepuesto(Request $request, OrdenReparacion $orden, OrdenRepuesto $repuesto): RedirectResponse
     {
         self::pertenece($repuesto, $orden);
-        $datos = $request->validate(['motivo' => ['required', 'string', 'min:5', 'max:255']],
+        $datos = $request->validate(['motivo' => ['required', 'string', 'min:5', 'max:255'], 'al_proveedor' => ['boolean']],
             ['motivo.required' => 'Explicá por qué se da de baja.', 'motivo.min' => 'Explicá por qué se da de baja (mínimo 5 caracteres).']);
-        TallerOrden::bajaRepuesto($repuesto, $datos['motivo'], $request->user());
+        TallerOrden::bajaRepuesto($repuesto, $datos['motivo'], $request->user(), (bool) ($datos['al_proveedor'] ?? false));
 
-        return back()->with('success', 'Repuesto dado de baja: no vuelve al stock y no cuenta en el costo de la orden.');
+        return back()->with('success', ($datos['al_proveedor'] ?? false)
+            ? 'Repuesto dado de baja y apartado para devolver al proveedor (se ve en Faltantes).'
+            : 'Repuesto dado de baja: no vuelve al stock y no cuenta en el costo de la orden.');
     }
 
     public function devolverRepuesto(Request $request, OrdenReparacion $orden, OrdenRepuesto $repuesto): RedirectResponse
@@ -434,8 +437,11 @@ class OrdenAccionController extends Controller
             'motivo' => ['nullable', 'string', 'max:255'],
             // Etapa 17A: por dónde sale el dinero (efectivo, transferencia…).
             'medio' => ['required', Rule::in(MedioPago::claves())],
+            // D1: de qué cuenta sale (vacío = la por defecto del medio). Caja controla que sea del medio.
+            'cuenta_financiera_id' => ['nullable', 'integer'],
         ], ['medio.required' => 'Elegí por qué medio se devuelve el dinero.']);
-        TallerOrden::devolverDinero($orden, $datos['importe'], $datos['motivo'] ?? null, $request->user(), $datos['medio']);
+        TallerOrden::devolverDinero($orden, $datos['importe'], $datos['motivo'] ?? null, $request->user(), $datos['medio'],
+            isset($datos['cuenta_financiera_id']) ? (int) $datos['cuenta_financiera_id'] : null);
 
         return back()->with('success', 'Devolución registrada.');
     }
@@ -458,7 +464,11 @@ class OrdenAccionController extends Controller
     public function entrega(Request $request, OrdenReparacion $orden): RedirectResponse
     {
         $pago = $request->input('pago_importe');
-        $request->merge(['pago_importe' => $pago === null || $pago === '' ? null : (Dinero::desdeEntrada($pago) ?? $pago)]);
+        $cobrar = $request->input('cobrar_cierre');
+        $request->merge([
+            'pago_importe' => $pago === null || $pago === '' ? null : (Dinero::desdeEntrada($pago) ?? $pago),
+            'cobrar_cierre' => $cobrar === null || $cobrar === '' ? null : (Dinero::desdeEntrada((string) $cobrar) ?? $cobrar),
+        ]);
         $datos = $request->validate([
             'retirado_por' => ['required', 'string', 'max:150'],
             'retirado_documento' => ['nullable', 'string', 'max:30'],
@@ -471,7 +481,13 @@ class OrdenAccionController extends Controller
             'conformidad' => ['accepted'],
             // Además de vuelto o a cuenta, al entregar se puede corregir el precio de la orden.
             'excedente' => ['nullable', Rule::in([...array_keys(Excedente::DESTINOS), Excedente::CORREGIR_PRECIO])],
+            // O2: orden cancelada o sin reparación. Cuánto se cobra (si tenía precio aprobado) y qué se hace con lo a favor.
+            'cobrar_cierre' => ['nullable', 'regex:/^\d{1,12}\.\d{2}$/'],
+            'favor' => ['nullable', Rule::in(array_keys(CierreSinReparacion::DESTINOS))],
+            'favor_medio' => ['nullable', Rule::in(MedioPago::claves())],
+            'favor_cuenta_id' => ['nullable', 'integer'],
         ], [
+            'cobrar_cierre.regex' => 'Escribí un importe válido.',
             'retirado_por.required' => 'Indicá quién retira el equipo.',
             'conformidad.accepted' => 'Confirmá que el cliente revisó el equipo y está conforme.',
         ]);

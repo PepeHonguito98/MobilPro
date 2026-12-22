@@ -462,7 +462,14 @@ export function Repuestos({ orden }: { orden: OrdenDetalle }) {
             {abierto && <UsarRepuesto orden={orden} onClose={() => setAbierto(false)} />}
             {pidiendo && <PedirRepuesto orden={orden} onClose={() => setPidiendo(false)} />}
             {devolviendo !== null && <DevolverRepuesto orden={orden} repuestoId={devolviendo} onClose={() => setDevolviendo(null)} />}
-            {dandoBaja !== null && <BajaRepuesto orden={orden} repuestoId={dandoBaja} onClose={() => setDandoBaja(null)} />}
+            {dandoBaja !== null && (
+                <BajaRepuesto
+                    orden={orden}
+                    repuestoId={dandoBaja}
+                    delInventario={Boolean(orden.repuestos.find((r) => r.id === dandoBaja)?.inventario)}
+                    onClose={() => setDandoBaja(null)}
+                />
+            )}
         </Tarjeta>
     );
 }
@@ -688,8 +695,8 @@ function DevolverRepuesto({ orden, repuestoId, onClose }: { orden: OrdenDetalle;
 }
 
 /** Repuesto que falló o quedó dañado: se da de baja con motivo (no vuelve al stock ni cuenta en el costo de la orden). */
-function BajaRepuesto({ orden, repuestoId, onClose }: { orden: OrdenDetalle; repuestoId: number; onClose: () => void }) {
-    const { data, setData, post, processing, errors } = useForm({ motivo: '' });
+function BajaRepuesto({ orden, repuestoId, delInventario, onClose }: { orden: OrdenDetalle; repuestoId: number; delInventario: boolean; onClose: () => void }) {
+    const { data, setData, post, processing, errors } = useForm({ motivo: '', al_proveedor: false });
     const enviar = (e: FormEvent) => {
         e.preventDefault();
         post(route('panel.ordenes.repuestos.baja', [orden.id, repuestoId]), { preserveScroll: true, onSuccess: onClose });
@@ -700,6 +707,15 @@ function BajaRepuesto({ orden, repuestoId, onClose }: { orden: OrdenDetalle; rep
                 <Campo label="Motivo" error={errors.motivo}>
                     <input value={data.motivo} onChange={(e) => setData('motivo', e.target.value)} className={inputClase} placeholder="Ej.: no funcionó, se dañó al probarlo" autoFocus />
                 </Campo>
+                {delInventario && (
+                    <label className="flex items-start gap-2 text-sm text-gray-700">
+                        <input type="checkbox" checked={data.al_proveedor} onChange={(e) => setData('al_proveedor', e.target.checked)} className="mt-0.5" />
+                        <span>
+                            Devolverlo al proveedor por garantía
+                            <span className="block text-xs text-gray-500">Queda apartado en Faltantes hasta que el proveedor lo reponga, dé una nota de crédito o lo rechace.</span>
+                        </span>
+                    </label>
+                )}
                 <p className="text-xs text-gray-600">No vuelve al stock y no cuenta en el costo de la orden: queda como pérdida del taller. Si está sano, usá «Devolver».</p>
                 <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
                     <button type="button" onClick={onClose} className={botonSecundario}>

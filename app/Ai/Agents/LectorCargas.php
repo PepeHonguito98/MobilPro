@@ -40,7 +40,7 @@ class LectorCargas implements Agent, HasProviderOptions, HasStructuredOutput
         - «modelo»: el modelo del equipo, con 4G, 5G, Pro, Plus o Max si lo dice, sin la marca, la calidad, el color ni el marco.
         - «nombre»: solo si no es para un modelo de equipo (herramientas, insumos, cables, fundas): el nombre del producto.
         - «categoria»: modulo (pantalla, display o LCD completo), glass (solo el vidrio), bateria, subplaca (placa o pin de carga),
-          tapa, insumo (consumibles y herramientas), accesorio u otro.
+          tapa, refaccionado (solo si dice refaccionado o reparado), insumo (consumibles y herramientas), accesorio u otro.
         - «calidad»: ORIGINAL, OLED o INCELL, solo si está escrita.
         - «con_marco»: true si dice «con marco» o «C/M»; false si dice «sin marco» o «S/M»; si no dice nada, null.
         - «cantidad»: número entero de unidades.

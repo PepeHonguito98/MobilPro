@@ -13,6 +13,8 @@ import { route } from 'ziggy-js';
 import { botonPrimario, botonSecundario, inputClase } from '@/components/clientes/ui';
 import { Cifra, Tabla } from '@/components/graficos/Graficos';
 import TarjetaOrden from '@/components/ordenes/TarjetaOrden';
+import { AnotarAviso, ListaAvisos } from '@/components/clientes/AvisosIngreso';
+import type { AvisoIngreso } from '@/components/clientes/AvisosIngreso';
 import AdminLayout from '@/layouts/AdminLayout';
 import { usePuede } from '@/lib/permisos';
 import { duracion } from '@/lib/reloj';
@@ -60,9 +62,20 @@ type Props = {
     retiros_por_rendir?: number;
     /** Cargas de stock de Clini que la persona todavía no confirmó (ids). */
     clini_sin_confirmar?: number[];
+    /** K1: entró lo que un cliente esperaba y falta avisarle (null sin «clientes.ver» o sin la migración). */
+    avisos_ingreso?: AvisoIngreso[] | null;
+    puede_anotar_aviso?: boolean;
 };
 
-export default function Inicio({ fecha, panel, demo, retiros_por_rendir = 0, clini_sin_confirmar = [] }: Props) {
+export default function Inicio({
+    fecha,
+    panel,
+    demo,
+    retiros_por_rendir = 0,
+    clini_sin_confirmar = [],
+    avisos_ingreso = null,
+    puede_anotar_aviso = false,
+}: Props) {
     const { user, rol } = usePage().props;
     const b = panel.bloques;
 
@@ -121,6 +134,21 @@ export default function Inicio({ fecha, panel, demo, retiros_por_rendir = 0, cli
                         Revisar
                     </Link>
                 </div>
+            )}
+
+            {avisos_ingreso && (avisos_ingreso.length > 0 || puede_anotar_aviso) && (
+                <section id="avisar" className="mb-4 rounded-2xl border border-emerald-200 bg-white p-5">
+                    <h3 className="mb-1 text-base font-semibold text-gray-800">
+                        Clientes para avisar{avisos_ingreso.length > 0 && ` (${avisos_ingreso.length})`}
+                    </h3>
+                    <p className="mb-2 text-sm text-gray-500">Entró lo que esperaban. Avisales por WhatsApp y marcalo como avisado.</p>
+                    {avisos_ingreso.length > 0 && <ListaAvisos avisos={avisos_ingreso} conCliente puedeCancelar={puede_anotar_aviso} />}
+                    {puede_anotar_aviso && (
+                        <div className="mt-3">
+                            <AnotarAviso />
+                        </div>
+                    )}
+                </section>
             )}
 
             {b.a_cargo && <ACargo bloque={b.a_cargo} />}

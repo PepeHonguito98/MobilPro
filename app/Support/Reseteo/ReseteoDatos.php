@@ -85,6 +85,8 @@ final class ReseteoDatos
         'orden_credencial_accesos', 'orden_credenciales', 'orden_diagnosticos', 'orden_entregas',
         'orden_equipo_cambios', 'orden_fallas', 'orden_notas', 'orden_pagos', 'orden_repuestos',
         'orden_tiempos', 'orden_tipo_trabajo', 'orden_reservas',
+        // O3: equipos prestados al cliente (su stock se devuelve con los movimientos «prestamo_equipo»).
+        'prestamos_equipo',
     ];
 
     /** Tablas de las órdenes con autorreferencia: se borran por capas (ver borrarEncadenados). */
@@ -92,7 +94,7 @@ final class ReseteoDatos
 
     private const TABLAS_VENTAS = ['venta_devolucion_detalles', 'venta_devoluciones', 'venta_pagos', 'venta_detalles'];
 
-    private const TABLAS_CLIENTES = ['cliente_categoria_cambios', 'cliente_contactos', 'cliente_datos_fiscales'];
+    private const TABLAS_CLIENTES = ['avisos_ingreso', 'cliente_categoria_cambios', 'cliente_contactos', 'cliente_datos_fiscales'];
 
     /** Prefijos de origen_clave de los asientos automáticos de cada conjunto (Contabilidad::sincronizar). */
     private const ASIENTOS = [
@@ -346,7 +348,7 @@ final class ReseteoDatos
                 self::columnaSiExiste($db, 'orden_cotizaciones', 'cargo_movimiento_id'),
             );
             $caja->orWhere('origen_type', 'orden');
-            $inventario[] = 'orden_repuesto';
+            array_push($inventario, 'orden_repuesto', 'prestamo_equipo');
             $prefijos = array_merge($prefijos, self::ASIENTOS['ordenes']);
             array_push($numeradores, Numerador::ORDEN_MINORISTA, Numerador::ORDEN_MAYORISTA);
             $datosDemo[] = 'orden';

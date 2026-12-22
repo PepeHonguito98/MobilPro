@@ -32,6 +32,8 @@ export type EquipoListado = {
     descripcion: string | null;
     observaciones: string | null;
     requiere_revision: boolean;
+    /** O3: prestado al cliente de una orden (null = no). */
+    prestado?: { orden_id: number; orden: string; desde: string | null } | null;
     motivo_revision: string | null;
     origen: string | null;
 };

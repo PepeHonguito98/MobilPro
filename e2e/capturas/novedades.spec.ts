@@ -796,3 +796,94 @@ test('capturas de la novedad «Plata a favor de clientes en Cuentas»', async ({
         await elegirEntorno(page, null);
     }
 });
+
+/** Ventana abierta con ese título (el recuadro del modal). */
+function ventana(page: Page, titulo: RegExp | string) {
+    return page.getByRole('heading', { name: titulo }).locator('xpath=ancestor::*[contains(@class,"rounded-2xl")][1]');
+}
+
+test('capturas de la novedad «Seña y devoluciones al entregar»', async ({ sesion }) => {
+    test.setTimeout(120_000);
+    const carpeta = 'public/novedades/2026-12-sena-devoluciones';
+    const { page } = await sesion('programador');
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await page.goto('/panel');
+    await elegirEntorno(page, 'demo');
+    try {
+        // OR-F-000011 de la DEMO: precio aprobado de $ 65.000, seña de $ 10.000 y cancelada. No se confirma la entrega.
+        await page.goto('/panel/ordenes/11#entregar');
+        const entrega = ventana(page, /^Entrega · /);
+        await expect(entrega.getByText(/tenía un precio aprobado/)).toBeVisible();
+        await entrega.getByLabel('Se cobra $').fill('3000');
+        await expect(entrega.getByText(/a favor del cliente \(seña/)).toBeVisible();
+        await entrega.getByText('Devolverla ahora').click();
+        await expect(entrega.getByText('Se devuelve por')).toBeVisible();
+        await limpiar(page);
+        const pregunta = entrega.locator('div.border-amber-200');
+        const favor = entrega.locator('div.border-emerald-200');
+        const arriba = await pregunta.boundingBox();
+        const abajo = await favor.boundingBox();
+        await page.screenshot({ path: `${carpeta}/1.png`, clip: { x: arriba!.x - 8, y: arriba!.y - 8, width: arriba!.width + 16, height: abajo!.y + abajo!.height - arriba!.y + 16 } });
+        await page.keyboard.press('Escape');
+
+        // «Devolver dinero»: además del medio, la cuenta de la que sale (solo se abre la ventana).
+        await page.goto('/panel/ordenes/11');
+        await page.getByRole('tab', { name: 'Pagos y entrega' }).click();
+        await page.getByRole('button', { name: 'Devolver dinero' }).click();
+        const devolucion = ventana(page, 'Devolver dinero al cliente');
+        await expect(devolucion.getByText('Sale de la cuenta')).toBeVisible();
+        await limpiar(page);
+        await devolucion.screenshot({ path: `${carpeta}/2.png` });
+    } finally {
+        await page.goto('/panel');
+        await elegirEntorno(page, null);
+    }
+});
+
+test('capturas de la novedad «Transferir entre cuentas desde Caja»', async ({ sesion }) => {
+    test.setTimeout(120_000);
+    const carpeta = 'public/novedades/2026-12-caja-transferir';
+    const { page } = await sesion('programador');
+    await page.setViewportSize({ width: 1366, height: 860 });
+    await page.goto('/panel');
+    await elegirEntorno(page, 'demo');
+    try {
+        await page.goto('/panel/finanzas/caja');
+        await page.getByRole('button', { name: 'Transferir entre cuentas' }).click();
+        const dialogo = ventana(page, 'Transferir entre cuentas');
+        await expect(dialogo.getByText('Hacia')).toBeVisible();
+        await limpiar(page);
+        await dialogo.screenshot({ path: `${carpeta}/1.png` });
+    } finally {
+        await page.goto('/panel');
+        await elegirEntorno(page, null);
+    }
+});
+
+test('capturas de la novedad «Compra en efectivo con plata de otro lado»', async ({ sesion }) => {
+    test.setTimeout(120_000);
+    const carpeta = 'public/novedades/2026-12-compra-efectivo-extra';
+    const { page } = await sesion('programador');
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await page.goto('/panel');
+    await elegirEntorno(page, 'demo');
+    try {
+        // OC-000001 de la DEMO, en curso con $ 20.000 en efectivo. No se cierra.
+        await page.goto('/panel/compras/ordenes/1');
+        const seccion = page.locator('section').filter({ has: page.getByRole('heading', { name: '¿Cómo se pagó?' }) });
+        await seccion.getByRole('button', { name: '+ Agregar de dónde salió' }).click();
+        await seccion.getByRole('button', { name: '+ Agregar de dónde salió' }).click();
+        const origenes = seccion.getByLabel('De dónde');
+        await origenes.nth(0).selectOption({ index: 1 });
+        await seccion.getByLabel('Importe $').nth(0).fill('5000');
+        const socio = await origenes.nth(1).locator('option', { hasText: 'Del bolsillo de' }).first().getAttribute('value');
+        await origenes.nth(1).selectOption(socio!);
+        await seccion.getByLabel('Importe $').nth(1).fill('3000');
+        await seccion.getByLabel('Queda como').selectOption('devolver');
+        await limpiar(page);
+        await seccion.screenshot({ path: `${carpeta}/1.png` });
+    } finally {
+        await page.goto('/panel');
+        await elegirEntorno(page, null);
+    }
+});

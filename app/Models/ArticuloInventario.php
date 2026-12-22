@@ -41,6 +41,8 @@ class ArticuloInventario extends Model
         'bateria' => 'Baterías',
         'subplaca' => 'Subplacas',
         'tapa' => 'Tapas',
+        // I2: repuestos que el local reparó para vender (marca y modelo, como los demás repuestos).
+        'refaccionado' => 'Refaccionados',
         // Clasificaciones comerciales (sin datos previos: se usan desde el formulario).
         'insumo' => 'Insumos',
         'accesorio' => 'Accesorios',
@@ -54,6 +56,7 @@ class ArticuloInventario extends Model
         'bateria' => 'Batería',
         'subplaca' => 'Subplaca',
         'tapa' => 'Tapa',
+        'refaccionado' => 'Refaccionado',
         'insumo' => 'Insumo',
         'accesorio' => 'Accesorio',
         'otro' => 'Otro',
@@ -65,7 +68,7 @@ class ArticuloInventario extends Model
      * Repuestos conserva sus cinco categorías como subclasificación.
      */
     public const CLASIFICACIONES = [
-        'repuestos' => ['texto' => 'Repuestos', 'categorias' => ['modulo', 'glass', 'bateria', 'subplaca', 'tapa']],
+        'repuestos' => ['texto' => 'Repuestos', 'categorias' => ['modulo', 'glass', 'bateria', 'subplaca', 'tapa', 'refaccionado']],
         'insumos' => ['texto' => 'Insumos', 'categorias' => ['insumo']],
         'accesorios' => ['texto' => 'Accesorios', 'categorias' => ['accesorio']],
         'otros' => ['texto' => 'Otros', 'categorias' => ['otro']],

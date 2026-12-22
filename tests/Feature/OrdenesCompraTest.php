@@ -18,14 +18,17 @@ use App\Models\Proveedor;
 use App\Models\ProveedorMovimiento;
 use App\Models\RetiroCaja;
 use App\Models\User;
+use App\Support\Clientes\Dinero;
 use App\Support\Compras\OrdenesCompra;
 use App\Support\Finanzas\Contabilidad;
 use App\Support\Finanzas\FondoModulos;
 use App\Support\Finanzas\Invariantes;
 use App\Support\Finanzas\Tesoreria;
 use App\Support\Notificaciones\TiposNotificacion;
+use App\Support\Tesoreria\Bolsillo;
 use App\Support\Tesoreria\Compras;
 use App\Support\Tesoreria\Cuentas;
+use App\Support\Tesoreria\Socios;
 use Illuminate\Support\Facades\DB;
 
 beforeEach(function () {
@@ -494,5 +497,102 @@ test('asignarla a otra persona con efectivo: queda en curso a su nombre; sin de 
         ->and($oc->tomada_por)->toBe($this->tecnico->id)
         ->and($oc->enviada_por)->toBe($this->socio->id)
         ->and(RetiroCaja::query()->sole()->user_id)->toBe($this->tecnico->id);
+    ocConsistente();
+});
+
+// ------------------------------------------------------------------ C2: cerrar en efectivo con plata de otras cuentas o de un socio
+
+test('al cerrar en efectivo, lo gastado de más sale de otra cuenta de efectivo y del bolsillo de un socio', function () {
+    $fuerte = Cuentas::crearCuenta(['nombre' => 'Caja fuerte', 'tipo' => 'efectivo'], $this->admin);
+    Tesoreria::ingreso(['importe' => '50000', 'medio' => 'efectivo', 'cuenta_financiera_id' => $fuerte->id, 'concepto' => 'Fondo'], $this->admin);
+    $ana = Socios::crear('Ana', $this->admin);
+    ocPedidos();
+    ocComo($this->socio)->post(route('panel.compras.ordenes.store'), ['medio' => 'efectivo', 'origenes' => [['importe' => '20000']]])->assertSessionHasNoErrors();
+    $oc = OrdenCompra::query()->sole();
+    [$bateria, $flex] = $oc->items()->orderBy('id')->get()->all();
+    $items = [$bateria->id => ['resultado' => 'comprado', 'articulo_inventario_id' => $this->bateria->id, 'cantidad' => 1, 'costo_unitario' => '30000',
+        'proveedor_id' => $this->proveedor->id], $flex->id => ['resultado' => 'no_comprado']];
+
+    // Sin la plata extra no alcanza lo que se llevó.
+    ocComo($this->socio)->post(route('panel.compras.ordenes.cerrar', $oc), ['items' => $items])->assertSessionHasErrors();
+    // Una cuenta que no es de efectivo no se acepta como efectivo.
+    $banco = Cuentas::crearCuenta(['nombre' => 'Banco', 'tipo' => 'banco'], $this->admin);
+    ocComo($this->socio)->post(route('panel.compras.ordenes.cerrar', $oc), ['items' => $items,
+        'extras' => [['tipo' => 'cuenta', 'cuenta_financiera_id' => $banco->id, 'importe' => '10000']]])->assertSessionHasErrors('extras.0.cuenta_financiera_id');
+
+    ocComo($this->socio)->post(route('panel.compras.ordenes.cerrar', $oc), ['items' => $items, 'vuelto' => '0', 'extras' => [
+        ['tipo' => 'cuenta', 'cuenta_financiera_id' => $fuerte->id, 'importe' => '6000'],
+        ['tipo' => 'socio', 'socio_id' => $ana->id, 'modo' => 'devolver', 'importe' => '4000'],
+    ]])->assertSessionHasNoErrors();
+
+    $retiro = RetiroCaja::query()->sole();
+    expect($oc->fresh()->estado)->toBe('cerrada')
+        ->and(Dinero::normalizar($retiro->getRawOriginal('importe')))->toBe('30000.00')
+        ->and($retiro->fresh()->rendido_at)->not->toBeNull()
+        ->and(Cuentas::saldo($fuerte->id))->toBe('44000.00')
+        ->and(Bolsillo::deudas())->toBe([$ana->id => '4000.00'])
+        ->and($bateria->fresh()->resultado)->toBe('comprado')
+        ->and(Dinero::normalizar((string) $bateria->fresh()->costo_unitario))->toBe('30000.00');
+    // La cuenta interna del bolsillo queda en cero.
+    expect(Cuentas::saldo(Bolsillo::id()))->toBe('0.00');
+    ocConsistente();
+});
+
+// ------------------------------------------------------------------ C1: sumar a una compra en curso lo que no estaba en la lista
+
+test('a una compra en curso se le suma lo comprado de más y se cierra junto con lo demás', function () {
+    ocPedidos();
+    ocComo($this->socio)->post(route('panel.compras.ordenes.store'), ['medio' => 'efectivo', 'origenes' => [['importe' => '50000']]])->assertSessionHasNoErrors();
+    $oc = OrdenCompra::query()->sole();
+
+    ocComo($this->socio)->post(route('panel.compras.ordenes.items.store', $oc), ['cantidad' => 2])->assertSessionHasErrors('descripcion');
+    ocComo($this->socio)->post(route('panel.compras.ordenes.items.store', $oc), ['articulo_inventario_id' => $this->bateria->id, 'cantidad' => 2])
+        ->assertSessionHasNoErrors();
+    $extra = $oc->items()->reorder('id', 'desc')->firstOrFail();
+    expect($oc->items()->count())->toBe(3)->and($extra->cantidad_pedida)->toBe(2)
+        ->and($extra->faltante->estado)->toBe('pedido')
+        // No queda nada en la lista abierta: fue directo a esta compra.
+        ->and(OrdenesCompra::abierta())->toHaveCount(0);
+
+    $items = $oc->items()->orderBy('id')->get()->mapWithKeys(fn ($i) => [$i->id => $i->id === $extra->id
+        ? ['resultado' => 'comprado', 'articulo_inventario_id' => $this->bateria->id, 'cantidad' => 2, 'costo_unitario' => '10000', 'proveedor_id' => $this->proveedor->id]
+        : ['resultado' => 'no_comprado']])->all();
+    ocComo($this->socio)->post(route('panel.compras.ordenes.cerrar', $oc), ['items' => $items, 'vuelto' => '30000'])->assertSessionHasNoErrors();
+
+    expect($oc->fresh()->estado)->toBe('cerrada')->and($this->bateria->fresh()->stock)->toBe(2);
+    ocConsistente();
+});
+
+test('no se suma nada a una compra cerrada o anulada, ni lo hace quien no registra compras', function () {
+    ocPedidos();
+    ocComo($this->socio)->post(route('panel.compras.ordenes.store'), [])->assertSessionHasNoErrors();
+    $oc = OrdenCompra::query()->sole();
+
+    ocComo($this->tecnico)->post(route('panel.compras.ordenes.items.store', $oc), ['descripcion' => 'Pegamento', 'cantidad' => 1])->assertForbidden();
+    ocComo($this->socio)->post(route('panel.compras.ordenes.anular', $oc), ['motivo' => 'No se salió a comprar'])->assertSessionHasNoErrors();
+    ocComo($this->socio)->post(route('panel.compras.ordenes.items.store', $oc), ['descripcion' => 'Pegamento', 'cantidad' => 1])
+        ->assertSessionHasErrors('orden_compra_id');
+
+    expect($oc->items()->count())->toBe(2)->and(Faltante::query()->where('descripcion', 'Pegamento')->count())->toBe(0);
+});
+
+test('al tomarla en efectivo se ofrecen las cuentas de efectivo creadas a mano y se saca plata de varias', function () {
+    $cajon = Cuentas::crearCuenta(['nombre' => 'Cajón', 'tipo' => 'efectivo'], $this->admin);
+    $fuerte = Cuentas::crearCuenta(['nombre' => 'Caja fuerte', 'tipo' => 'efectivo'], $this->admin);
+    foreach ([$cajon, $fuerte] as $c) {
+        Tesoreria::ingreso(['importe' => '30000', 'medio' => $c->medio, 'cuenta_financiera_id' => $c->id, 'concepto' => 'Fondo'], $this->admin);
+    }
+    ocPedidos();
+
+    ocComo($this->socio)->get(route('panel.compras.create'))->assertInertia(fn ($p) => $p->component('Compras/Create')
+        ->where('cuentas', fn ($cuentas) => collect($cuentas)->pluck('valor')->intersect([(string) $cajon->id, (string) $fuerte->id])->count() === 2));
+
+    ocComo($this->socio)->post(route('panel.compras.ordenes.store'), ['medio' => 'efectivo',
+        'origenes' => [['cuenta_financiera_id' => $cajon->id, 'importe' => '10000'], ['cuenta_financiera_id' => $fuerte->id, 'importe' => '5000']]])
+        ->assertRedirect()->assertSessionHasNoErrors();
+
+    expect((float) OrdenCompra::query()->sole()->retiro->importe)->toBe(15000.0)
+        ->and(Cuentas::saldo($cajon->id))->toBe('20000.00')
+        ->and(Cuentas::saldo($fuerte->id))->toBe('25000.00');
     ocConsistente();
 });

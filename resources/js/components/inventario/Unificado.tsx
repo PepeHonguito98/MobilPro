@@ -5,7 +5,7 @@
  * son la misma página de artículos filtrada por clasificación.
  */
 import { Link } from '@inertiajs/react';
-import { BatteryFull, Boxes, CircuitBoard, Cpu, Droplets, Headphones, Layers, MonitorSmartphone, PanelTop, Smartphone } from 'lucide-react';
+import { BatteryFull, Boxes, CircuitBoard, Cpu, Droplets, Headphones, Layers, MonitorSmartphone, PanelTop, Recycle, Smartphone } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { route } from 'ziggy-js';
 
@@ -29,6 +29,7 @@ export const ICONO_CATEGORIA: Record<string, LucideIcon> = {
     bateria: BatteryFull,
     subplaca: CircuitBoard,
     tapa: Layers,
+    refaccionado: Recycle,
     insumo: Droplets,
     accesorio: Headphones,
     otro: Boxes,

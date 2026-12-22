@@ -2,7 +2,7 @@ import { expect, test } from './support/fixtures';
 import type { Page } from '@playwright/test';
 
 /**
- * Menú lateral: orden pedido por el negocio, «Servicios» deshabilitada y la opción activa
+ * Menú lateral: orden pedido por el negocio, «Precios de reparación» en el lugar de «Servicios» y la opción activa
  * correcta cuando dos entradas abren la misma página con distinto filtro.
  * Solo navega (GET): no modifica datos.
  *
@@ -22,7 +22,7 @@ const ORDEN = [
     'Repuestos',
     'Equipos',
     'Productos',
-    'Servicios',
+    'Precios de reparación',
     'Faltantes',
     'Análisis e informes',
     'Rendimiento',
@@ -61,14 +61,12 @@ test('el menú tiene el orden pedido, con 8 bloques y sin las entradas quitadas'
     }
 });
 
-test('«Servicios» se ve deshabilitada, con la leyenda y sin enlace', async ({ sesion }) => {
+test('«Precios de reparación» ocupa el lugar de «Servicios» y abre la lista de precios', async ({ sesion }) => {
     const { page } = await sesion('programador');
     await page.goto('/panel');
 
-    const servicios = menu(page).locator('[title="Servicios (próximamente)"]');
-    await expect(servicios).toHaveAttribute('aria-disabled', 'true');
-    await expect(servicios).toContainText('Próximamente');
-    await expect(menu(page).getByRole('link', { name: 'Servicios' })).toHaveCount(0);
+    await expect(menu(page).locator('[title="Servicios (próximamente)"]')).toHaveCount(0);
+    await expect(menu(page).getByRole('link', { name: 'Precios de reparación' })).toHaveAttribute('href', /\/panel\/precios-reparacion$/);
 });
 
 test('entre dos entradas de la misma página se marca solo la que corresponde al filtro', async ({ sesion }) => {

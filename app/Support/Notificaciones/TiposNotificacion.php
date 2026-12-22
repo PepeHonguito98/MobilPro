@@ -36,11 +36,14 @@ final class TiposNotificacion
     /** Alguien tomó la lista de compras: se avisa a todos quién salió a comprar (migración 2027_01_13). */
     public const COMPRA_TOMADA = 'orden_compra_tomada';
 
+    /** K1: entró lo que un cliente esperaba: hay que avisarle (migración 2027_01_14). */
+    public const INGRESO_ESPERADO = 'ingreso_esperado';
+
     /** Respuestas del cliente: cada una tiene su propio sonido. */
     public const RESPUESTAS = [self::PRESUPUESTO_APROBADO, self::PRESUPUESTO_RECHAZADO];
 
     /** Activas mientras no se configure otra cosa. */
-    private const DE_FABRICA = [Notificacion::ORDEN_LISTA, ...self::RESPUESTAS, self::COMPRA_TOMADA];
+    private const DE_FABRICA = [Notificacion::ORDEN_LISTA, ...self::RESPUESTAS, self::COMPRA_TOMADA, self::INGRESO_ESPERADO];
 
     /** tipo => [nombre, cuándo se genera, texto que sigue al número de orden] */
     public const TIPOS = [
@@ -58,6 +61,7 @@ final class TiposNotificacion
         'orden_cancelada' => ['Orden cancelada', 'Al cancelar una orden.', 'cancelada'],
         self::REINGRESO => ['Reingreso por garantía', 'Cuando un equipo ya entregado vuelve por garantía.', 'reingresó por garantía'],
         self::COMPRA_TOMADA => ['Orden de compra tomada', 'Cuando alguien toma la lista de compras y sale a comprar.', 'la tomó'],
+        self::INGRESO_ESPERADO => ['Entró lo que un cliente esperaba', 'Cuando entra mercadería o un equipo que un cliente pidió que le avisen.', 'espera un aviso'],
     ];
 
     /** estado al que pasa la orden => tipo */

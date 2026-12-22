@@ -2,6 +2,8 @@
 
 namespace App\Support\Clientes;
 
+use App\Models\Cliente;
+use App\Models\ClienteContacto;
 use App\Support\Ajustes\Telefonia;
 
 /**
@@ -105,6 +107,19 @@ final class Telefonos
         }
 
         return $r['prefijo_movil_internacional'] !== '' && str_starts_with($normalizado, '+'.$r['codigo_pais'].$r['prefijo_movil_internacional']);
+    }
+
+    /**
+     * Número de un cliente para wa.me (solo dígitos con código de país): su WhatsApp o, si no tiene, un teléfono celular;
+     * nunca un fijo. Null si no hay uno válido (V2 y K1).
+     */
+    public static function whatsappDeCliente(?Cliente $cliente): ?string
+    {
+        $contactos = ($cliente?->contactos ?? collect())->sortByDesc('principal');
+        $c = $contactos->first(fn (ClienteContacto $c) => $c->tipo === 'whatsapp') ?? $contactos->first(fn (ClienteContacto $c) => $c->tipo === 'telefono');
+        $n = $c?->numeroNormalizado();
+
+        return $n !== null && ($c->tipo === 'whatsapp' || self::esMovil($n)) ? substr($n, 1) : null;
     }
 
     /** Enlace de WhatsApp para un número normalizado (+5492616350112 → https://wa.me/5492616350112). */

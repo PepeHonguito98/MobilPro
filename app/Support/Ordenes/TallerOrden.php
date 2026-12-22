@@ -16,6 +16,7 @@ use App\Support\Esquema\P01Complemento;
 use App\Support\Esquema\StockProveedores;
 use App\Support\Finanzas\Caja;
 use App\Support\Finanzas\Costos;
+use App\Support\Inventario\GarantiasProveedor;
 use App\Support\Inventario\Stock;
 use App\Support\Proveedores\CostosProveedor;
 use Illuminate\Http\UploadedFile;
@@ -155,15 +156,19 @@ final class TallerOrden
      * Repuesto que falló o quedó dañado: se da de baja. No vuelve al stock (ya salió) y no cuenta en el costo de la
      * orden: es una pérdida del taller. Motivo obligatorio; queda quién y cuándo.
      */
-    public static function bajaRepuesto(OrdenRepuesto $repuesto, string $motivo, User $usuario): void
+    public static function bajaRepuesto(OrdenRepuesto $repuesto, string $motivo, User $usuario, bool $alProveedor = false): void
     {
         $motivo = trim($motivo);
         if (mb_strlen($motivo) < 5) {
             throw ValidationException::withMessages(['motivo' => 'Explicá por qué se da de baja (mínimo 5 caracteres).']);
         }
-        DB::transaction(function () use ($repuesto, $motivo, $usuario) {
+        DB::transaction(function () use ($repuesto, $motivo, $usuario, $alProveedor) {
             $repuesto = self::bloquear($repuesto, ['prueba', 'usado'], 'motivo', 'Este repuesto ya fue devuelto o dado de baja.');
             $repuesto->update(['estado' => 'baja', 'devuelto_por' => $usuario->id, 'devuelto_at' => now(), 'motivo_devolucion' => $motivo]);
+            if ($alProveedor) {
+                // D2: el repuesto fallado queda apartado para devolverlo al proveedor por garantía (se ve en Faltantes).
+                GarantiasProveedor::desdeOrden($repuesto, $motivo, $usuario);
+            }
             RegistroActividad::registrar('ordenes', 'repuesto_baja', 'advertencia',
                 "Orden {$repuesto->orden->numero}: repuesto «{$repuesto->descripcion}» dado de baja: {$motivo}", ['usuario' => $usuario, 'sujeto' => $repuesto->orden]);
         });
@@ -253,14 +258,17 @@ final class TallerOrden
         PagosOrden::registrar($orden, $tipo, $pagos, $usuario, $token, $observaciones, $excedente);
     }
 
-    /** Devolución de dinero pagado por esta orden (no puede superar lo pagado). */
-    public static function devolverDinero(OrdenReparacion $orden, string $importe, ?string $motivo, User $usuario, string $medio = 'efectivo'): void
+    /**
+     * Devolución de dinero pagado por esta orden (no puede superar lo pagado). Sale por el medio y la cuenta elegidos
+     * (sin cuenta, la por defecto del medio).
+     */
+    public static function devolverDinero(OrdenReparacion $orden, string $importe, ?string $motivo, User $usuario, string $medio = 'efectivo', ?int $cuentaId = null): void
     {
         $motivo = trim((string) $motivo) !== '' ? trim((string) $motivo) : null; // P01d: opcional
         // La orden queda bloqueada mientras se controla: dos devoluciones simultáneas no
         // pueden superar juntas lo pagado.
         Caja::exigirMedio($medio);
-        DB::transaction(function () use ($orden, $importe, $motivo, $usuario, $medio) {
+        DB::transaction(function () use ($orden, $importe, $motivo, $usuario, $medio, $cuentaId) {
             $orden = OrdenReparacion::query()->lockForUpdate()->findOrFail($orden->id);
             $totales = CuentaCorriente::totalesDeOrigen($orden);
             if (Dinero::comparar($importe, $totales['pagado']) > 0) {
@@ -272,6 +280,7 @@ final class TallerOrden
             Caja::registrar([
                 'tipo' => 'devolucion_orden', 'importe' => $importe, 'medio' => $medio, 'concepto' => "Devolución {$orden->numero}",
                 'observaciones' => $motivo, 'origen' => $orden, 'referencia' => $movimiento, 'cliente_movimiento_id' => $movimiento->id,
+                'cuenta_financiera_id' => $cuentaId,
             ], $usuario);
         });
     }
@@ -287,10 +296,21 @@ final class TallerOrden
             if (! in_array($orden->estado, OrdenReparacion::ENTREGABLES, true)) {
                 throw ValidationException::withMessages(['retirado_por' => 'Solo se entrega una orden lista para retirar, sin reparación o cancelada.']);
             }
+            // O3: con un equipo prestado sin devolver no se entrega (decisión del propietario).
+            PrestamosEquipo::exigirDevuelto($orden);
+            // Cancelada o sin reparación: primero cuánto se cobra (el cobro de la entrega se hace sobre eso).
+            $cierre = CierreSinReparacion::corresponde($orden);
+            if ($cierre) {
+                CierreSinReparacion::aplicarCargo($orden, $datos['cobrar_cierre'] ?? null, $usuario);
+            }
             // Etapa 17A: pagos[] (uno o varios medios); se aceptan los campos de antes.
             $pagos = $datos['pagos'] ?? (! empty($datos['pago_importe']) ? [['importe' => $datos['pago_importe'], 'medio' => $datos['pago_medio'] ?? 'efectivo']] : []);
             if ($pagos !== []) {
                 self::registrarPagos($orden, $pagos, $usuario, excedente: $datos['excedente'] ?? null);
+            }
+            if ($cierre) {
+                CierreSinReparacion::destinoFavor($orden, $datos['favor'] ?? null, $datos['favor_medio'] ?? null,
+                    isset($datos['favor_cuenta_id']) ? (int) $datos['favor_cuenta_id'] : null, $usuario);
             }
             // Reingreso por garantía: la entrega original se conserva y el cierre queda en el reingreso.
             if (($reingreso = Reingresos::abierto($orden)) !== null) {

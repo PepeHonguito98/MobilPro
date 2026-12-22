@@ -16,7 +16,7 @@
  * «Modo edición» («inventario.valores»): precio y costo con doble clic, como en el inventario.
  */
 import { Link, router, usePage } from '@inertiajs/react';
-import { Pencil, Smartphone } from 'lucide-react';
+import { MessageCircle, Pencil, Smartphone } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { route } from 'ziggy-js';
@@ -24,6 +24,7 @@ import { botonPrimario, botonSecundario, inputFiltro } from '@/components/client
 import MenuDispositivos from '@/components/dispositivos/MenuDispositivos';
 import type { ColumnaDisponible, VistaDispositivos } from '@/components/dispositivos/MenuDispositivos';
 import DetalleEquipo from '@/components/equipos/DetalleEquipo';
+import MensajeDisponibles from '@/components/equipos/MensajeDisponibles';
 import CeldaEditable from '@/components/inventario/CeldaEditable';
 import Ganancia from '@/components/inventario/Ganancia';
 import { PestanasInventario } from '@/components/inventario/Unificado';
@@ -103,6 +104,7 @@ export default function Index({ equipos, filtros, marcas, clasificaciones = [], 
     const puedeEditar = puede('equipos.editar');
     // Etapa 16B: sin "inventario.precios" Laravel no envía precios (y quita la columna).
     const verPrecios = puede('inventario.precios');
+    const [mensaje, setMensaje] = useState(false);
     // Costo y ganancia: siempre visibles con «inventario.costos» (no se pueden ocultar).
     const verCostos = puede('inventario.costos');
     const exito = props.flash.success;
@@ -174,6 +176,7 @@ export default function Index({ equipos, filtros, marcas, clasificaciones = [], 
         etiquetas: [
             { texto: ESTADOS_STOCK_EQUIPO[e.estado].texto },
             ...(e.requiere_revision ? [{ texto: 'A revisar', clase: 'bg-amber-50 text-amber-700' }] : []),
+            ...(e.prestado ? [{ texto: `Prestado (${e.prestado.orden})`, clase: 'bg-violet-50 text-violet-700' }] : []),
         ],
         destacado: verPrecios ? precioEquipo(e.precio) : undefined,
         datos: [
@@ -305,6 +308,12 @@ export default function Index({ equipos, filtros, marcas, clasificaciones = [], 
                                     <Pencil className="size-4" aria-hidden="true" /> {edicion ? 'Salir de edición' : 'Modo edición'}
                                 </button>
                             )}
+                            {verPrecios && (
+                                <button type="button" onClick={() => setMensaje(true)} className={botonSecundario}>
+                                    <MessageCircle className="size-4" aria-hidden="true" /> Mensaje de disponibles
+                                </button>
+                            )}
+                            <MensajeDisponibles abierto={mensaje} onClose={() => setMensaje(false)} />
                             <SelectorVista
                                 modo={modo}
                                 onCambiar={(m) => {

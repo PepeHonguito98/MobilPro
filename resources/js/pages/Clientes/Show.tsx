@@ -24,6 +24,8 @@ import type { HistorialCliente } from '@/components/clientes/HistorialComercial'
 import FiltrosPanel from '@/components/ui/Filtros';
 import AdminLayout from '@/layouts/AdminLayout';
 import { usePuede } from '@/lib/permisos';
+import { AnotarAviso, ListaAvisos } from '@/components/clientes/AvisosIngreso';
+import type { AvisoIngreso } from '@/components/clientes/AvisosIngreso';
 import { ESTADOS_CUENTA, claseSaldo, moneda, textoSaldo } from '@/types/clientes';
 import type { Contacto, Cuenta, DatosFiscales, Movimiento, Opciones } from '@/types/clientes';
 import type { Paginado } from '@/types/inventario';
@@ -56,6 +58,8 @@ type Props = {
     medios_pago: { valor: string; texto: string }[];
     /** Etapa 22: pestañas Órdenes, Compras, Pagos y Devoluciones (null las que el usuario no puede ver). */
     historial?: HistorialCliente;
+    /** K1: avisos de nuevo ingreso (null sin la migración). */
+    avisos_ingreso?: AvisoIngreso[] | null;
 };
 
 const BOTONES_MOVIMIENTO: { tipo: TipoManual; texto: string }[] = [
@@ -80,7 +84,20 @@ function Seccion({ titulo, accion, children, id }: { titulo: string; accion?: Re
 
 const sinDato = <span className="font-normal text-gray-400">Sin informar</span>;
 
-export default function Show({ cliente, contactos, fiscal, cuenta, billetera = null, movimientos, filtros, ahora, opciones, medios_pago, historial }: Props) {
+export default function Show({
+    cliente,
+    contactos,
+    fiscal,
+    cuenta,
+    billetera = null,
+    movimientos,
+    filtros,
+    ahora,
+    opciones,
+    medios_pago,
+    historial,
+    avisos_ingreso = null,
+}: Props) {
     const hayHistorial = Boolean(historial && (historial.ordenes || historial.compras || historial.pagos || historial.devoluciones));
     const activo = !cliente.dado_de_baja;
     // Etapa 16A: cada botón según la capacidad del usuario (Laravel lo vuelve a controlar).
@@ -592,6 +609,17 @@ export default function Show({ cliente, contactos, fiscal, cuenta, billetera = n
                         </div>
                     )}
                 </div>
+
+                {avisos_ingreso && (
+                    <Seccion titulo="Avisarle cuando entre" id="avisos-ingreso">
+                        <ListaAvisos avisos={avisos_ingreso} puedeCancelar={editable} />
+                        {editable && (
+                            <div className="mt-3">
+                                <AnotarAviso clienteId={cliente.id} />
+                            </div>
+                        )}
+                    </Seccion>
+                )}
 
                 <Seccion
                     titulo="Observaciones"

@@ -63,10 +63,15 @@ type Props = {
     texto_para_pasar?: string | null;
     destinatarios: { id: number; nombre: string; whatsapp: string | null }[];
     cuentas: CuentaPagoOpcion[];
+    /** C2: de dónde más pudo salir el efectivo (cuentas de efectivo y socios); null sin permiso para retirar plata. */
+    efectivo_extra?: { cuentas: { valor: string; texto: string }[]; socios: { valor: string; texto: string }[] } | null;
     divisas: DivisaOpcion[];
     marcas: MarcaOpcion[];
     categorias: Record<string, string> | null;
 };
+
+/** C2: plata en efectivo que se puso de otro lado. origen: «caja», «cuenta:ID» o «socio:ID». */
+type Extra = { origen: string; importe: string; modo: '' | 'aporte' | 'devolver' };
 
 /** Lo que se carga de cada renglón al cerrar. */
 type Renglon = {
@@ -244,42 +249,43 @@ function RenglonCierre({
 }
 
 /** Cierre de una orden de compra en curso. */
-function Cierre({ orden_compra, items, cuentas, divisas, marcas, categorias }: Props) {
+function Cierre({ orden_compra, items, cuentas, efectivo_extra = null, divisas, marcas, categorias }: Props) {
     const puede = usePuede();
     const verPrecios = puede('inventario.precios');
     const conRetiro = orden_compra.retiro?.puede_cargar ?? false;
     // Con el medio elegido al tomarla, el pago ya está decidido.
     const fijo = orden_compra.medio === 'efectivo' ? 'retiro' : orden_compra.medio === 'transferencia' ? 'cuentas' : null;
-    const [renglones, setRenglones] = useState<Record<number, Renglon>>(() =>
-        Object.fromEntries(
-            items.map((i) => [
-                i.id,
-                {
-                    resultado: '',
-                    articulo: i.articulo ? { id: i.articulo.id, nombre: i.articulo.nombre } : null,
-                    cantidad: String(i.cantidad_pedida),
-                    costo_unitario: '',
-                    precio_venta: i.articulo?.precio ? i.articulo.precio.replace('.', ',') : '',
-                    proveedor: i.proveedor,
-                    destino: i.orden ? 'orden' : i.pedido ? 'pedido' : 'inventario',
-                } satisfies Renglon,
-            ]),
-        ),
-    );
-    const form = useForm<{ pago: 'retiro' | 'cuentas'; vuelto: string; pagos: PagoCuenta[] }>({
+    const renglonInicial = (i: Item): Renglon => ({
+        resultado: '',
+        articulo: i.articulo ? { id: i.articulo.id, nombre: i.articulo.nombre } : null,
+        cantidad: String(i.cantidad_pedida),
+        costo_unitario: '',
+        precio_venta: i.articulo?.precio ? i.articulo.precio.replace('.', ',') : '',
+        proveedor: i.proveedor,
+        destino: i.orden ? 'orden' : i.pedido ? 'pedido' : 'inventario',
+    });
+    const [renglones, setRenglones] = useState<Record<number, Renglon>>(() => Object.fromEntries(items.map((i) => [i.id, renglonInicial(i)])));
+    // C1: un renglón sumado a esta compra llega con la página; lo ya cargado en los demás se conserva.
+    useEffect(() => {
+        setRenglones((rs) => (items.every((i) => rs[i.id]) ? rs : { ...Object.fromEntries(items.map((i) => [i.id, renglonInicial(i)])), ...rs }));
+    }, [items]);
+    const form = useForm<{ pago: 'retiro' | 'cuentas'; vuelto: string; pagos: PagoCuenta[]; extras: Extra[] }>({
         pago: fijo ?? (conRetiro ? 'retiro' : 'cuentas'),
         vuelto: '',
         pagos: [],
+        extras: [],
     });
     const errores = form.errors as Record<string, string | undefined>;
     const total = items.reduce((s, i) => {
         const r = renglones[i.id];
-        if (r.resultado !== 'comprado') return s;
+        if (!r || r.resultado !== 'comprado') return s;
         return s + centavos(importeDesdeEntrada(r.costo_unitario) ?? '0') * (Number(r.cantidad) || 0);
     }, 0);
     const cambiar = (id: number, cambio: Partial<Renglon>) => setRenglones((rs) => ({ ...rs, [id]: { ...rs[id], ...cambio } }));
     // Vuelto esperado = lo que queda sin rendir del retiro − lo comprado. Se completa solo hasta que se lo edite.
-    const sinRendir = centavos(orden_compra.retiro?.sin_rendir ?? '0');
+    // C2: lo que se puso de otro lado se suma a lo que se llevó.
+    const extrasTotal = form.data.extras.reduce((s, e) => s + centavos(importeDesdeEntrada(e.importe) ?? '0'), 0);
+    const sinRendir = centavos(orden_compra.retiro?.sin_rendir ?? '0') + extrasTotal;
     const esperado = sinRendir - total;
     const [vueltoTocado, setVueltoTocado] = useState(false);
     const vueltoEsperado = esperado > 0 ? desdeCentavos(esperado).replace('.', ',') : '';
@@ -313,6 +319,14 @@ function Cierre({ orden_compra, items, cuentas, divisas, marcas, categorias }: P
             ),
             pagos: d.pago === 'cuentas' ? d.pagos : [],
             vuelto: d.pago === 'retiro' ? d.vuelto : '',
+            extras:
+                d.pago === 'retiro'
+                    ? d.extras.map((e) =>
+                          e.origen.startsWith('socio:')
+                              ? { tipo: 'socio', socio_id: Number(e.origen.slice(6)), modo: e.modo || null, importe: e.importe }
+                              : { tipo: 'cuenta', cuenta_financiera_id: e.origen.startsWith('cuenta:') ? Number(e.origen.slice(7)) : null, importe: e.importe },
+                      )
+                    : [],
         }));
         form.post(route('panel.compras.ordenes.cerrar', orden_compra.id), { preserveScroll: true });
     };
@@ -324,19 +338,22 @@ function Cierre({ orden_compra, items, cuentas, divisas, marcas, categorias }: P
                 <h2 className="mb-1 text-base font-semibold text-gray-800">¿Qué se compró?</h2>
                 <p className="mb-4 text-sm text-gray-600">Marcá cada renglón. Lo no comprado vuelve a la lista de compras.</p>
                 <ul className="divide-y divide-gray-100">
-                    {items.map((i) => (
-                        <RenglonCierre
-                            key={i.id}
-                            item={i}
-                            valor={renglones[i.id]}
-                            onChange={(c) => cambiar(i.id, c)}
-                            errores={errores}
-                            verPrecios={verPrecios}
-                            marcas={marcas}
-                            categorias={categorias}
-                        />
-                    ))}
+                    {items
+                        .filter((i) => renglones[i.id])
+                        .map((i) => (
+                            <RenglonCierre
+                                key={i.id}
+                                item={i}
+                                valor={renglones[i.id]}
+                                onChange={(c) => cambiar(i.id, c)}
+                                errores={errores}
+                                verPrecios={verPrecios}
+                                marcas={marcas}
+                                categorias={categorias}
+                            />
+                        ))}
                 </ul>
+                <AgregarACompra ordenCompraId={orden_compra.id} />
             </section>
 
             <section className="space-y-3 rounded-2xl border border-gray-200 bg-white p-5">
@@ -378,9 +395,18 @@ function Cierre({ orden_compra, items, cuentas, divisas, marcas, categorias }: P
                             Vuelto esperado: <strong className="tabular-nums">{moneda(desdeCentavos(Math.max(esperado, 0)))}</strong>
                             <span className="text-xs text-gray-500">
                                 {' '}
-                                (sin rendir {moneda(desdeCentavos(sinRendir))} − comprado {moneda(desdeCentavos(total))})
+                                (sin rendir {moneda(desdeCentavos(sinRendir - extrasTotal))}
+                                {extrasTotal > 0 && ` + puesto de otro lado ${moneda(desdeCentavos(extrasTotal))}`} − comprado {moneda(desdeCentavos(total))})
                             </span>
                         </p>
+                        {efectivo_extra && (
+                            <ExtrasEfectivo
+                                extras={form.data.extras}
+                                onChange={(e) => form.setData('extras', e)}
+                                opciones={efectivo_extra}
+                                errores={errores}
+                            />
+                        )}
                         <Campo label="Vuelto que devuelve a la caja $" error={errores.vuelto}>
                             <input
                                 inputMode="decimal"
@@ -400,7 +426,9 @@ function Cierre({ orden_compra, items, cuentas, divisas, marcas, categorias }: P
                         )}
                         {esperado < 0 && (
                             <p className="text-sm text-red-600">
-                                Lo comprado pasa lo que se llevó por {moneda(desdeCentavos(-esperado))}: revisá los costos (no se puede cerrar así).
+                                Lo comprado pasa lo que se llevó por {moneda(desdeCentavos(-esperado))}: revisá los costos
+                                {efectivo_extra ? ' o indicá arriba, en «¿Se puso plata de otro lado?», de qué cuenta de efectivo o socio salió la diferencia' : ''} (no
+                                se puede cerrar así).
                             </p>
                         )}
                         {esperado >= 0 && vueltoEscrito < esperado && (
@@ -612,5 +640,152 @@ export default function OrdenCompra(props: Props) {
             </div>
             {anulando && <Anular id={oc.id} onClose={() => setAnulando(false)} />}
         </AdminLayout>
+    );
+}
+
+/**
+ * C2: si se gastó más de lo que se llevó, de dónde salió la diferencia: otra plata en efectivo (la caja o una cuenta de
+ * efectivo) o el bolsillo de un socio (aporte o plata a devolverle). Cada fila es una parte.
+ */
+function ExtrasEfectivo({
+    extras,
+    onChange,
+    opciones,
+    errores,
+}: {
+    extras: Extra[];
+    onChange: (e: Extra[]) => void;
+    opciones: { cuentas: { valor: string; texto: string }[]; socios: { valor: string; texto: string }[] };
+    errores: Record<string, string | undefined>;
+}) {
+    const cambiar = (i: number, cambio: Partial<Extra>) => onChange(extras.map((e, n) => (n === i ? { ...e, ...cambio } : e)));
+    return (
+        <div className="space-y-2 rounded-lg border border-gray-200 p-3">
+            <p className="text-sm font-medium text-gray-800">¿Se puso plata de otro lado?</p>
+            <p className="text-xs text-gray-500">Si lo comprado pasó lo que se llevó, indicá de qué cuenta de efectivo salió la diferencia o qué socio la puso.</p>
+            {extras.map((e, i) => (
+                <div key={i} className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_9rem_10rem_auto] sm:items-end">
+                    <Campo label="De dónde" error={errores[`extras.${i}.cuenta_financiera_id`] ?? errores[`extras.${i}.socio_id`] ?? errores[`extras.${i}.tipo`]}>
+                        <select value={e.origen} onChange={(ev) => cambiar(i, { origen: ev.target.value, modo: '' })} className={inputClase}>
+                            <option value="caja">La caja (efectivo)</option>
+                            {opciones.cuentas.map((c) => (
+                                <option key={c.valor} value={`cuenta:${c.valor}`}>
+                                    {c.texto}
+                                </option>
+                            ))}
+                            {opciones.socios.map((s) => (
+                                <option key={s.valor} value={`socio:${s.valor}`}>
+                                    Del bolsillo de {s.texto}
+                                </option>
+                            ))}
+                        </select>
+                    </Campo>
+                    <Campo label="Importe $" error={errores[`extras.${i}.importe`]}>
+                        <input inputMode="decimal" value={e.importe} onChange={(ev) => cambiar(i, { importe: soloImporte(ev.target.value) })} className={inputClase} placeholder="0,00" />
+                    </Campo>
+                    {e.origen.startsWith('socio:') ? (
+                        <Campo label="Queda como" error={errores[`extras.${i}.modo`]}>
+                            <select value={e.modo} onChange={(ev) => cambiar(i, { modo: ev.target.value as Extra['modo'] })} className={inputClase}>
+                                <option value="">Elegí…</option>
+                                <option value="aporte">Aporte al negocio</option>
+                                <option value="devolver">Plata a devolverle</option>
+                            </select>
+                        </Campo>
+                    ) : (
+                        <span className="hidden sm:block" />
+                    )}
+                    <button type="button" onClick={() => onChange(extras.filter((_, n) => n !== i))} className="text-xs text-red-600 hover:underline sm:mb-2">
+                        Quitar
+                    </button>
+                </div>
+            ))}
+            {errores.extras && <p className="text-xs text-red-600">{errores.extras}</p>}
+            {extras.length < 10 && (
+                <button
+                    type="button"
+                    onClick={() => onChange([...extras, { origen: 'caja', importe: '', modo: '' }])}
+                    className="text-xs font-medium text-brand-700 underline"
+                >
+                    + Agregar de dónde salió
+                </button>
+            )}
+        </div>
+    );
+}
+
+/** C1: sumar a esta compra algo que no estaba en la lista (se compró de más). Después se marca como los demás. */
+function AgregarACompra({ ordenCompraId }: { ordenCompraId: number }) {
+    const [abierto, setAbierto] = useState(false);
+    const form = useForm<{ articulo_inventario_id: number | null; descripcion: string; cantidad: string }>({
+        articulo_inventario_id: null,
+        descripcion: '',
+        cantidad: '1',
+    });
+    const [elegido, setElegido] = useState<string | null>(null);
+    const sumar = () =>
+        form.post(route('panel.compras.ordenes.items.store', ordenCompraId), {
+            preserveScroll: true,
+            preserveState: true,
+            onSuccess: () => {
+                form.reset();
+                setElegido(null);
+                setAbierto(false);
+            },
+        });
+    if (!abierto) {
+        return (
+            <button type="button" onClick={() => setAbierto(true)} className="mt-3 text-sm font-medium text-brand-700 underline">
+                + Sumar algo que no estaba en la lista
+            </button>
+        );
+    }
+    return (
+        <div className="mt-3 space-y-2 rounded-lg border border-gray-200 bg-gray-50 p-3">
+            <p className="text-sm font-medium text-gray-800">Algo que no estaba en la lista</p>
+            {elegido ? (
+                <p className="text-sm text-gray-800">
+                    {elegido}{' '}
+                    <button
+                        type="button"
+                        className="ml-1 text-xs text-brand-700 hover:underline"
+                        onClick={() => {
+                            setElegido(null);
+                            form.setData('articulo_inventario_id', null);
+                        }}
+                    >
+                        cambiar
+                    </button>
+                </p>
+            ) : (
+                <>
+                    <BuscadorProducto
+                        tipo="articulo"
+                        permitirSinStock
+                        placeholder="Buscar el artículo del inventario…"
+                        onElegir={(p) => {
+                            setElegido(p.nombre);
+                            form.setData((d) => ({ ...d, articulo_inventario_id: p.id, descripcion: '' }));
+                        }}
+                    />
+                    <Campo label="O escribí qué se compró" error={form.errors.descripcion}>
+                        <input value={form.data.descripcion} onChange={(e) => form.setData('descripcion', e.target.value)} className={inputClase} maxLength={200} />
+                    </Campo>
+                </>
+            )}
+            <div className="flex flex-wrap items-end gap-2">
+                <Campo label="Unidades" error={form.errors.cantidad}>
+                    <input type="number" min={1} value={form.data.cantidad} onChange={(e) => form.setData('cantidad', e.target.value)} className={`${inputClase} w-24`} />
+                </Campo>
+                <button type="button" onClick={() => setAbierto(false)} className={botonSecundario}>
+                    Cancelar
+                </button>
+                <button type="button" onClick={sumar} disabled={form.processing} className={botonPrimario}>
+                    {form.processing ? 'Sumando…' : 'Sumar a esta compra'}
+                </button>
+            </div>
+            {(form.errors as Record<string, string | undefined>).orden_compra_id && (
+                <p className="text-xs text-red-600">{(form.errors as Record<string, string | undefined>).orden_compra_id}</p>
+            )}
+        </div>
     );
 }

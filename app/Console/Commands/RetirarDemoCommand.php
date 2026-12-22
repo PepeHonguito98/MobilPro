@@ -120,6 +120,10 @@ class RetirarDemoCommand extends Command
                         $db->table($tabla)->where('orden_id', $o->id)->delete();
                     }
                 }
+                // O3: equipos prestados al cliente de la orden demo (sin cascada).
+                if ($o !== null && $o->getConnection()->getSchemaBuilder()->hasTable('prestamos_equipo')) {
+                    $o->getConnection()->table('prestamos_equipo')->where('orden_id', $o->id)->delete();
+                }
                 // P01 v3: mensajes al cliente de la orden demo (sin cascada, como las notas).
                 if ($o !== null && $o->getConnection()->getSchemaBuilder()->hasTable('orden_mensajes_cliente')) {
                     $o->getConnection()->table('orden_mensajes_cliente')->where('orden_id', $o->id)->delete();

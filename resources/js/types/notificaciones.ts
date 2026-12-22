@@ -7,6 +7,8 @@ export type Notificacion = {
     orden_id: number | null;
     /** Orden de compra: «OC-… la tomó Juan». */
     orden_compra_id?: number | null;
+    /** K1: entró lo que un cliente esperaba (lleva a «Clientes para avisar» del Inicio). */
+    aviso_ingreso?: boolean;
     numero: string | null;
     /** Qué pasó, para leer después del número: «lista para retirar». */
     texto: string;
@@ -24,6 +26,9 @@ export type Notificacion = {
  * si no, al listado de notificaciones.
  */
 export function destinoNotificacion(n: Notificacion, puedeCompras: boolean): string {
+    if (n.aviso_ingreso) {
+        return `${route('panel')}#avisar`;
+    }
     if (n.orden_compra_id) {
         return puedeCompras ? route('panel.compras.ordenes.show', n.orden_compra_id) : route('panel.notificaciones.index');
     }

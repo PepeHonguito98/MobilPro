@@ -9,6 +9,8 @@ use App\Models\OrdenReparacion;
 use App\Models\Pedido;
 use App\Models\Venta;
 use App\Models\VentaPago;
+use App\Support\Finanzas\SeleccionCuentas;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Billetera del cliente: el dinero a favor que puede usar para pagar, sin descontarle lo que debe.
@@ -106,6 +108,51 @@ final class Billetera
             ->values()->all();
 
         return ['total' => array_reduce($filas, fn ($s, $f) => Dinero::sumar($s, $f['importe']), '0.00'), 'clientes' => $filas];
+    }
+
+    /**
+     * En qué cuentas está la plata a favor de los clientes (decisión del propietario de diciembre de 2026: «por los
+     * cobros»). La billetera es un saldo, no un movimiento: por cada cliente se toman sus entradas de caja vigentes, de
+     * la más nueva a la más vieja, hasta cubrir lo que tiene a favor, y se suman por la cuenta en que entró cada cobro
+     * (SeleccionCuentas::SIN_CUENTA si no tenía). Lo que no se cubre con cobros (un crédito cargado a mano) va a
+     * «sin_cobro». Una transferencia posterior entre cuentas no mueve esa plata. Solo lee.
+     *
+     * @return array{cuentas: array<int, string>, sin_cobro: string}
+     */
+    public static function repartoPorCuentas(): array
+    {
+        $aFavor = self::aFavorDeClientes()['clientes'];
+        if ($aFavor === []) {
+            return ['cuentas' => [], 'sin_cobro' => '0.00'];
+        }
+        $clientePorMovimiento = ClienteMovimiento::query()->whereIn('cliente_id', array_column($aFavor, 'id'))->pluck('cliente_id', 'id');
+        $entradas = $clientePorMovimiento->isEmpty() ? collect() : DB::table('caja_movimientos as m')
+            ->whereIn('m.cliente_movimiento_id', $clientePorMovimiento->keys()->all())
+            ->where('m.sentido', 1)->where('m.tipo', '!=', 'reversion')
+            ->whereNotExists(fn ($q) => $q->selectRaw('1')->from('caja_movimientos as r')->whereColumn('r.revierte_id', 'm.id'))
+            ->orderByDesc('m.fecha')->orderByDesc('m.id')
+            ->get(['m.cliente_movimiento_id', 'm.cuenta_financiera_id', 'm.importe'])
+            ->groupBy(fn ($m) => (int) $clientePorMovimiento[$m->cliente_movimiento_id]);
+
+        $cuentas = [];
+        $sinCobro = '0.00';
+        foreach ($aFavor as $c) {
+            $resta = $c['importe'];
+            foreach ($entradas->get($c['id'], collect()) as $m) {
+                if (! Dinero::esPositivo($resta)) {
+                    break;
+                }
+                $parte = Dinero::minimo($resta, Dinero::normalizar((string) $m->importe));
+                $clave = $m->cuenta_financiera_id === null ? SeleccionCuentas::SIN_CUENTA : (int) $m->cuenta_financiera_id;
+                $cuentas[$clave] = Dinero::sumar($cuentas[$clave] ?? '0.00', $parte);
+                $resta = Dinero::restar($resta, $parte);
+            }
+            if (Dinero::esPositivo($resta)) {
+                $sinCobro = Dinero::sumar($sinCobro, $resta);
+            }
+        }
+
+        return ['cuentas' => $cuentas, 'sin_cobro' => $sinCobro];
     }
 
     /**

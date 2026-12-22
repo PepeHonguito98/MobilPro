@@ -26,6 +26,7 @@ import type { Paginado } from '@/types/inventario';
 import { soloImporte } from '@/lib/importe';
 import { CamposDivisa, cotizacionPropuesta, enMoneda } from '@/components/finanzas/Divisa';
 import type { DivisaOpcion } from '@/components/finanzas/Divisa';
+import { ModalTransferir } from '@/components/finanzas/cuentas/ModalesMovimiento';
 
 type Filtro = { desde: string; hasta: string; medio: string; tipo: string; usuario: string; anulados: string; cuenta: string };
 /** Saldo actual de una cuenta (o «Sin cuenta» de un medio: id «sin»). */
@@ -82,6 +83,8 @@ export default function Caja({ filtros, movimientos, totales, totales_divisas = 
         router.get(route('panel.finanzas.caja'), { ...filtros, ...c }, { preserveScroll: true, replace: true });
     const activos = [filtros.medio, filtros.tipo, filtros.usuario, filtros.cuenta].filter(Boolean).length;
     const total = saldos.reduce((a, s) => a + Number(s.saldo), 0);
+    // Con dos o más cuentas activas se transfiere entre cuentas (como en Finanzas › Cuentas); si no, entre medios.
+    const entreCuentas = opciones.cuentas.length >= 2;
 
     return (
         <AdminLayout title="Caja">
@@ -101,7 +104,7 @@ export default function Caja({ filtros, movimientos, totales, totales_divisas = 
                                 <Plus className="size-4" aria-hidden /> Ingreso
                             </button>
                             <button type="button" className={botonSecundario} onClick={() => setAlta('transferencia')}>
-                                <ArrowLeftRight className="size-4" aria-hidden /> Transferir entre medios
+                                <ArrowLeftRight className="size-4" aria-hidden /> {entreCuentas ? 'Transferir entre cuentas' : 'Transferir entre medios'}
                             </button>
                             <SoloAvanzado>
                                 <button type="button" className={botonSecundario} onClick={() => setAlta('ajuste')}>
@@ -354,7 +357,14 @@ export default function Caja({ filtros, movimientos, totales, totales_divisas = 
             {intervenir && intervenir.accion !== 'mover' && (
                 <ModalAvatarCaja movimiento={intervenir.movimiento} accion={intervenir.accion} onClose={() => setIntervenir(null)} />
             )}
-            {alta && (
+            {alta === 'transferencia' && entreCuentas && (
+                <ModalTransferir
+                    cuentas={opciones.cuentas.map((c) => ({ valor: c.valor, texto: c.texto, moneda: c.moneda ?? 'ARS' }))}
+                    divisas={opciones.divisas ?? []}
+                    onClose={() => setAlta(null)}
+                />
+            )}
+            {alta && !(alta === 'transferencia' && entreCuentas) && (
                 <ModalAlta
                     tipo={alta}
                     medios={opciones.medios}
@@ -425,6 +435,13 @@ function ModalAlta({
             cotizacion: c?.moneda && c.moneda !== 'ARS' ? cotizacionPropuesta(divisas, c.moneda) : '',
         }));
     };
+    // En una transferencia, «Hacia» nunca ofrece el medio de origen.
+    const elegirMedio = (valor: string) =>
+        form.setData((d) => ({
+            ...d,
+            medio: valor,
+            medio_destino: d.medio_destino === valor ? (medios.find((m) => m.valor !== valor)?.valor ?? '') : d.medio_destino,
+        }));
     const enviar = () => form.post(route('panel.finanzas.caja.store'), { preserveScroll: true, onSuccess: onClose });
     return (
         <Modal abierto titulo={titulo} onClose={onClose}>
@@ -487,7 +504,7 @@ function ModalAlta({
                     </Campo>
                     {!cuenta && (
                         <Campo label={tipo === 'transferencia' ? 'Desde' : 'Medio'} error={form.errors.medio}>
-                            <select value={form.data.medio} onChange={(e) => form.setData('medio', e.target.value)} className={inputClase}>
+                            <select value={form.data.medio} onChange={(e) => elegirMedio(e.target.value)} className={inputClase}>
                                 <Opciones opciones={medios} />
                             </select>
                         </Campo>
@@ -499,7 +516,7 @@ function ModalAlta({
                                 onChange={(e) => form.setData('medio_destino', e.target.value)}
                                 className={inputClase}
                             >
-                                <Opciones opciones={medios} />
+                                <Opciones opciones={medios.filter((m) => m.valor !== form.data.medio)} />
                             </select>
                         </Campo>
                     )}

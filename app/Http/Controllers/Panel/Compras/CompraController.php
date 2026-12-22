@@ -114,7 +114,7 @@ class CompraController extends Controller
         return Inertia::render('Compras/Create', [
             'lista' => OrdenCompraController::resumen(),
             // De dónde sale el efectivo al tomarla: la caja y las cuentas en pesos, con su saldo.
-            'cuentas' => DivisasDinero::migrada() ? collect(Cuentas::paraPago())->filter(fn (array $c) => $c['moneda'] === Divisas::PRINCIPAL && $c['medio'] !== 'efectivo')->values()->all() : [],
+            'cuentas' => DivisasDinero::migrada() ? collect(Cuentas::paraPago())->filter(fn (array $c) => $c['moneda'] === Divisas::PRINCIPAL)->values()->all() : [],
             'categorias' => P01Complemento::migrada() ? ArticuloInventario::CATEGORIAS : null,
             'marcas' => Marca::query()->orderBy('nombre')->get(['id', 'nombre']),
         ]);

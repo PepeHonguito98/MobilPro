@@ -2,6 +2,7 @@
 
 namespace App\Support\Ventas;
 
+use App\Models\ArticuloInventario;
 use App\Models\ClienteMovimiento;
 use App\Models\User;
 use App\Models\Venta;
@@ -13,6 +14,7 @@ use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
 use App\Support\Esquema\Etapa22;
 use App\Support\Finanzas\Caja;
+use App\Support\Inventario\GarantiasProveedor;
 use App\Support\Inventario\Stock;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -147,7 +149,8 @@ final class Devoluciones
             if ($modalidad === 'cambio') {
                 self::cambio($venta, $devolucion, $importe, $datos, $usuario);
             } elseif (Dinero::esPositivo($importe)) {
-                self::compensar($venta, $devolucion, $importe, $modalidad, $datos['medio'] ?? null, $datos['motivo'], $usuario);
+                self::compensar($venta, $devolucion, $importe, $modalidad, $datos['medio'] ?? null, $datos['motivo'], $usuario,
+                    isset($datos['cuenta_financiera_id']) ? (int) $datos['cuenta_financiera_id'] : null);
             }
 
             return $devolucion->fresh();
@@ -158,7 +161,7 @@ final class Devoluciones
      * Saldo a favor o reintegro de dinero. Devuelve el crédito que la venta tiene disponible
      * (lo pagado de más después de la devolución), útil para el cambio.
      */
-    private static function compensar(Venta $venta, VentaDevolucion $devolucion, string $importe, string $modalidad, ?string $medio, string $motivo, User $usuario): string
+    private static function compensar(Venta $venta, VentaDevolucion $devolucion, string $importe, string $modalidad, ?string $medio, string $motivo, User $usuario, ?int $cuentaId = null): string
     {
         if ($venta->cliente_id === null) {
             // Sin cliente la venta se cobró completa: se reintegra todo por el medio elegido.
@@ -167,7 +170,7 @@ final class Devoluciones
             }
             Caja::registrar([
                 'tipo' => 'reintegro_venta', 'importe' => $importe, 'medio' => $medio, 'concepto' => "Devolución {$venta->numero}",
-                'observaciones' => $motivo, 'origen' => $venta, 'referencia' => $devolucion,
+                'observaciones' => $motivo, 'origen' => $venta, 'referencia' => $devolucion, 'cuenta_financiera_id' => $cuentaId,
             ], $usuario);
 
             return '0.00';
@@ -195,6 +198,7 @@ final class Devoluciones
                 Caja::registrar([
                     'tipo' => 'reintegro_venta', 'importe' => $reintegro, 'medio' => $medio, 'concepto' => "Devolución {$venta->numero}",
                     'observaciones' => $motivo, 'origen' => $venta, 'referencia' => $devolucion, 'cliente_movimiento_id' => $sale->id,
+                    'cuenta_financiera_id' => $cuentaId,
                 ], $usuario);
             }
         }
@@ -251,17 +255,18 @@ final class Devoluciones
                 Caja::registrar([
                     'tipo' => 'reintegro_venta', 'importe' => $excedente, 'medio' => $medio, 'concepto' => "Diferencia de cambio {$venta->numero}",
                     'observaciones' => $datos['motivo'], 'origen' => $venta, 'referencia' => $devolucion, 'cliente_movimiento_id' => $sale?->id,
+                    'cuenta_financiera_id' => isset($c['cuenta_excedente_id']) ? (int) $c['cuenta_excedente_id'] : null,
                 ], $usuario);
             }
             // Con cliente y destino «saldo» no hay que hacer nada: el excedente ya está a su favor.
         }
     }
 
-    /** Resuelve un ítem separado: vuelve al stock o se descarta. */
+    /** Resuelve un ítem separado: vuelve al stock, se descarta o (D2) va al proveedor por garantía. */
     public static function resolverItem(VentaDevolucionDetalle $item, string $resultado, string $resolucion, User $usuario): void
     {
         Etapa22::exigir();
-        if (! in_array($resultado, ['stock', 'descartado'], true)) {
+        if (! in_array($resultado, ['stock', 'descartado', 'proveedor'], true)) {
             throw ValidationException::withMessages(['resultado' => 'Elegí si vuelve al stock o se descarta.']);
         }
         if (mb_strlen(trim($resolucion)) < 3) {
@@ -277,6 +282,15 @@ final class Devoluciones
             if ($resultado === 'stock' && ($producto = VentaDetalle::query()->findOrFail($item->venta_detalle_id)->producto())) {
                 Stock::mover($producto, (int) $item->cantidad, 'devolucion_venta', $devolucion, $usuario, "Devolución {$venta->numero} (revisado)",
                     deshace: Stock::originales($producto, $venta, ['venta']));
+            }
+            if ($resultado === 'proveedor') {
+                // D2: no vuelve al stock; queda apartado para devolver al proveedor (se ve en Faltantes).
+                $producto = VentaDetalle::query()->findOrFail($item->venta_detalle_id)->producto();
+                if (! $producto instanceof ArticuloInventario) {
+                    throw ValidationException::withMessages(['resultado' => 'Solo un repuesto del inventario se devuelve al proveedor por garantía.']);
+                }
+                GarantiasProveedor::desdeVenta($item, $producto, $resolucion, $usuario);
+                $resolucion = 'Al proveedor por garantía: '.trim($resolucion);
             }
             $item->forceFill([
                 'estado' => $resultado === 'stock' ? 'aceptado' : 'descartado',

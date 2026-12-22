@@ -48,6 +48,8 @@ type Props = {
     deudas_socios: DeudaSocio[];
     /** Billetera de cada cliente: plata de ellos que pueden usar para pagar (solo se muestra). */
     a_favor_clientes: { total: string; clientes: DeudaSocio[] };
+    /** En qué cuenta está esa plata (por los últimos cobros de cada cliente; 0 = sin cuenta asignada). */
+    a_favor_cuentas: { cuentas: Record<number, string> | string[]; sin_cobro: string };
     contrapartidas: Op[];
     /** Usuarios activos que todavía no son socios (el socio se elige entre ellos). */
     usuarios_socio: string[];
@@ -87,6 +89,8 @@ export default function Cuentas(p: Props) {
     const [retiro, setRetiro] = useState<Cuenta | null>(null);
     const [traspaso, setTraspaso] = useState(false);
     const [devolver, setDevolver] = useState<DeudaSocio | null>(null);
+    // Tarjeta «Plata a favor de clientes»: desmarcada al entrar; marcada, señala las cuentas y muestra la lista.
+    const [verAFavor, setVerAFavor] = useState(false);
     const [eliminarSocio, setEliminarSocio] = useState<Socio | null>(null);
     const [eliminarEntidad, setEliminarEntidad] = useState<Entidad | null>(null);
     const avatarActivo = Boolean(usePage().props.avatar?.activo);
@@ -170,7 +174,18 @@ export default function Cuentas(p: Props) {
                 </div>
             )}
             {traspaso && <ModalTraspasoSistema filas={p.sin_asignar} onClose={() => setTraspaso(false)} />}
-            <SelectorCuentas cuentas={p.seleccion} conSaldo />
+            <SelectorCuentas
+                cuentas={p.seleccion}
+                conSaldo
+                aFavor={{
+                    total: p.a_favor_clientes.total,
+                    cuentas: p.a_favor_cuentas.cuentas,
+                    sin_cobro: p.a_favor_cuentas.sin_cobro,
+                    marcada: verAFavor,
+                    onAlternar: () => setVerAFavor((v) => !v),
+                }}
+            />
+            {verAFavor && <PlataClientes datos={p.a_favor_clientes} conFicha={puede('clientes.ver')} />}
             {p.flujo && <FlujoEfectivo flujo={p.flujo} />}
 
             <section className="mb-4 rounded-2xl border border-gray-200 bg-white">
@@ -340,7 +355,6 @@ export default function Cuentas(p: Props) {
                     </p>
                 </section>
             )}
-            <PlataClientes datos={p.a_favor_clientes} conFicha={puede('clientes.ver')} />
             {devolver && <ModalDevolverSocio deuda={devolver} cuentas={opcionesCuentas} onClose={() => setDevolver(null)} />}
 
             <div className="mb-4 grid gap-4 lg:grid-cols-2">

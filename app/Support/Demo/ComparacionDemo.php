@@ -19,7 +19,9 @@ final class ComparacionDemo
         // Clientes, órdenes y ventas.
         'clientes', 'cliente_contactos', 'cliente_datos_fiscales', 'cliente_movimientos', 'cliente_categoria_cambios',
         'ordenes_reparacion', 'ventas', 'venta_detalles', 'venta_pagos', 'venta_devoluciones', 'venta_devolucion_detalles', 'numeradores',
-        'pedidos', 'pedido_items', 'orden_estrellas',
+        'pedidos', 'pedido_items', 'orden_estrellas', 'avisos_ingreso',
+        // O4: la lista de precios de reparaciones de cada base (en la demo se carga aparte).
+        'precios_reparacion',
         // Dinero y contabilidad.
         'acreditaciones', 'asientos', 'asiento_lineas', 'caja_movimientos', 'cierres_caja', 'comprobante_desgloses', 'conciliacion_historial',
         'contabilidad_inicio', 'costos_historial', 'extractos', 'extracto_lineas', 'gastos', 'gastos_recurrentes', 'jornadas_caja',
@@ -28,7 +30,7 @@ final class ComparacionDemo
         // Personal y sueldos: datos verdaderos de los empleados.
         'personal', 'costos_laborales', 'personal_horas',
         // Stock.
-        'inventario_movimientos', 'inventario_movimiento_proveedores', 'recuentos_stock', 'recuento_stock_items', 'faltantes', 'ordenes_compra', 'orden_compra_items', 'clini_cargas', 'clini_renglones', 'clini_usos',
+        'inventario_movimientos', 'inventario_movimiento_proveedores', 'recuentos_stock', 'recuento_stock_items', 'faltantes', 'garantias_proveedor', 'prestamos_equipo', 'ordenes_compra', 'orden_compra_items', 'clini_cargas', 'clini_renglones', 'clini_usos',
         // Actividad, avisos e intervenciones.
         'actividades', 'actividad_lecturas', 'avatar_intervenciones', 'chat_mensajes', 'notificaciones', 'datos_demo',
         // Viven siempre en la real.

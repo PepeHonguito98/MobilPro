@@ -29,7 +29,8 @@ final class ListaClientes
     public const CONSULTAR = 'CONSULTAR';
 
     /** Hoja de cada categoría de repuesto (las mismas de la lista que se llevaba a mano). */
-    private const HOJAS_REPUESTOS = ['modulo' => 'Módulos', 'glass' => 'Glass', 'bateria' => 'Baterías', 'subplaca' => 'Subplacas', 'tapa' => 'Tapas'];
+    private const HOJAS_REPUESTOS = ['modulo' => 'Módulos', 'glass' => 'Glass', 'bateria' => 'Baterías', 'subplaca' => 'Subplacas', 'tapa' => 'Tapas',
+        'refaccionado' => 'Refaccionados'];
 
     private const HOJA_LIBRES = 'Insumos, accesorios y otros';
 

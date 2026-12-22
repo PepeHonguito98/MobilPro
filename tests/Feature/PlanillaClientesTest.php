@@ -125,7 +125,7 @@ test('la lista lleva disponibilidad y precio, sin cantidades, costos, proveedor 
 test('cada lista va en su documento, con una hoja por tipo de repuesto', function () {
     $documentos = ListaClientes::documentos();
 
-    expect(array_keys($documentos['repuestos']))->toBe(['Módulos', 'Glass', 'Baterías', 'Subplacas', 'Tapas', 'Insumos, accesorios y otros'])
+    expect(array_keys($documentos['repuestos']))->toBe(['Módulos', 'Glass', 'Baterías', 'Subplacas', 'Tapas', 'Refaccionados', 'Insumos, accesorios y otros'])
         ->and(array_keys($documentos['equipos']))->toBe(['Equipos']);
 });
 
@@ -216,11 +216,11 @@ test('crea las hojas que faltan, reutiliza las existentes y ajusta su tamaño a 
 
     $pedidos = collect(pcEnviado());
     expect($pedidos->pluck('addSheet.properties')->filter()->pluck('title', 'sheetId')->all())
-        ->toBe([2 => 'Módulos', 3 => 'Baterías', 4 => 'Subplacas', 5 => 'Tapas', 6 => 'Insumos, accesorios y otros'])
+        ->toBe([2 => 'Módulos', 3 => 'Baterías', 4 => 'Subplacas', 5 => 'Tapas', 6 => 'Refaccionados', 7 => 'Insumos, accesorios y otros'])
         // Nunca se escribe sobre otra hoja de la planilla.
-        ->and($pedidos->pluck('updateCells.range.sheetId')->filter(fn ($id) => $id !== null)->values()->all())->toBe([2, 1, 3, 4, 5, 6])
+        ->and($pedidos->pluck('updateCells.range.sheetId')->filter(fn ($id) => $id !== null)->values()->all())->toBe([2, 1, 3, 4, 5, 6, 7])
         // Cuatro filas fijas, la marca y un producto; una hoja vacía deja una fila libre.
-        ->and($pedidos->pluck('updateSheetProperties.properties.gridProperties.rowCount')->filter()->values()->all())->toBe([6, 5, 5, 5, 5, 5])
+        ->and($pedidos->pluck('updateSheetProperties.properties.gridProperties.rowCount')->filter()->values()->all())->toBe([6, 5, 5, 5, 5, 5, 5])
         ->and(collect(pcEnviado(2))->pluck('addSheet.properties.title')->filter()->values()->all())->toBe(['Equipos']);
 });
 

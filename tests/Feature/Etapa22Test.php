@@ -10,6 +10,7 @@ use App\Models\Cliente;
 use App\Models\ClienteMovimiento;
 use App\Models\Dispositivo;
 use App\Models\Falla;
+use App\Models\GarantiaProveedor;
 use App\Models\Marca;
 use App\Models\OrdenCambio;
 use App\Models\OrdenSolicitud;
@@ -364,4 +365,22 @@ test('B. los actores del simulador tienen nivel según su rol (Recepción = asis
     expect(Jerarquia::nivelDeRol('recepcion'))->toBe(40)
         ->and(Jerarquia::nivelDeRol('administrador'))->toBe(100)
         ->and(Jerarquia::nivelDeRol('tecnico'))->toBe(30);
+});
+
+test('D2: un producto devuelto en revisión puede ir al proveedor por garantía, sin volver al stock', function () {
+    $a = ArticuloInventario::create(['marca' => 'SAMSUNG', 'modelo' => 'A10', 'precio_venta' => 10000, 'stock' => 10, 'activo' => true, 'calidad' => 'INCELL']);
+    $cliente = Cliente::create(['nombre' => 'Laura', 'apellido' => 'Gómez']);
+    $v = e22Venta($this->admin, $cliente, [e22Linea($a, 1)], [['medio' => 'efectivo', 'importe' => '10000']]);
+    $this->actingAs($this->admin)->post(route('panel.ventas.devoluciones', $v), ['token' => 'tok-gar-00001', 'motivo' => 'Falla', 'modalidad' => 'saldo', 'items' => [
+        ['detalle_id' => $v->detalles()->sole()->id, 'cantidad' => 1, 'destino' => 'tecnica'],
+    ]])->assertSessionHasNoErrors();
+    $item = VentaDevolucionDetalle::where('estado', 'revision_tecnica')->sole();
+
+    $this->actingAs($this->admin)->put(route('panel.ventas.devoluciones.resolver', [$v, $item]), ['resultado' => 'proveedor', 'resolucion' => 'Táctil muerto'])->assertSessionHasNoErrors();
+
+    $g = GarantiaProveedor::sole();
+    expect($item->fresh()->estado)->toBe('descartado')
+        ->and($g->origen)->toBe('venta')
+        ->and($g->venta_devolucion_detalle_id)->toBe($item->id)
+        ->and($a->fresh()->stock)->toBe(9);
 });

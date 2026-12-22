@@ -35,6 +35,7 @@ use App\Support\Esquema\MejorasOrdenes;
 use App\Support\Esquema\OrdenesCompra as OrdenesCompraEsquema;
 use App\Support\Esquema\P01Complemento;
 use App\Support\Esquema\P01v3;
+use App\Support\Esquema\PrestamosEquipo as PrestamosEsquema;
 use App\Support\Finanzas\Costos;
 use App\Support\Finanzas\FondoModulos;
 use App\Support\Finanzas\Margen;
@@ -230,6 +231,8 @@ final class FichaOrden
             'credencial' => CredencialesEquipo::paraMostrar($orden, $usuario),
             'desbloqueo_metodo' => $orden->desbloqueo,
             'entregable' => in_array($orden->estado, OrdenReparacion::ENTREGABLES, true),
+            // O3: equipos de «Equipos en venta» prestados al cliente de esta orden.
+            'prestamos' => ['disponible' => PrestamosEsquema::migrada(), 'lista' => PrestamosEquipo::deOrden($orden)],
             // Reingreso por garantía sobre la misma orden (Support\Ordenes\Reingresos).
             'reingresos' => Reingresos::paraFicha($orden),
             'reingreso' => [

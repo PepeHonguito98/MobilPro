@@ -12,7 +12,7 @@ import BilleteraCliente, { armarConBilletera, MEDIO_BILLETERA, useBilletera } fr
 import type { DatosBilletera } from '@/components/clientes/BilleteraCliente';
 import { Campo, Modal, botonPrimario, botonSecundario, inputClase } from '@/components/clientes/ui';
 import AvisoMargen from '@/components/finanzas/AvisoMargen';
-import LineasPago, { textoCuenta } from '@/components/finanzas/LineasPago';
+import LineasPago, { opcionesCuenta, textoCuenta } from '@/components/finanzas/LineasPago';
 import { faltaLlegada, ListaTransferencias, textoLlegada } from '@/components/finanzas/LlegadaTransferencia';
 import ExcedentePago, { excedenteValido, textoExcedente } from '@/components/operaciones/ExcedentePago';
 import type { DestinoExcedente } from '@/components/operaciones/ExcedentePago';
@@ -335,7 +335,14 @@ function ModalPago({ orden, opciones, onClose }: { orden: OrdenDetalle; opciones
 
 function ModalDevolucion({ orden, opciones, onClose }: { orden: OrdenDetalle; opciones: OpcionesOrden; onClose: () => void }) {
     // Etapa 17A: por qué medio sale el dinero (queda en la caja).
-    const { data, setData, post, processing, errors } = useForm({ importe: '', motivo: '', medio: opciones.medios_pago[0]?.valor ?? 'efectivo' });
+    // D1: además del medio, de qué cuenta sale (vacío = la por defecto del medio).
+    const { data, setData, post, processing, errors } = useForm({
+        importe: '',
+        motivo: '',
+        medio: opciones.medios_pago[0]?.valor ?? 'efectivo',
+        cuenta_financiera_id: '',
+    });
+    const cuentasDelMedio = opcionesCuenta(opciones.cuentas_cobro, data.medio);
     const enviar = (e: FormEvent) => {
         e.preventDefault();
         post(route('panel.ordenes.devolucion', orden.id), { preserveScroll: true, onSuccess: onClose });
@@ -356,8 +363,17 @@ function ModalDevolucion({ orden, opciones, onClose }: { orden: OrdenDetalle; op
                         />
                     </Campo>
                     <Campo label="Se devuelve por" error={errors.medio}>
-                        <Select valor={data.medio} onChange={(v) => setData('medio', v)} opciones={opciones.medios_pago} />
+                        <Select
+                            valor={data.medio}
+                            onChange={(v) => setData((d) => ({ ...d, medio: v, cuenta_financiera_id: '' }))}
+                            opciones={opciones.medios_pago}
+                        />
                     </Campo>
+                    {cuentasDelMedio.length > 0 && (
+                        <Campo label="Sale de la cuenta" error={errors.cuenta_financiera_id}>
+                            <Select valor={data.cuenta_financiera_id} onChange={(v) => setData('cuenta_financiera_id', v)} opciones={cuentasDelMedio} />
+                        </Campo>
+                    )}
                 </div>
                 <Campo label="Motivo (opcional)" error={errors.motivo}>
                     <input value={data.motivo} onChange={(e) => setData('motivo', e.target.value)} className={inputClase} />
@@ -471,11 +487,16 @@ export function BotonEntrega({ orden, opciones, className = '' }: { orden: Orden
 }
 
 export function ModalEntrega({ orden, opciones, onClose }: { orden: OrdenDetalle; opciones: OpcionesOrden; onClose: () => void }) {
-    const pendiente = centavos((orden.totales ?? SIN_TOTALES).pendiente);
+    const t = orden.totales ?? SIN_TOTALES;
     // Etapa 16A: quien entrega sin "ordenes.cobrar" (asistente) no cobra en la entrega.
     const puede = usePuede();
     const cobra = puede('ordenes.cobrar');
     const apruebaPrecio = puede('cotizaciones.aprobar');
+    // O2: cancelada o sin reparación (no un reingreso): se decide cuánto se cobra y qué pasa con lo que queda a favor.
+    const cierre = ['sin_reparacion', 'cancelado'].includes(orden.estado) && !orden.reingreso?.abierto && !orden.entrega;
+    const cargadoOrden = centavos(t.cargado);
+    const pideCargo = cierre && orden.totales !== null && cargadoOrden > 0;
+    const decideCargo = cobra && apruebaPrecio;
     const { data, setData, post, processing, errors } = useForm({
         retirado_por: orden.cliente_snapshot?.nombre ?? orden.cliente,
         retirado_documento: '',
@@ -487,15 +508,29 @@ export function ModalEntrega({ orden, opciones, onClose }: { orden: OrdenDetalle
         observaciones: '',
         conformidad: false,
         excedente: null as DestinoExcedente | null,
+        cobrar_cierre: '',
+        // Sin ver importes (asistente) no se sabe si quedó plata a favor: queda en la billetera, sin mover dinero.
+        favor: cierre && orden.totales === null ? 'billetera' : '',
+        favor_medio: opciones.medios_pago[0]?.valor ?? 'efectivo',
+        favor_cuenta_id: '',
         // Etapa 17A: cobro opcional en uno o varios medios.
         pagos: [
             {
-                importe: cobra && pendiente > 0 ? (orden.totales ?? SIN_TOTALES).pendiente.replace('.', ',').replace(/,00$/, '') : '',
+                importe: cobra && !pideCargo && centavos(t.pendiente) > 0 ? t.pendiente.replace('.', ',').replace(/,00$/, '') : '',
                 medio: opciones.medios_pago[0]?.valor ?? 'efectivo',
             },
         ] as LineaPago[],
     });
     const err = errors as Record<string, string | undefined>;
+    // Con precio aprobado, lo que se cobra reemplaza al cargo (vacío = todavía no se decidió).
+    const cobrarCierre = pideCargo && data.cobrar_cierre.trim() !== '' ? Math.round(aNumero(data.cobrar_cierre) * 100) : null;
+    const cargoFinal = pideCargo ? (cobrarCierre ?? cargadoOrden) : cargadoOrden;
+    const pendiente = cierre ? Math.max(0, cargoFinal - centavos(t.pagado)) : centavos(t.pendiente);
+    const aFavorCierre = cierre && orden.totales !== null && (!pideCargo || cobrarCierre !== null) ? Math.max(0, centavos(t.pagado) - cargoFinal) : 0;
+    const cargoListo = !pideCargo || (decideCargo && cobrarCierre !== null && cobrarCierre <= cargadoOrden);
+    const favorListo = aFavorCierre === 0 || data.favor !== '';
+    const devuelve = puede('ordenes.devolver_dinero');
+    const cuentasFavor = opcionesCuenta(opciones.cuentas_cobro, data.favor_medio);
     const billetera = useBilletera(cobra && orden.totales !== null ? orden.cliente_id : null);
     const conBilleteraUso = usoBilletera(billetera, pendiente, (l) => setData('pagos', l));
     const delTecnico = orden.reparacion.trabajo?.trim() || null;
@@ -573,13 +608,80 @@ export function ModalEntrega({ orden, opciones, onClose }: { orden: OrdenDetalle
                         />
                     </Campo>
                 </div>
+                {pideCargo && (
+                    <div className="space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-3">
+                        <p className="text-sm text-amber-900">
+                            La orden está {orden.estado === 'cancelado' ? 'cancelada' : 'sin reparación'} y tenía un precio aprobado de{' '}
+                            <strong>{moneda(t.cargado)}</strong>. ¿Cuánto se cobra? Escribí 0 si no se cobra nada, o solo la revisión.
+                        </p>
+                        {decideCargo ? (
+                            <Campo label="Se cobra $" error={err.cobrar_cierre}>
+                                <input
+                                    inputMode="decimal"
+                                    value={data.cobrar_cierre}
+                                    onChange={(e) => setData('cobrar_cierre', soloImporte(e.target.value))}
+                                    className={inputClase}
+                                    placeholder="0"
+                                />
+                            </Campo>
+                        ) : (
+                            <p className="text-sm text-gray-700">Lo decide quien puede cobrar y aprobar presupuestos: pedile que registre la entrega.</p>
+                        )}
+                        {cobrarCierre !== null && cobrarCierre > cargadoOrden && (
+                            <p className="text-xs text-red-600">No puede pasar el precio aprobado.</p>
+                        )}
+                        {cobrarCierre !== null && cobrarCierre < cargadoOrden && (
+                            <p className="text-xs text-gray-600">Lo que no se cobra se revierte en la cuenta del cliente; el cargo original queda en el historial.</p>
+                        )}
+                    </div>
+                )}
+                {cierre && aFavorCierre > 0 && (
+                    <div className="space-y-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3">
+                        <p className="text-sm text-emerald-900">
+                            Quedan <strong>{moneda((aFavorCierre / 100).toFixed(2))}</strong> a favor del cliente (seña o lo que pagó). ¿Qué se hace?
+                        </p>
+                        <div role="radiogroup" aria-label="Plata a favor" className="flex flex-col gap-1.5 sm:flex-row sm:gap-4">
+                            <label className="flex items-center gap-2 text-sm">
+                                <input type="radio" checked={data.favor === 'billetera'} onChange={() => setData('favor', 'billetera')} />
+                                Dejarla en su billetera
+                            </label>
+                            <label className={`flex items-center gap-2 text-sm ${devuelve ? '' : 'opacity-50'}`}>
+                                <input type="radio" disabled={!devuelve} checked={data.favor === 'devolver'} onChange={() => setData('favor', 'devolver')} />
+                                Devolverla ahora
+                            </label>
+                        </div>
+                        {!devuelve && <p className="text-xs text-gray-600">Devolver dinero lo hace quien tiene permiso.</p>}
+                        {data.favor === 'devolver' && (
+                            <div className="grid gap-3 sm:grid-cols-2">
+                                <Campo label="Se devuelve por" error={err.favor_medio}>
+                                    <Select
+                                        valor={data.favor_medio}
+                                        onChange={(v) => setData((d) => ({ ...d, favor_medio: v, favor_cuenta_id: '' }))}
+                                        opciones={opciones.medios_pago}
+                                    />
+                                </Campo>
+                                {cuentasFavor.length > 0 && (
+                                    <Campo label="Sale de la cuenta" error={err.favor_cuenta_id ?? err.cuenta_financiera_id}>
+                                        <Select valor={data.favor_cuenta_id} onChange={(v) => setData('favor_cuenta_id', v)} opciones={cuentasFavor} />
+                                    </Campo>
+                                )}
+                            </div>
+                        )}
+                        {err.favor && <p className="text-xs text-red-600">{err.favor}</p>}
+                    </div>
+                )}
+                {cierre && orden.totales === null && (
+                    <p className="text-xs text-gray-600">Si el cliente dejó una seña, queda a su favor en la billetera.</p>
+                )}
+                {err.cobrar_cierre && !pideCargo && <p className="text-xs text-red-600">{err.cobrar_cierre}</p>}
+                {cierre && err.importe && <p className="text-xs text-red-600">{err.importe}</p>}
                 {orden.totales !== null && pendiente <= 0 && <AvisoSinCobro resumen={resumenPagos} reingreso={!!orden.reingreso?.abierto} />}
                 {orden.totales !== null && pendiente > 0 && (
                     <div className="rounded-lg bg-gray-50 p-3">
                         <p className="text-sm text-gray-700">
                             Pendiente de esta orden:{' '}
                             <span className={`font-semibold ${pendiente > 0 ? 'text-red-600' : ''}`}>
-                                {moneda((orden.totales ?? SIN_TOTALES).pendiente)}
+                                {moneda((pendiente / 100).toFixed(2))}
                             </span>
                         </p>
                         {cobra ? (
@@ -641,7 +743,7 @@ export function ModalEntrega({ orden, opciones, onClose }: { orden: OrdenDetalle
                     <button type="button" onClick={onClose} className={botonSecundario}>
                         Cancelar
                     </button>
-                    <button type="submit" disabled={processing || !data.conformidad || !excedenteOk || (cobra && faltaLlegada(data.pagos, opciones.pide_llegada))} className={botonPrimario}>
+                    <button type="submit" disabled={processing || !data.conformidad || !excedenteOk || !cargoListo || !favorListo || (cobra && faltaLlegada(data.pagos, opciones.pide_llegada))} className={botonPrimario}>
                         {processing ? 'Guardando…' : 'Entregar equipo'}
                     </button>
                 </div>

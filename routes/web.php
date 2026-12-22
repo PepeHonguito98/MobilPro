@@ -14,6 +14,7 @@ use App\Http\Controllers\Panel\Ajustes\PreferenciasController;
 use App\Http\Controllers\Panel\Ajustes\SonidoController;
 use App\Http\Controllers\Panel\Avatar\AvatarController;
 use App\Http\Controllers\Panel\Chat\ChatController;
+use App\Http\Controllers\Panel\Clientes\AvisoIngresoController;
 use App\Http\Controllers\Panel\Clientes\ClienteBusquedaController;
 use App\Http\Controllers\Panel\Clientes\ClienteContactoController;
 use App\Http\Controllers\Panel\Clientes\ClienteController;
@@ -49,6 +50,7 @@ use App\Http\Controllers\Panel\Inventario\ColumnasInventarioController;
 use App\Http\Controllers\Panel\Inventario\EtiquetasCajasController;
 use App\Http\Controllers\Panel\Inventario\FaltanteController;
 use App\Http\Controllers\Panel\Inventario\FotoArticuloController;
+use App\Http\Controllers\Panel\Inventario\GarantiaProveedorController;
 use App\Http\Controllers\Panel\Inventario\ImportacionHerramientasController;
 use App\Http\Controllers\Panel\Inventario\InventarioController;
 use App\Http\Controllers\Panel\Inventario\PlanillaController;
@@ -69,6 +71,8 @@ use App\Http\Controllers\Panel\Ordenes\OrdenController;
 use App\Http\Controllers\Panel\Ordenes\OrdenCredencialController;
 use App\Http\Controllers\Panel\Ordenes\OrdenSeguimientoController;
 use App\Http\Controllers\Panel\Ordenes\PactadasController;
+use App\Http\Controllers\Panel\Ordenes\PrecioReparacionController;
+use App\Http\Controllers\Panel\Ordenes\PrestamoEquipoController;
 use App\Http\Controllers\Panel\Ordenes\SolicitudesController;
 use App\Http\Controllers\Panel\Ordenes\TableroController;
 use App\Http\Controllers\Panel\Ordenes\TrabajoTecnicoController;
@@ -217,6 +221,9 @@ Route::delete('/panel/inventario/{articulo}', [ArticuloInventarioController::cla
 // Faltantes para pedir al proveedor.
 Route::get('/panel/faltantes', [FaltanteController::class, 'index'])->can('inventario.ver')->name('panel.faltantes');
 Route::post('/panel/faltantes', [FaltanteController::class, 'store'])->can('inventario.ver')->name('panel.faltantes.store');
+// D2: repuestos devueltos al proveedor por garantía (apartar sale del stock); los gestiona quien gestiona faltantes.
+Route::post('/panel/garantias-proveedor', [GarantiaProveedorController::class, 'store'])->can('faltantes.gestionar')->name('panel.garantias_proveedor.store');
+Route::post('/panel/garantias-proveedor/{garantia}/resolver', [GarantiaProveedorController::class, 'resolver'])->whereNumber('garantia')->can('faltantes.gestionar')->name('panel.garantias_proveedor.resolver');
 Route::post('/panel/faltantes/marcar', [FaltanteController::class, 'marcar'])->can('faltantes.gestionar')->name('panel.faltantes.marcar');
 Route::patch('/panel/faltantes/{faltante}', [FaltanteController::class, 'update'])->whereNumber('faltante')->can('faltantes.gestionar')->name('panel.faltantes.update');
 Route::delete('/panel/faltantes/{faltante}', [FaltanteController::class, 'destroy'])->whereNumber('faltante')->can('faltantes.gestionar')->name('panel.faltantes.destroy');
@@ -238,6 +245,7 @@ Route::prefix('/panel/clini')->name('panel.clini.')->whereNumber('carga')->middl
 
 // Equipos para la venta (inventario comercial, independiente de los módulos).
 Route::get('/panel/equipos', [EquipoVentaController::class, 'index'])->can('equipos.ver')->name('panel.equipos.index');
+Route::get('/panel/equipos/mensaje', [EquipoVentaController::class, 'mensaje'])->can('equipos.ver')->name('panel.equipos.mensaje');
 Route::get('/panel/equipos/nuevo', [EquipoVentaController::class, 'create'])->can('equipos.editar')->name('panel.equipos.create');
 Route::post('/panel/equipos', [EquipoVentaController::class, 'store'])->can('equipos.editar')->name('panel.equipos.store');
 Route::get('/panel/equipos/{equipo}/editar', [EquipoVentaController::class, 'edit'])->can('equipos.editar')->name('panel.equipos.edit');
@@ -285,6 +293,10 @@ Route::get('/panel/clientes', [ClienteController::class, 'index'])->can('cliente
 Route::get('/panel/clientes/nuevo', [ClienteController::class, 'create'])->can('clientes.crear')->name('panel.clientes.create');
 Route::post('/panel/clientes', [ClienteController::class, 'store'])->can('clientes.crear')->name('panel.clientes.store');
 Route::get('/panel/clientes/{cliente}', [ClienteController::class, 'show'])->withTrashed()->can('clientes.ver')->name('panel.clientes.show');
+// K1: avisarle al cliente cuando entre mercadería o un equipo.
+Route::post('/panel/avisos-ingreso', [AvisoIngresoController::class, 'store'])->can('clientes.editar')->name('panel.avisos_ingreso.store');
+Route::post('/panel/avisos-ingreso/{aviso}/avisado', [AvisoIngresoController::class, 'avisado'])->whereNumber('aviso')->can('clientes.ver')->name('panel.avisos_ingreso.avisado');
+Route::post('/panel/avisos-ingreso/{aviso}/cancelar', [AvisoIngresoController::class, 'cancelar'])->whereNumber('aviso')->can('clientes.editar')->name('panel.avisos_ingreso.cancelar');
 Route::get('/panel/clientes/{cliente}/editar', [ClienteController::class, 'edit'])->can('clientes.editar')->name('panel.clientes.edit');
 Route::put('/panel/clientes/{cliente}', [ClienteController::class, 'update'])->can('clientes.editar')->name('panel.clientes.update');
 Route::delete('/panel/clientes/{cliente}', [ClienteController::class, 'destroy'])->can('clientes.eliminar')->name('panel.clientes.destroy');
@@ -314,6 +326,10 @@ foreach (['orden', 'venta', 'cotizacion', 'repuesto', 'adjunto'] as $parametro) 
 // Órdenes de reparación. Lo que cuelga de una orden (cotización, repuesto, foto) se comprueba
 // en el controlador contra la orden de la URL: uno de otra orden da 404.
 Route::get('/panel/ordenes', [OrdenController::class, 'index'])->can('ordenes.ver')->name('panel.ordenes.index');
+// O4: lista de precios estándar de reparaciones (la editan Programador y socios) y el precio sugerido en la recepción.
+Route::get('/panel/precios-reparacion', [PrecioReparacionController::class, 'index'])->can('inventario.valores')->name('panel.precios_reparacion.index');
+Route::post('/panel/precios-reparacion', [PrecioReparacionController::class, 'guardar'])->can('inventario.valores')->name('panel.precios_reparacion.guardar');
+Route::get('/panel/precios-reparacion/sugerencia', [PrecioReparacionController::class, 'sugerencia'])->can('ordenes.crear')->name('panel.precios_reparacion.sugerencia');
 Route::get('/panel/ordenes/nueva', [OrdenController::class, 'create'])->can('ordenes.crear')->name('panel.ordenes.create');
 Route::post('/panel/ordenes', [OrdenController::class, 'store'])->can('ordenes.crear')->name('panel.ordenes.store');
 // Etapa 15: vista previa (valida y reserva el número) y volver a corregir (lo libera).
@@ -364,6 +380,9 @@ Route::put('/panel/ordenes/{orden}/cotizaciones/{cotizacion}', [OrdenAccionContr
 Route::patch('/panel/ordenes/{orden}/cotizaciones/{cotizacion}/marcar', [OrdenAccionController::class, 'marcarCotizacion'])->can('cotizaciones.crear')->name('panel.ordenes.cotizaciones.marcar');
 Route::post('/panel/ordenes/{orden}/cotizaciones/{cotizacion}/decision', [OrdenAccionController::class, 'decidirCotizacion'])->can('cotizaciones.aprobar')->name('panel.ordenes.cotizaciones.decidir');
 Route::post('/panel/ordenes/{orden}/cotizaciones/{cotizacion}/version', [OrdenAccionController::class, 'nuevaVersion'])->can('cotizaciones.crear')->name('panel.ordenes.cotizaciones.version');
+// O3: equipo de «Equipos en venta» prestado al cliente mientras se repara el suyo (quien entrega equipos).
+Route::post('/panel/ordenes/{orden}/prestamos', [PrestamoEquipoController::class, 'store'])->can('ordenes.entregar')->name('panel.ordenes.prestamos.store');
+Route::post('/panel/ordenes/{orden}/prestamos/{prestamo}/devolver', [PrestamoEquipoController::class, 'devolver'])->whereNumber('prestamo')->can('ordenes.entregar')->name('panel.ordenes.prestamos.devolver');
 Route::post('/panel/ordenes/{orden}/repuestos', [OrdenAccionController::class, 'repuesto'])->can('ordenes.trabajar')->name('panel.ordenes.repuestos.store');
 Route::post('/panel/ordenes/{orden}/repuestos/guardar', [TrabajoTecnicoController::class, 'guardarRepuestos'])->can('ordenes.trabajar')->name('panel.ordenes.repuestos.guardar');
 Route::post('/panel/ordenes/{orden}/repuestos/{repuesto}/confirmar', [OrdenAccionController::class, 'confirmarRepuesto'])->can('ordenes.trabajar')->name('panel.ordenes.repuestos.confirmar');
@@ -444,10 +463,12 @@ Route::post('/panel/compras/ordenes', [OrdenCompraController::class, 'store'])->
 Route::get('/panel/compras/ordenes/{ordenCompra}', [OrdenCompraController::class, 'show'])->whereNumber('ordenCompra')->can('compras.registrar')->name('panel.compras.ordenes.show');
 Route::post('/panel/compras/ordenes/{ordenCompra}/cerrar', [OrdenCompraController::class, 'cerrar'])->whereNumber('ordenCompra')->can('compras.registrar')->name('panel.compras.ordenes.cerrar');
 Route::post('/panel/compras/ordenes/{ordenCompra}/anular', [OrdenCompraController::class, 'anular'])->whereNumber('ordenCompra')->can('compras.registrar')->name('panel.compras.ordenes.anular');
+Route::post('/panel/compras/ordenes/{ordenCompra}/items', [OrdenCompraController::class, 'agregarItem'])->whereNumber('ordenCompra')->can('compras.registrar')->name('panel.compras.ordenes.items.store');
 Route::post('/panel/ordenes/{orden}/pedir-repuesto', [OrdenCompraController::class, 'pedirDesdeOrden'])->whereNumber('orden')->can('ordenes.trabajar')->name('panel.ordenes.pedir_repuesto');
 Route::get('/panel/ventas', [VentaController::class, 'index'])->can('ventas.ver')->name('panel.ventas.index');
 Route::get('/panel/ventas/historial', [VentaController::class, 'historial'])->can('ventas.ver')->name('panel.ventas.historial');
 Route::get('/panel/ventas/nueva', [VentaController::class, 'create'])->can('ventas.crear')->name('panel.ventas.create');
+Route::post('/panel/ventas/articulos', [VentaController::class, 'articuloNuevo'])->can('ventas.crear')->name('panel.ventas.articulo_nuevo');
 Route::post('/panel/ventas', [VentaController::class, 'store'])->can('ventas.crear')->name('panel.ventas.store');
 // Aviso de costo mientras se arma la venta (JSON, solo lee).
 Route::post('/panel/ventas/margen', [VentaController::class, 'margen'])->can('ventas.crear')->name('panel.ventas.margen');

@@ -18,6 +18,8 @@ import { Campo, Modal, botonPrimario, botonSecundario, inputClase } from '@/comp
 import { ErroresForm } from '@/components/ordenes/comun';
 import BuscadorProducto from '@/components/operaciones/BuscadorProducto';
 import { soloImporte } from '@/lib/importe';
+import { opcionesCuenta } from '@/components/finanzas/LineasPago';
+import type { CuentaCobro } from '@/types/finanzas';
 import { moneda } from '@/types/clientes';
 import { centavos, desdeCentavos, importeDesdeEntrada } from '@/types/operaciones';
 import type { ProductoOpcion, VentaDetalle } from '@/types/operaciones';
@@ -29,6 +31,8 @@ type Props = {
     destinos: Record<string, string>;
     saldoCliente: string | null;
     puedeCambio: boolean;
+    /** D1: cuentas para elegir de cuál sale el reintegro (sin ellas, la por defecto del medio). */
+    cuentas?: CuentaCobro[];
     onClose: () => void;
 };
 
@@ -39,7 +43,7 @@ const PASOS = ['Productos', 'Estado', 'Compensación', 'Resumen'];
 const nuevoToken = () =>
     typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID().replace(/-/g, '').slice(0, 32) : `dev${Date.now()}${Math.random().toString(36).slice(2, 12)}`;
 
-export default function AsistenteDevolucion({ venta, medios, modalidades, destinos, saldoCliente, puedeCambio, onClose }: Props) {
+export default function AsistenteDevolucion({ venta, medios, modalidades, destinos, saldoCliente, puedeCambio, cuentas = [], onClose }: Props) {
     const conCliente = venta.cliente !== null;
     const primerMedio = Object.keys(medios)[0] ?? 'efectivo';
     const [paso, setPaso] = useState(0);
@@ -50,8 +54,10 @@ export default function AsistenteDevolucion({ venta, medios, modalidades, destin
         motivo: '',
         modalidad: conCliente ? 'saldo' : 'reintegro',
         medio: primerMedio,
+        cuenta_financiera_id: '',
         excedente: 'saldo',
         medio_excedente: primerMedio,
+        cuenta_excedente_id: '',
         items: venta.detalles.filter((d) => d.cantidad > d.cantidad_devuelta).map((d) => ({ detalle_id: d.id, cantidad: 0, destino: 'stock' })),
     });
     const err = errors as Record<string, string | undefined>;
@@ -126,6 +132,7 @@ export default function AsistenteDevolucion({ venta, medios, modalidades, destin
             motivo: d.motivo,
             modalidad: d.modalidad,
             medio: d.modalidad === 'reintegro' ? d.medio : null,
+            cuenta_financiera_id: d.modalidad === 'reintegro' ? d.cuenta_financiera_id || null : null,
             items: d.items.filter((i) => i.cantidad > 0),
             cambio:
                 d.modalidad === 'cambio'
@@ -134,6 +141,7 @@ export default function AsistenteDevolucion({ venta, medios, modalidades, destin
                           pagos: pagoDif > 0 ? [{ medio: pagoCambio.medio, importe: pagoCambio.importe }] : [],
                           excedente: conCliente ? d.excedente : 'reintegro',
                           medio_excedente: d.medio_excedente,
+                          cuenta_excedente_id: d.cuenta_excedente_id || null,
                       }
                     : null,
         }));
@@ -236,7 +244,17 @@ export default function AsistenteDevolucion({ venta, medios, modalidades, destin
                     {!conCliente && <p className="text-xs text-gray-500">Venta sin cliente: no hay cuenta donde dejar saldo a favor.</p>}
 
                     {data.modalidad === 'reintegro' && (
-                        <SelectMedio etiqueta="Se reintegra por" valor={data.medio} medios={medios} onChange={(v) => setData('medio', v)} error={err.medio} />
+                        <SelectMedio
+                            etiqueta="Se reintegra por"
+                            valor={data.medio}
+                            medios={medios}
+                            onChange={(v) => setData((d) => ({ ...d, medio: v, cuenta_financiera_id: '' }))}
+                            error={err.medio}
+                            cuentas={cuentas}
+                            cuenta={data.cuenta_financiera_id}
+                            onCuenta={(v) => setData('cuenta_financiera_id', v)}
+                            errorCuenta={err.cuenta_financiera_id}
+                        />
                     )}
 
                     {data.modalidad === 'cambio' && (
@@ -333,8 +351,12 @@ export default function AsistenteDevolucion({ venta, medios, modalidades, destin
                                             etiqueta="El excedente se reintegra por"
                                             valor={data.medio_excedente}
                                             medios={medios}
-                                            onChange={(v) => setData('medio_excedente', v)}
+                                            onChange={(v) => setData((d) => ({ ...d, medio_excedente: v, cuenta_excedente_id: '' }))}
                                             error={err.medio_excedente}
+                                            cuentas={cuentas}
+                                            cuenta={data.cuenta_excedente_id}
+                                            onCuenta={(v) => setData('cuenta_excedente_id', v)}
+                                            errorCuenta={err['cambio.cuenta_excedente_id']}
                                         />
                                     )}
                                 </div>
@@ -386,16 +408,51 @@ export default function AsistenteDevolucion({ venta, medios, modalidades, destin
     );
 }
 
-function SelectMedio({ etiqueta, valor, medios, onChange, error }: { etiqueta: string; valor: string; medios: Record<string, string>; onChange: (v: string) => void; error?: string }) {
+function SelectMedio({
+    etiqueta,
+    valor,
+    medios,
+    onChange,
+    error,
+    cuentas,
+    cuenta = '',
+    onCuenta,
+    errorCuenta,
+}: {
+    etiqueta: string;
+    valor: string;
+    medios: Record<string, string>;
+    onChange: (v: string) => void;
+    error?: string;
+    /** D1: con cuentas del medio, se elige también de cuál sale el dinero. */
+    cuentas?: CuentaCobro[];
+    cuenta?: string;
+    onCuenta?: (v: string) => void;
+    errorCuenta?: string;
+}) {
+    const delMedio = onCuenta ? opcionesCuenta(cuentas, valor) : [];
     return (
-        <Campo label={etiqueta} error={error}>
-            <select value={valor} onChange={(e) => onChange(e.target.value)} className={inputClase}>
-                {Object.entries(medios).map(([v, t]) => (
-                    <option key={v} value={v}>
-                        {t}
-                    </option>
-                ))}
-            </select>
-        </Campo>
+        <div className="grid gap-3 sm:grid-cols-2">
+            <Campo label={etiqueta} error={error}>
+                <select value={valor} onChange={(e) => onChange(e.target.value)} className={inputClase}>
+                    {Object.entries(medios).map(([v, t]) => (
+                        <option key={v} value={v}>
+                            {t}
+                        </option>
+                    ))}
+                </select>
+            </Campo>
+            {delMedio.length > 0 && onCuenta && (
+                <Campo label="Sale de la cuenta" error={errorCuenta}>
+                    <select value={cuenta} onChange={(e) => onCuenta(e.target.value)} className={inputClase}>
+                        {delMedio.map((o) => (
+                            <option key={o.valor} value={o.valor}>
+                                {o.texto}
+                            </option>
+                        ))}
+                    </select>
+                </Campo>
+            )}
+        </div>
     );
 }

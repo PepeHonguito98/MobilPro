@@ -484,6 +484,11 @@ export type OrdenDetalle = OrdenFila & {
     entrega: Entrega | null;
     transiciones: { estado: string; texto: string; bloqueo: string | null }[];
     entregable: boolean;
+    /** O3: equipos de «Equipos en venta» prestados al cliente de esta orden (más reciente primero). */
+    prestamos?: {
+        disponible: boolean;
+        lista: { id: number; equipo: string; equipo_id: number; estado: 'prestado' | 'devuelto'; nota: string | null; nota_devolucion: string | null; prestado: string | null; devuelto: string | null }[];
+    };
     /** Reingresos por garantía de esta misma orden (más reciente primero). */
     reingresos?: ReingresoOrden[];
     reingreso?: {

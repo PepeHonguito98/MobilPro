@@ -127,8 +127,8 @@ function e16bSinRastros(TestResponse $r, string $donde): void
 
 // ------------------------------------------------------------------ Capacidades
 
-test('precios del inventario: socio, vendedor y admin; importes de las órdenes: también el técnico', function () {
-    foreach (['admin' => [true, true], 'socio' => [true, true], 'vendedor' => [true, true], 'tecnico' => [false, true], 'asistente' => [false, false]] as $quien => [$precios, $importes]) {
+test('precios del inventario: socio, vendedor, admin y técnico; importes de las órdenes: también el técnico', function () {
+    foreach (['admin' => [true, true], 'socio' => [true, true], 'vendedor' => [true, true], 'tecnico' => [true, true], 'asistente' => [false, false]] as $quien => [$precios, $importes]) {
         $u = $this->{$quien}->fresh();
         expect($u->can('inventario.precios'))->toBe($precios, "{$quien} inventario.precios")
             ->and($u->can('ordenes.importes'))->toBe($importes, "{$quien} ordenes.importes");
@@ -137,29 +137,22 @@ test('precios del inventario: socio, vendedor y admin; importes de las órdenes:
 
 // ------------------------------------------------------------------ Inventario y equipos
 
-test('el técnico consulta inventario y equipos sin recibir precios, ni columna ni orden por precio', function () {
-    $r = e16bComo($this->tecnico)->get(route('panel.inventario', ['orden' => 'precio', 'dir' => 'desc']))->assertOk()
+test('el técnico ve los precios de venta del inventario, los equipos y el buscador, pero no los costos (I1)', function () {
+    e16bComo($this->tecnico)->get(route('panel.inventario', ['orden' => 'precio', 'dir' => 'desc']))->assertOk()
         ->assertInertia(fn (Assert $p) => $p->component('Inventario/Index')
-            ->where('ver_precios', false)
-            ->where('filtros.orden', 'marca')
-            ->where('articulos.data.0.precio', null)
-            ->where('articulos.data.0.stock', 5) // la información técnica y de stock se mantiene
-            ->where('columnas.visibles', fn ($v) => ! collect($v)->contains('precio'))
-            ->where('columnas.disponibles', fn ($d) => ! collect($d)->pluck('clave')->contains('precio')));
-    e16bSinRastros($r, 'inventario técnico');
+            ->where('ver_precios', true)
+            ->where('filtros.orden', 'precio')
+            ->where('articulos.data.0.precio', 25321)
+            ->missing('articulos.data.0.costo')
+            // Costo y ganancia: en el menú figuran bloqueadas y no se muestran.
+            ->where('columnas.visibles', fn ($v) => ! collect($v)->contains('costo')));
 
-    $r = e16bComo($this->tecnico)->get(route('panel.equipos.index', ['orden' => 'precio']))->assertOk()
-        ->assertInertia(fn (Assert $p) => $p->component('Equipos/Index')
-            ->where('ver_precios', false)
-            ->where('equipos.data.0.precio', null)
-            ->where('preferencias.columnas.disponibles', fn ($d) => ! collect($d)->pluck('clave')->contains('precio')));
-    e16bSinRastros($r, 'equipos técnico');
+    e16bComo($this->tecnico)->get(route('panel.equipos.index'))->assertOk()
+        ->assertInertia(fn (Assert $p) => $p->component('Equipos/Index')->where('ver_precios', true)->where('equipos.data.0.precio', 643210)
+            ->missing('equipos.data.0.costo'));
 
-    // Buscador de productos (JSON): stock sí, precio no.
-    $r = e16bComo($this->tecnico)->getJson(route('panel.buscar.productos', ['q' => 'a13']))->assertOk()
-        ->assertJsonPath('0.precio', null)->assertJsonPath('0.ver_precio', false);
-    expect(collect($r->json())->pluck('stock')->filter()->isNotEmpty())->toBeTrue();
-    e16bSinRastros($r, 'buscador técnico');
+    e16bComo($this->tecnico)->getJson(route('panel.buscar.productos', ['q' => 'a13', 'tipo' => 'articulo']))->assertOk()
+        ->assertJsonPath('0.precio', '25321.00')->assertJsonPath('0.ver_precio', true);
 });
 
 test('el asistente sigue sin acceso a inventario, equipos ni buscador de productos', function () {

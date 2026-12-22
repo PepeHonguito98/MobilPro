@@ -44,11 +44,14 @@ final class AltaArticulo
     /**
      * Alta rápida (compra con un retiro): el artículo nace con stock 0 (el ingreso lo hace la compra, con su
      * movimiento) y con su modelo principal y compatibilidades; los proveedores se cargan después desde Inventario.
+     *
+     * Desde una venta (V1) nace con las unidades que hay en el local: queda como «Carga inicial de stock», igual que
+     * en el alta normal (RegistroStockManual).
      */
-    public static function crearRapido(ArticuloInventarioRequest $request): ArticuloInventario
+    public static function crearRapido(ArticuloInventarioRequest $request, int $stock = 0): ArticuloInventario
     {
-        return DB::transaction(function () use ($request) {
-            $articulo = ArticuloInventario::create(['stock' => 0, 'en_camino' => 0] + self::datos($request));
+        return DB::transaction(function () use ($request, $stock) {
+            $articulo = ArticuloInventario::create(['stock' => $stock, 'en_camino' => 0] + self::datos($request));
             $principal = $request->validated('dispositivo_principal_id');
             $articulo->guardarCompatibilidades($principal !== null ? (int) $principal : null, $request->validated('dispositivos', []));
             AsignadorCodigos::asignarSiCorresponde($articulo);

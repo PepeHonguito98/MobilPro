@@ -30,10 +30,11 @@
  * con el botón "Editar" que lleva al formulario de edición existente.
  */
 import { Link, router, useForm, usePage } from '@inertiajs/react';
-import { ClipboardCheck, Pencil } from 'lucide-react';
+import { ClipboardCheck, PackageX, Pencil } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { route } from 'ziggy-js';
 import { botonPrimario, botonSecundario, Campo, inputClase, inputFiltro, Modal } from '@/components/clientes/ui';
+import { ModalApartar } from '@/components/inventario/GarantiasProveedor';
 import CeldaConteo from '@/components/inventario/CeldaConteo';
 import type { ResultadoConteo } from '@/components/inventario/CeldaConteo';
 import CeldaEditable from '@/components/inventario/CeldaEditable';
@@ -167,7 +168,7 @@ const ORDENES: { valor: string; texto: string }[] = [
 const CODIGOS_RESUMEN = 4;
 
 /** Complemento P01: etiqueta de la categoría (los módulos, la de siempre, no la llevan). */
-const CATEGORIA_CORTA: Record<string, string> = { glass: 'Glass', bateria: 'Batería', subplaca: 'Subplaca', tapa: 'Tapa' };
+const CATEGORIA_CORTA: Record<string, string> = { glass: 'Glass', bateria: 'Batería', subplaca: 'Subplaca', tapa: 'Tapa', refaccionado: 'Refaccionado' };
 
 function CategoriaInsignia({ categoria }: { categoria?: string | null }) {
     if (!categoria || !CATEGORIA_CORTA[categoria]) return null;
@@ -322,6 +323,7 @@ export default function Index({ articulos, marcas, filtros, columnas, categorias
     const { url, props } = usePage();
     const puede = usePuede();
     const puedeEditar = puede('inventario.editar');
+    const [apartandoGarantia, setApartandoGarantia] = useState(false);
     // Etapa 16B: sin "inventario.precios" Laravel no envía precios; tampoco se ofrece ordenar por precio.
     const verPrecios = puede('inventario.precios');
     // Costo y ganancia: solo con «inventario.costos» (Laravel tampoco envía los datos sin ella).
@@ -542,6 +544,12 @@ export default function Index({ articulos, marcas, filtros, columnas, categorias
                                     <ClipboardCheck className="size-4" aria-hidden="true" /> Recuento
                                 </button>
                             )}
+                            {puede('faltantes.gestionar') && (
+                                <button type="button" onClick={() => setApartandoGarantia(true)} className={botonSecundario}>
+                                    <PackageX className="size-4" aria-hidden="true" /> Garantía al proveedor
+                                </button>
+                            )}
+                            {apartandoGarantia && <ModalApartar proveedores={[]} onClose={() => setApartandoGarantia(false)} />}
                             <SelectorVista modo={modo} onCambiar={setModo} />
                             {planilla && <PlanillaClientes planilla={planilla} />}
                             <MenuInventario

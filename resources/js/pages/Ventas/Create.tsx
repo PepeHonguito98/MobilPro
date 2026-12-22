@@ -405,21 +405,34 @@ export default function Create({ medios, cuentas_cobro = [], pide_llegada = fals
                                 placeholder={esPedido ? 'Buscar el artículo que pide (aunque no haya stock)…' : undefined}
                             />
                         )}
-                        {esPedido && altaRapida && (
+                        {altaRapida && (
                             <div className="mt-2">
+                                {/* V1: en una venta, el artículo está en el local pero nunca se cargó: nace con sus unidades. */}
                                 <AltaRapida
-                                    url={route('panel.pedidos.articulo_nuevo')}
+                                    url={route(esPedido ? 'panel.pedidos.articulo_nuevo' : 'panel.ventas.articulo_nuevo')}
                                     marcas={marcas}
                                     categorias={categorias}
+                                    conStock={!esPedido}
                                     onCancelar={() => setAltaRapida(false)}
                                     onCreado={(a) => {
                                         setAltaRapida(false);
-                                        agregar({ clave: `articulo:${a.id}`, tipo: 'articulo', id: a.id, nombre: a.nombre, detalle: '', precio: null, ver_precio: true, stock: 0, disponible: false, aviso: null });
+                                        agregar({
+                                            clave: `articulo:${a.id}`,
+                                            tipo: 'articulo',
+                                            id: a.id,
+                                            nombre: a.nombre,
+                                            detalle: '',
+                                            precio: esPedido ? null : (a.precio ?? null),
+                                            ver_precio: true,
+                                            stock: esPedido ? 0 : (a.stock ?? 0),
+                                            disponible: !esPedido && (a.stock ?? 0) > 0,
+                                            aviso: null,
+                                        });
                                     }}
                                 />
                             </div>
                         )}
-                        {esPedido && !altaRapida && (
+                        {!altaRapida && (
                             <button type="button" onClick={() => setAltaRapida(true)} className="mt-2 text-xs font-medium text-brand-600 underline">
                                 + No está en el inventario: crear el artículo
                             </button>

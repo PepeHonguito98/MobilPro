@@ -5,6 +5,7 @@
 use App\Models\Divisa;
 use App\Models\GastoCategoria;
 use App\Models\User;
+use App\Support\Clientes\CuentaCorriente;
 use App\Support\Finanzas\Contabilidad;
 use App\Support\Finanzas\Divisas;
 use App\Support\Finanzas\Tesoreria;
@@ -58,7 +59,7 @@ test('los saldos en divisa se convierten al valor actual de Divisas y se recalcu
         ->and($p['tendencia']['saldo'])->toBe('487500.00')
         ->and(collect($p['tendencia']['dias'])->last()['saldo'])->toBe('487500.00');
 
-    Divisas::cotizar(Divisa::query()->sole(), '2000', now()->toDateString(), null, $this->admin);
+    Divisas::cotizar(Divisa::query()->sole(), '2000', now(CuentaCorriente::ZONA)->toDateString(), null, $this->admin);
     expect(gdiProps('panel.finanzas.balances')['tendencia']['saldo'])->toBe('510000.00');
 });
 

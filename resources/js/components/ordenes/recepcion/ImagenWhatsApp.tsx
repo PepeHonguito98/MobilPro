@@ -49,12 +49,14 @@ export function enlaceChat(whatsapp: string | null, texto = ''): string {
 }
 
 export function mensajeWhatsApp(o: OrdenParaCliente, negocio: Negocio): string {
+    // V2: con emojis, como los comprobantes de ventas y pedidos.
     const lineas = [
-        `Hola${o.cliente ? ` ${o.cliente.split(' ')[0]}` : ''}, te escribimos de ${negocio.nombre}.`,
-        `Recibimos tu equipo ${o.equipo}. Orden N.º ${o.numero}.`,
-        o.entrega ? `Entrega estimada: ${o.entrega}.` : null,
-        o.precio ? `Precio: ${o.precio}.` : null,
-        'Te adjuntamos el comprobante. Guardá el número de orden para consultar el estado.',
+        `👋 Hola${o.cliente ? ` ${o.cliente.split(' ')[0]}` : ''}, te escribimos de ${negocio.nombre}.`,
+        `📱 Recibimos tu equipo ${o.equipo}.`,
+        `🧾 Orden N.º *${o.numero}*`,
+        o.entrega ? `📅 Entrega estimada: ${o.entrega}.` : null,
+        o.precio ? `💰 Precio: ${o.precio}.` : null,
+        '📌 Te adjuntamos el comprobante. Guardá el número de orden para consultar el estado.',
     ];
     return lineas.filter(Boolean).join('\n');
 }

@@ -85,8 +85,9 @@ test('la matriz de roles es la acordada y deniega por defecto', function () {
         ->not->toContain('compras.registrar', 'inventario.recuento', 'inventario.valores', 'inventario.costos', 'inventario.editar', 'inventario.eliminar', 'modulos.apartar', 'ajustes.negocio', 'ajustes.sistema', 'ventas.anular', 'cuentas.anular', 'usuarios.administrar');
 
     $tecnico = Permisos::ROLES['tecnico'][2];
-    expect($tecnico)->toContain('ordenes.ver', 'ordenes.trabajar', 'ordenes.importes', 'cotizaciones.crear', 'cotizaciones.aprobar')
-        ->not->toContain('inventario.precios', 'inventario.contar', 'ordenes.entregar', 'inventario.eliminar', 'modulos.apartar', 'faltantes.gestionar', 'ventas.ver', 'ventas.crear', 'ordenes.cobrar', 'cuentas.ver', 'usuarios.administrar', 'clientes.ver', 'compras.registrar');
+    // I1 (21/12/2026): el técnico ve los precios de venta del inventario; costos, no.
+    expect($tecnico)->toContain('ordenes.ver', 'ordenes.trabajar', 'ordenes.importes', 'cotizaciones.crear', 'cotizaciones.aprobar', 'inventario.precios')
+        ->not->toContain('inventario.costos', 'inventario.contar', 'ordenes.entregar', 'inventario.eliminar', 'modulos.apartar', 'faltantes.gestionar', 'ventas.ver', 'ventas.crear', 'ordenes.cobrar', 'cuentas.ver', 'usuarios.administrar', 'clientes.ver', 'compras.registrar');
 
     $asistente = Permisos::ROLES['asistente'][2];
     expect($asistente)->toContain('clientes.crear', 'ordenes.crear', 'ordenes.entregar')

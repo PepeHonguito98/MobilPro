@@ -132,7 +132,7 @@ test('Clini: la compra confirmada deja el precio de venta de cada renglón en es
         ->and(sp2Vinculo($this->provB))->toBe(['precio' => '17500.00', 'costo' => '8000.00']);
 });
 
-test('el listado del inventario trae el stock y los precios por proveedor; el técnico no ve precios ni costos', function () {
+test('el listado del inventario trae el stock y los precios por proveedor; el técnico ve precios pero no costos', function () {
     Stock::mover($this->modulo, 4, 'ingreso_mercaderia', null, $this->admin, 'Compra', proveedor: $this->provA->id);
     Stock::mover($this->modulo, 2, 'ingreso_mercaderia', null, $this->admin, 'Compra', proveedor: $this->provB->id);
 
@@ -146,7 +146,8 @@ test('el listado del inventario trae el stock y los precios por proveedor; el t�
         ->and($socio[1])->toMatchArray(['nombre' => 'PROV B', 'preferido' => false, 'stock' => 2, 'precio' => '18000.00']);
 
     $tecnico = $fila($this->tecnico);
-    expect($tecnico[0])->not->toHaveKey('precio')->not->toHaveKey('costo')
+    // I1 (21/12/2026): el técnico ve el precio de venta; el costo, no.
+    expect($tecnico[0])->toMatchArray(['precio' => '15000.00'])->not->toHaveKey('costo')
         ->and($tecnico[0]['stock'])->toBe(4);
 });
 

@@ -20,6 +20,7 @@ use App\Support\Finanzas\Transferencias;
 use App\Support\Inventario\AltaArticulo;
 use App\Support\Inventario\Stock;
 use App\Support\Tesoreria\Cuentas;
+use App\Support\Ventas\ComprobanteParaEnviar;
 use App\Support\Ventas\Pedidos;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -128,6 +129,8 @@ class PedidoController extends Controller
         $usuario = $request->user();
 
         return Inertia::render('Ventas/Pedido', [
+            // V2: comprobante para mandarle al cliente (texto con emojis e imagen).
+            'para_enviar' => ComprobanteParaEnviar::dePedido($pedido),
             'pedido' => [
                 'id' => $pedido->id, 'numero' => $pedido->numero, 'fecha' => $pedido->fecha->format('d/m/Y H:i'),
                 'estado' => $pedido->estado, 'estado_texto' => Pedido::ESTADOS[$pedido->estado] ?? $pedido->estado, 'situacion' => Pedidos::situacion($pedido),

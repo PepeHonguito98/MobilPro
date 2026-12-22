@@ -21,6 +21,7 @@ import Cotizaciones from '@/components/ordenes/Cotizaciones';
 import { EditorTipos, PanelCredencial } from '@/components/ordenes/CredencialOrden';
 import { Dato, Tarjeta } from '@/components/ordenes/comun';
 import { Entrega, Pagos } from '@/components/ordenes/PagosEntrega';
+import { PrestamoEquipo } from '@/components/ordenes/PrestamoEquipo';
 import { ControlCalidad, Diagnostico, ESTADOS_REPUESTOS, Fotos, Reparacion, Repuestos } from '@/components/ordenes/Taller';
 import CostosOrden from '@/components/ordenes/CostosOrden';
 import { Autorizacion, DiagnosticoPrecio, OrdenLista, seVeOrdenLista } from '@/components/ordenes/FlujoSimple';
@@ -87,6 +88,7 @@ function pestañaDe(seccion: string, simple = false): Pestaña | null {
 export default function Show({ orden, opciones, ahora, hoy, negocio, estrellas = null }: Props) {
     const [cambiandoEstado, setCambiandoEstado] = useState(false);
     const [whatsapp, setWhatsapp] = useState(false);
+    const [editandoDatos, setEditandoDatos] = useState(false);
     const cerrada = ['entregado', 'cancelado'].includes(orden.estado);
     const r = orden.recepcion;
     // Etapa 16A: cada bloque queda de solo lectura sin la capacidad que lo modifica.
@@ -229,6 +231,8 @@ export default function Show({ orden, opciones, ahora, hoy, negocio, estrellas =
                     trabaja={trabaja}
                     onCambiarEstado={puedeCambiarEstado ? () => setCambiandoEstado(true) : null}
                     onConfirmarModelo={() => irA('equipo')}
+                    onIr={irA}
+                    onEditarDatos={cerrada || !puede('ordenes.editar') ? null : () => setEditandoDatos(true)}
                     acciones={
                         <>
                             <a
@@ -245,7 +249,16 @@ export default function Show({ orden, opciones, ahora, hoy, negocio, estrellas =
                             </button>
                         </>
                     }
-                    cambiarDatos={<DatosEditables orden={orden} opciones={opciones} cerrada={cerrada || !puede('ordenes.editar')} compacto />}
+                    cambiarDatos={
+                        <DatosEditables
+                            orden={orden}
+                            opciones={opciones}
+                            cerrada={cerrada || !puede('ordenes.editar')}
+                            compacto
+                            abierto={editandoDatos}
+                            onAbierto={setEditandoDatos}
+                        />
+                    }
                 />
             )}
             {p01 && negocio.terminos_url && (
@@ -484,6 +497,7 @@ export default function Show({ orden, opciones, ahora, hoy, negocio, estrellas =
                     <>
                         <Pagos orden={orden} opciones={opciones} />
                         {orden.costos && avanzado && <CostosOrden ordenId={orden.id} costos={orden.costos} />}
+                        <PrestamoEquipo orden={orden} />
                         <Entrega orden={orden} opciones={opciones} />
                     </>
                 )}
@@ -566,14 +580,21 @@ function DatosEditables({
     opciones,
     cerrada,
     compacto = false,
+    abierto: abiertoExterno,
+    onAbierto,
 }: {
     orden: OrdenDetalle;
     opciones: OpcionesOrden;
     cerrada: boolean;
     /** P01d: técnico y fecha ya se ven en la cabecera de trabajo; acá solo queda el botón para cambiarlos. */
     compacto?: boolean;
+    /** O1: abierto desde el técnico o la fecha de la cabecera. */
+    abierto?: boolean;
+    onAbierto?: (abierto: boolean) => void;
 }) {
-    const [abierto, setAbierto] = useState(false);
+    const [abiertoPropio, setAbiertoPropio] = useState(false);
+    const abierto = abiertoExterno ?? abiertoPropio;
+    const setAbierto = onAbierto ?? setAbiertoPropio;
     // Etapa 17A: el técnico lo cambia quien tiene «ordenes.asignar», y solo entre técnicos activos.
     const puedeAsignar = usePuede()('ordenes.asignar');
     const { data, setData, patch, transform, processing, errors } = useForm({

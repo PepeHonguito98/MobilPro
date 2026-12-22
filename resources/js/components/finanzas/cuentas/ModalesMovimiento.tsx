@@ -58,6 +58,14 @@ export function ModalTransferir({ cuentas, divisas, onClose }: { cuentas: (Op & 
         cantidad_destino: '',
         observaciones: '',
     });
+    // «Hacia» nunca ofrece la cuenta de origen; si se elige como origen la que estaba de destino, el destino pasa a otra.
+    const destinos = cuentas.filter((c) => c.valor !== f.data.cuenta_origen_id);
+    const elegirOrigen = (valor: string) =>
+        f.setData((d) => ({
+            ...d,
+            cuenta_origen_id: valor,
+            cuenta_destino_id: d.cuenta_destino_id === valor ? (cuentas.find((c) => c.valor !== valor)?.valor ?? '') : d.cuenta_destino_id,
+        }));
     const origen = cuentas.find((c) => c.valor === f.data.cuenta_origen_id)?.moneda ?? 'ARS';
     const destino = cuentas.find((c) => c.valor === f.data.cuenta_destino_id)?.moneda ?? 'ARS';
     const mismaMoneda = origen === destino;
@@ -77,13 +85,13 @@ export function ModalTransferir({ cuentas, divisas, onClose }: { cuentas: (Op & 
             <div className="space-y-3">
                 <div className="grid gap-3 sm:grid-cols-2">
                     <Campo label="Desde" error={f.errors.cuenta_origen_id}>
-                        <select value={f.data.cuenta_origen_id} onChange={(e) => f.setData('cuenta_origen_id', e.target.value)} className={inputClase}>
+                        <select value={f.data.cuenta_origen_id} onChange={(e) => elegirOrigen(e.target.value)} className={inputClase}>
                             <Opciones opciones={cuentas} />
                         </select>
                     </Campo>
                     <Campo label="Hacia" error={f.errors.cuenta_destino_id}>
                         <select value={f.data.cuenta_destino_id} onChange={(e) => f.setData('cuenta_destino_id', e.target.value)} className={inputClase}>
-                            <Opciones opciones={cuentas} />
+                            <Opciones opciones={destinos} />
                         </select>
                     </Campo>
                 </div>

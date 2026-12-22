@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Panel\Ventas;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\ArticuloInventarioRequest;
 use App\Models\ArticuloInventario;
 use App\Models\Cliente;
 use App\Models\ClienteMovimiento;
@@ -33,8 +34,12 @@ use App\Support\Esquema\Pedidos as EsquemaPedidos;
 use App\Support\Finanzas\Margen;
 use App\Support\Finanzas\Transferencias;
 use App\Support\Impuestos\Desglose;
+use App\Support\Inventario\AltaArticulo;
+use App\Support\Inventario\NombreArticulo;
+use App\Support\Inventario\Stock;
 use App\Support\Permisos\VistaPreviaRol;
 use App\Support\Tesoreria\Cuentas;
+use App\Support\Ventas\ComprobanteParaEnviar;
 use App\Support\Ventas\Devoluciones;
 use App\Support\Ventas\HistorialVentas;
 use App\Support\Ventas\RegistroVentas;
@@ -119,6 +124,23 @@ class VentaController extends Controller
         ]);
     }
 
+    /**
+     * V1: artículo que está en el local pero nunca se cargó. Se crea desde la venta con las unidades que hay y su
+     * precio, y vuelve listo para agregarse al carrito.
+     */
+    public function articuloNuevo(ArticuloInventarioRequest $request): JsonResponse
+    {
+        $stock = (int) $request->validated('stock');
+        if ($stock < 1) {
+            throw ValidationException::withMessages(['stock' => 'Indicá cuántas unidades hay en el local (al menos 1).']);
+        }
+        $a = AltaArticulo::crearRapido($request, $stock)->fresh();
+        $precio = $a->getRawOriginal('precio_venta');
+
+        return response()->json(['id' => $a->id, 'nombre' => Stock::nombre($a), 'stock' => (int) $a->stock,
+            'precio' => $precio === null ? null : Dinero::normalizar((string) $precio)]);
+    }
+
     public function create(Request $request): Response
     {
         $cliente = $request->integer('cliente') ? Cliente::query()->select('clientes.*')->conCuenta()->find($request->integer('cliente')) : null;
@@ -137,7 +159,8 @@ class VentaController extends Controller
             'modo_inicial' => EsquemaPedidos::migrada() && $request->query('modo') === 'pedido' ? 'pedido' : 'venta',
             // Pedido: lo que falta puede ir a la lista de compras (abierta o a una orden de compra en curso).
             'lista_compras' => EsquemaOrdenesCompra::listaCompras() ? ['en_curso' => OrdenesCompra::enCurso()] : null,
-            'marcas' => EsquemaPedidos::migrada() ? Marca::query()->orderBy('nombre')->get(['id', 'nombre']) : [],
+            // Para crear un artículo que no está en el inventario (venta o pedido).
+            'marcas' => Marca::query()->orderBy('nombre')->get(['id', 'nombre']),
             // Complemento P01: categorías del inventario para el selector y la opción «Otro» (null sin la migración).
             'categorias' => P01Complemento::migrada() ? ArticuloInventario::CATEGORIAS : null,
             'cliente' => $cliente ? [
@@ -263,6 +286,8 @@ class VentaController extends Controller
         $venta->load(['cliente', 'usuario:id,name', 'anuladaPor:id,name', 'detalles', 'pagos.usuario:id,name', 'devoluciones.detalles', 'devoluciones.usuario:id,name']);
 
         return Inertia::render('Ventas/Show', [
+            // V2: comprobante para mandarle al cliente (texto con emojis e imagen).
+            'para_enviar' => ComprobanteParaEnviar::deVenta($venta),
             'venta' => self::fila($venta) + [
                 'subtotal' => Dinero::normalizar($venta->getRawOriginal('subtotal')),
                 'descuento' => Dinero::normalizar($venta->getRawOriginal('descuento')),
@@ -426,6 +451,8 @@ class VentaController extends Controller
             'items.*.cantidad' => ['required', 'integer', 'min:0', 'max:999'],
             'items.*.destino' => ['required', Rule::in(array_keys(Devoluciones::DESTINOS))],
             'medio' => ['nullable', Rule::in(MedioPago::claves())],
+            // D1: de qué cuenta sale el reintegro (vacío = la por defecto del medio).
+            'cuenta_financiera_id' => ['nullable', 'integer'],
             'cambio' => ['nullable', 'array', 'required_if:modalidad,cambio'],
             'cambio.lineas' => ['required_with:cambio', 'array', 'min:1', 'max:60'],
             'cambio.lineas.*.tipo' => ['required', Rule::in(['articulo', 'equipo'])],
@@ -441,6 +468,7 @@ class VentaController extends Controller
             'cambio.pagos.*.cuenta_financiera_id' => ['nullable', 'integer'],
             'cambio.excedente' => ['nullable', Rule::in(['saldo', 'reintegro'])],
             'cambio.medio_excedente' => ['nullable', Rule::in(MedioPago::claves())],
+            'cambio.cuenta_excedente_id' => ['nullable', 'integer'],
         ], [
             'motivo.required' => 'Indicá el motivo de la devolución.',
             'cambio.required_if' => 'Elegí los productos que se lleva a cambio.',
@@ -469,12 +497,16 @@ class VentaController extends Controller
     {
         abort_unless(VentaDevolucion::query()->whereKey($item->devolucion_id)->where('venta_id', $venta->id)->exists(), 404);
         $datos = $request->validate([
-            'resultado' => ['required', Rule::in(['stock', 'descartado'])],
+            'resultado' => ['required', Rule::in(['stock', 'descartado', 'proveedor'])],
             'resolucion' => ['required', 'string', 'min:3', 'max:255'],
         ], ['resolucion.required' => 'Contá qué se revisó.']);
         Devoluciones::resolverItem($item, $datos['resultado'], $datos['resolucion'], $request->user());
 
-        return back()->with('success', $datos['resultado'] === 'stock' ? 'El producto volvió al stock.' : 'El producto quedó descartado.');
+        return back()->with('success', match ($datos['resultado']) {
+            'stock' => 'El producto volvió al stock.',
+            'proveedor' => 'El producto quedó para devolver al proveedor (se ve en Faltantes).',
+            default => 'El producto quedó descartado.',
+        });
     }
 
     /**
@@ -499,7 +531,8 @@ class VentaController extends Controller
                 'detalles' => $venta->detalles->map(fn (VentaDetalle $d) => [
                     'id' => $d->id,
                     'tipo' => $d->producto_tipo,
-                    'descripcion' => $d->descripcion,
+                    // El nombre guardado puede terminar en « · PROVEEDOR»: el cliente no lo ve.
+                    'descripcion' => NombreArticulo::sinProveedor((string) $d->descripcion),
                     'condicion' => $d->condicion,
                     'cantidad' => $d->cantidad,
                     'cantidad_devuelta' => $d->cantidad_devuelta,

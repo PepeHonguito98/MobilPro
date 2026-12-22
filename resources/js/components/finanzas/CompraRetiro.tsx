@@ -247,6 +247,7 @@ export function AltaRapida({
     marcas,
     categorias,
     inicial,
+    conStock = false,
     onCreado,
     onCancelar,
 }: {
@@ -256,7 +257,9 @@ export function AltaRapida({
     categorias: Record<string, string> | null;
     /** Lo que ya se sabe del artículo (Clini). */
     inicial?: { nombre?: string | null; categoria?: string | null };
-    onCreado: (a: { id: number; nombre: string }) => void;
+    /** V1 (venta): pide las unidades que hay en el local; el artículo nace con ese stock. */
+    conStock?: boolean;
+    onCreado: (a: { id: number; nombre: string; stock?: number; precio?: string | null }) => void;
     onCancelar: () => void;
 }) {
     const [listaMarcas, setListaMarcas] = useState(marcas);
@@ -265,27 +268,28 @@ export function AltaRapida({
     const [marca, setMarca] = useState<MarcaOpcion | null>(null);
     const [modelo, setModelo] = useState<DispositivoOpcion | null>(null);
     const [precio, setPrecio] = useState('');
+    const [unidades, setUnidades] = useState('1');
     const [errores, setErrores] = useState<Record<string, string>>({});
     const [guardando, setGuardando] = useState(false);
     const libre = CATEGORIAS_LIBRES.includes(categoria);
 
     const crear = async () => {
         setGuardando(true);
-        const r = await enviarJson<{ id: number; nombre: string; errors?: Record<string, string[]> }>(url, 'POST', {
+        const r = await enviarJson<{ id: number; nombre: string; stock?: number; precio?: string | null; errors?: Record<string, string[]> }>(url, 'POST', {
             ...(categorias ? { categoria } : {}),
             nombre: libre ? nombre : null,
             marca_id: libre ? null : (marca?.id ?? null),
             dispositivo_principal_id: libre ? null : (modelo?.id ?? null),
             dispositivos: [],
             precio_venta: precio.replace(',', '.') || '0',
-            stock: 0,
+            stock: conStock ? Number(unidades) || 0 : 0,
             stock_minimo: 0,
             en_camino: 0,
             activo: true,
         });
         setGuardando(false);
         if (r.ok) {
-            onCreado({ id: r.datos.id, nombre: r.datos.nombre });
+            onCreado({ id: r.datos.id, nombre: r.datos.nombre, stock: r.datos.stock, precio: r.datos.precio });
             return;
         }
         setErrores(Object.fromEntries(Object.entries(r.datos.errors ?? {}).map(([k, v]) => [k, v[0]])));
@@ -331,9 +335,16 @@ export function AltaRapida({
                     <SelectorModelo marca={marca} valor={modelo} onChange={setModelo} error={errores.dispositivo_principal_id} />
                 </div>
             )}
-            <Campo label="Precio de venta" error={errores.precio_venta}>
-                <input inputMode="decimal" value={precio} onChange={(e) => setPrecio(soloImporte(e.target.value))} className={inputClase} placeholder="0 = a definir" />
-            </Campo>
+            <div className={conStock ? 'grid gap-2 sm:grid-cols-2' : ''}>
+                <Campo label="Precio de venta" error={errores.precio_venta}>
+                    <input inputMode="decimal" value={precio} onChange={(e) => setPrecio(soloImporte(e.target.value))} className={inputClase} placeholder="0 = a definir" />
+                </Campo>
+                {conStock && (
+                    <Campo label="Unidades en el local" error={errores.stock}>
+                        <input type="number" min={1} value={unidades} onChange={(e) => setUnidades(e.target.value)} className={inputClase} />
+                    </Campo>
+                )}
+            </div>
             <div className="flex justify-end gap-2">
                 <button type="button" onClick={onCancelar} className={botonSecundario}>
                     Volver a buscar

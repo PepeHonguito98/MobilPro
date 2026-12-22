@@ -173,6 +173,83 @@ final class Retiros
         return $salida;
     }
 
+    /**
+     * Complemento de un retiro pendiente (C2, decisión del propietario de diciembre de 2026): al volver de comprar se
+     * gastó más de lo que se llevó y la diferencia salió de otro lado. Cada parte es una salida más del mismo retiro:
+     * - «cuenta»: otra plata en efectivo (la caja sin cuenta o una cuenta de efectivo, también «Efectivo desconocido»);
+     * - «socio»: la puso un socio de su bolsillo, como aporte o para devolverle (Bolsillo). Entra y sale por la cuenta
+     *   interna, que queda en cero; el aporte lleva la operación de esa salida para revertirse junto con ella.
+     * El importe del retiro sube en lo agregado; después se cargan las compras como siempre.
+     *
+     * @param  list<array{tipo?: string, cuenta_financiera_id?: int|string|null, socio_id?: int|string|null, modo?: ?string, importe?: ?string}>  $extras
+     *
+     * @throws ValidationException
+     */
+    public static function complementar(RetiroCaja $retiro, array $extras, User $u, string $campo = 'extras'): void
+    {
+        self::exigirMigrada();
+        $partes = [];
+        $vistas = [];
+        foreach (array_values($extras) as $i => $e) {
+            $importe = Dinero::desdeEntrada($e['importe'] ?? null);
+            if ($importe === null || ! Dinero::esPositivo($importe)) {
+                throw ValidationException::withMessages(["{$campo}.{$i}.importe" => 'Indicá cuánto se puso (mayor que cero).']);
+            }
+            if (($e['tipo'] ?? '') === 'socio') {
+                if (! array_key_exists((string) ($e['modo'] ?? ''), Bolsillo::MODOS)) {
+                    throw ValidationException::withMessages(["{$campo}.{$i}.modo" => 'Elegí si es un aporte o plata para devolverle.']);
+                }
+                $partes[] = ['socio' => (int) ($e['socio_id'] ?? 0), 'modo' => (string) $e['modo'], 'importe' => $importe];
+
+                continue;
+            }
+            $id = $e['cuenta_financiera_id'] ?? null;
+            $cuenta = null;
+            if ($id !== null && $id !== '') {
+                $cuenta = CuentaFinanciera::query()->where('activa', true)->find((int) $id);
+                if ($cuenta === null || $cuenta->medio !== Jornadas::EFECTIVO || Cuentas::enDivisa($cuenta) || $cuenta->id === Bolsillo::id()) {
+                    throw ValidationException::withMessages(["{$campo}.{$i}.cuenta_financiera_id" => 'Elegí una cuenta de efectivo en pesos.']);
+                }
+            }
+            $clave = $cuenta?->id ?? 'caja';
+            if (isset($vistas[$clave])) {
+                throw ValidationException::withMessages(["{$campo}.{$i}.cuenta_financiera_id" => 'Cada cuenta va una sola vez.']);
+            }
+            $vistas[$clave] = true;
+            $partes[] = ['cuenta' => $cuenta, 'importe' => $importe];
+        }
+        if ($partes === []) {
+            return;
+        }
+
+        DB::transaction(function () use ($retiro, $partes, $u) {
+            $r = RetiroCaja::query()->lockForUpdate()->findOrFail($retiro->id);
+            if ($r->estado() !== 'pendiente') {
+                throw ValidationException::withMessages(['extras' => 'El retiro ya no está pendiente: no se le agrega plata.']);
+            }
+            $quien = $r->responsable?->name ?? $u->name;
+            $total = '0.00';
+            foreach ($partes as $p) {
+                if (isset($p['socio'])) {
+                    $interna = Bolsillo::interna($u);
+                    $op = Caja::nuevaOperacion();
+                    Bolsillo::poner($p['socio'], $p['modo'], $interna->id, $p['importe'], "Plata puesta para las compras del retiro #{$r->id}", $u, $op);
+                    Caja::registrar(['tipo' => 'retiro_personal', 'importe' => $p['importe'], 'origen' => $r, 'medio' => $interna->medio,
+                        'cuenta_financiera_id' => $interna->id, 'operacion' => $op,
+                        'concepto' => Str::limit("Complemento del retiro #{$r->id} ({$quien}): plata de un socio", 197)], $u);
+                } else {
+                    Caja::registrar(['tipo' => 'retiro_personal', 'importe' => $p['importe'], 'origen' => $r, 'medio' => Jornadas::EFECTIVO]
+                        + ($p['cuenta'] !== null ? ['cuenta_financiera_id' => $p['cuenta']->id] : [])
+                        + ['concepto' => Str::limit("Complemento del retiro #{$r->id} ({$quien})".($p['cuenta'] !== null ? " desde {$p['cuenta']->nombre}" : ''), 197)], $u);
+                }
+                $total = Dinero::sumar($total, $p['importe']);
+            }
+            $r->forceFill(['importe' => Dinero::sumar(Dinero::normalizar($r->getRawOriginal('importe')), $total)])->save();
+            RegistroActividad::registrar('caja', 'retiro_complementado', 'info',
+                "Retiro #{$r->id}: se agregaron ".Dinero::formatear($total).' de otras partes', ['usuario' => $u, 'sujeto' => $r]);
+        });
+    }
+
     /** Anula un retiro sin rendir: sus salidas de caja se revierten. */
     public static function anular(RetiroCaja $retiro, string $motivo, User $u): void
     {
@@ -197,6 +274,12 @@ final class Retiros
             foreach ($otras as $salida) {
                 if (! $salida->reversion()->exists()) {
                     Caja::revertir($salida, "Anulación del retiro: {$motivo}", $u);
+                }
+                // Complemento puesto por un socio: su entrada a la cuenta interna también se anula.
+                if ($salida->operacion !== null) {
+                    foreach (CajaMovimiento::query()->where('operacion', $salida->operacion)->where('tipo', 'aporte')->pluck('id') as $aporte) {
+                        Bolsillo::revertir((int) $aporte, "Anulación del retiro: {$motivo}", $u);
+                    }
                 }
             }
             $r->forceFill(['anulado_at' => now(), 'anulado_por' => $u->id, 'anulacion_motivo' => Str::limit($motivo, 250, '')])->save();

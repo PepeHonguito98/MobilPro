@@ -21,6 +21,7 @@ import type { Inicial, Recordado } from '@/components/ordenes/recepcion/recordad
 import { OpcionesAvanzadas } from '@/components/ordenes/recepcion/OpcionesAvanzadas';
 import { SeccionFalla } from '@/components/ordenes/recepcion/SeccionFalla';
 import { SeccionPrecio } from '@/components/ordenes/recepcion/SeccionPrecio';
+import type { PrecioSugerido } from '@/components/ordenes/recepcion/SeccionPrecio';
 import { VistaPrevia } from '@/components/ordenes/recepcion/VistaPrevia';
 import { enviarJson } from '@/lib/http';
 import { normalizarImporte } from '@/lib/importe';
@@ -360,6 +361,30 @@ export function Formulario({ opciones, ahora, inicial }: { opciones: OpcionesRec
     const marca = (ancla: string, extra = '') =>
         `scroll-mt-28 rounded-lg transition-shadow ${pendientes.includes(ancla) ? 'ring-2 ring-red-400 ring-offset-4 ring-offset-white' : ''} ${extra}`;
     const campos: CamposRecepcion = { opciones, data, cambiar: setData, poner, clearErrors, err, marca };
+
+    // O4: precio de lista de los tipos de trabajo elegidos (del modelo o general), según la categoría del cliente.
+    const [sugerido, setSugerido] = useState<PrecioSugerido | null>(null);
+    const clavesSugerencia = `${data.tipos_trabajo.join(',')}|${data.dispositivo_id ?? ''}|${data.categoria_cliente}`;
+    useEffect(() => {
+        if (!verImportes || data.tipos_trabajo.length === 0 || !data.categoria_cliente) {
+            setSugerido(null);
+            return;
+        }
+        let vigente = true;
+        const url = route('panel.precios_reparacion.sugerencia', {
+            tipos: data.tipos_trabajo,
+            categoria: data.categoria_cliente,
+            ...(data.dispositivo_id ? { dispositivo_id: data.dispositivo_id } : {}),
+        });
+        fetch(url, { credentials: 'same-origin', headers: { Accept: 'application/json' } })
+            .then((r) => (r.ok ? (r.json() as Promise<{ sugerido: PrecioSugerido | null }>) : { sugerido: null }))
+            .then((r) => vigente && setSugerido(r.sugerido))
+            .catch(() => vigente && setSugerido(null));
+        return () => {
+            vigente = false;
+        };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [clavesSugerencia, verImportes]);
     const textoPrecio = precioTexto(data.precio_modalidad, data.precio_desde, data.precio_hasta);
 
     return (
@@ -516,6 +541,7 @@ export function Formulario({ opciones, ahora, inicial }: { opciones: OpcionesRec
                     abierto={masPrecio}
                     onAbrir={setMasPrecio}
                     onIrA={irA}
+                    sugerido={sugerido}
                 />
             )}
 

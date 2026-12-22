@@ -157,9 +157,10 @@ final class Permisos
             'caja.retirar', 'caja.cerrar', 'faltantes.gestionar', 'inventario.contar',
         ]],
         // Decisión del propietario (diciembre de 2026): el técnico ve los importes de la orden, cotiza y registra la
-        // respuesta del cliente. No cobra, no entrega y no ve precios del inventario.
+        // respuesta del cliente. No cobra ni entrega. Desde el 21/12/2026 ve los precios de venta del inventario (I1);
+        // costos y ganancia, no.
         'tecnico' => ['Técnico', 'Diagnóstico, cotización, reparación, repuestos y pruebas.', [
-            'ordenes.ver', 'ordenes.importes', 'cotizaciones.crear', 'cotizaciones.aprobar', 'ordenes.trabajar', 'ordenes.tomar', 'ordenes.control_calidad', 'ordenes.solicitar_cambio', 'inventario.ver', 'equipos.ver', 'catalogo.ver',
+            'ordenes.ver', 'ordenes.importes', 'cotizaciones.crear', 'cotizaciones.aprobar', 'ordenes.trabajar', 'ordenes.tomar', 'ordenes.control_calidad', 'ordenes.solicitar_cambio', 'inventario.ver', 'inventario.precios', 'equipos.ver', 'catalogo.ver',
         ]],
         'asistente' => ['Asistente', 'Recepción de equipos, clientes y entregas (sin cobros); toma órdenes disponibles.', [
             'clientes.ver', 'clientes.crear', 'clientes.editar',

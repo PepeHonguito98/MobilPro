@@ -73,6 +73,8 @@ class CuentasController extends Controller
             'deudas_socios' => collect(Bolsillo::deudas())->map(fn (string $importe, int $id) => ['id' => $id, 'nombre' => (string) Socio::query()->whereKey($id)->value('nombre'), 'importe' => $importe])->values(),
             // Lo que los clientes tienen a favor (su billetera): plata de ellos, no se le agrega ni se transfiere.
             'a_favor_clientes' => Billetera::aFavorDeClientes(),
+            // En qué cuentas está esa plata, por los últimos cobros de cada cliente (solo para marcarlas).
+            'a_favor_cuentas' => Billetera::repartoPorCuentas(),
             'usuarios_socio' => $migrada ? self::usuariosParaSocio() : [],
             'cuentas_cargo' => $opciones(CuentaContable::query()->where('imputable', true)->where('activa', true)->whereIn('tipo', ['egreso', 'activo', 'pasivo'])
                 ->where('codigo', 'not like', '1.1%')->orderBy('codigo')->get(['id', 'codigo', 'nombre'])->map(fn ($c) => ['id' => $c->id, 'texto' => "{$c->codigo} · {$c->nombre}"]), 'id', 'texto'),

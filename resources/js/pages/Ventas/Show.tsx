@@ -15,6 +15,8 @@ import AvisoMargen from '@/components/finanzas/AvisoMargen';
 import { cuentaElegida, DatosTransferencia, opcionesCuenta } from '@/components/finanzas/LineasPago';
 import { faltaLlegada, ListaTransferencias, LlegadaTransferencia, MEDIO_TRANSFERENCIA } from '@/components/finanzas/LlegadaTransferencia';
 import type { Llegada } from '@/components/finanzas/LlegadaTransferencia';
+import EnviarComprobante from '@/components/ventas/EnviarComprobante';
+import type { ComprobanteParaEnviar } from '@/components/ventas/EnviarComprobante';
 import type { CuentaCobro } from '@/types/finanzas';
 import AdminLayout from '@/layouts/AdminLayout';
 import { usePuede } from '@/lib/permisos';
@@ -36,6 +38,8 @@ type Props = {
     destinos?: Record<string, string>;
     saldo_cliente?: string | null;
     puede_cambio?: boolean;
+    /** V2: comprobante para mandarle al cliente (texto con emojis e imagen). */
+    para_enviar?: ComprobanteParaEnviar;
 };
 
 export default function Show({
@@ -48,7 +52,9 @@ export default function Show({
     destinos = {},
     saldo_cliente = null,
     puede_cambio = false,
+    para_enviar,
 }: Props) {
+    const [enviando, setEnviando] = useState(false);
     const [resolviendo, setResolviendo] = useState<{ id: number; descripcion: string | null } | null>(null);
     const [modal, setModal] = useState<'pago' | 'devolucion' | 'anular' | null>(null);
     const anulada = venta.estado === 'anulada';
@@ -100,6 +106,14 @@ export default function Show({
                             <a href={route('panel.ventas.comprobante', venta.id)} target="_blank" rel="noreferrer" className={botonSecundario}>
                                 Comprobante
                             </a>
+                            {para_enviar && (
+                                <>
+                                    <button type="button" onClick={() => setEnviando(true)} className={botonSecundario}>
+                                        Enviar comprobante
+                                    </button>
+                                    <EnviarComprobante abierto={enviando} onClose={() => setEnviando(false)} comprobante={para_enviar} />
+                                </>
+                            )}
                             {!anulada && (
                                 <>
                                     {pendiente > 0 && puede('ventas.cobrar') && (
@@ -355,6 +369,7 @@ export default function Show({
                         destinos={destinos}
                         saldoCliente={saldo_cliente}
                         puedeCambio={puede_cambio}
+                        cuentas={cuentas_cobro}
                         onClose={() => setModal(null)}
                     />
                 ) : (
@@ -547,6 +562,7 @@ function ModalResolverItem({ ventaId, item, onClose }: { ventaId: number; item: 
                     {[
                         ['stock', 'Vuelve al stock'],
                         ['descartado', 'Se descarta (no vuelve al stock)'],
+                        ['proveedor', 'Va al proveedor por garantía'],
                     ].map(([v, t]) => (
                         <label
                             key={v}

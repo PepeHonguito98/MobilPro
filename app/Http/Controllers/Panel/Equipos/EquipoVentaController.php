@@ -8,6 +8,7 @@ use App\Models\EquipoVenta;
 use App\Models\Marca;
 use App\Support\Catalogo\Normalizador;
 use App\Support\Demo\FotosDemo;
+use App\Support\Equipos\MensajeDisponibles;
 use App\Support\Equipos\PreferenciasEquipos;
 use App\Support\Equipos\ValoresEquipo;
 use App\Support\Finanzas\Costos;
@@ -15,6 +16,7 @@ use App\Support\Inventario\ClasificacionInventario;
 use App\Support\Inventario\NombreArticulo;
 use App\Support\Inventario\RetornoInventario;
 use App\Support\Inventario\ValoresArticulo;
+use App\Support\Ordenes\PrestamosEquipo;
 use App\Support\Permisos\DatosEconomicos;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -100,7 +102,9 @@ class EquipoVentaController extends Controller
             ->paginate($filtros['por_pagina'])
             ->withQueryString();
         $costos = $verCostos ? Costos::actuales('equipo', $equipos->getCollection()->pluck('id')->all()) : [];
-        $equipos = $equipos->through(fn (EquipoVenta $e) => $this->fila($e, $verPrecios)
+        // O3: los prestados al cliente de una orden (salieron del stock hasta que vuelvan).
+        $prestados = PrestamosEquipo::prestadosPorEquipo();
+        $equipos = $equipos->through(fn (EquipoVenta $e) => $this->fila($e, $verPrecios) + ['prestado' => $prestados[$e->id] ?? null]
             + ($verCostos ? ValoresArticulo::ganancia($e->getRawOriginal('precio_venta'), $costos[$e->id] ?? null) : []));
 
         return Inertia::render('Equipos/Index', [
@@ -201,6 +205,14 @@ class EquipoVentaController extends Controller
     }
 
     /** Una fila del listado (y de su ficha). */
+    /** I3: mensaje con los equipos disponibles y su precio, para copiar o mandar por WhatsApp (solo quien ve precios). */
+    public function mensaje(Request $request): JsonResponse
+    {
+        abort_unless(DatosEconomicos::mostrarPrecios($request->user()), 403);
+
+        return response()->json(['texto' => MensajeDisponibles::texto()]);
+    }
+
     private function fila(EquipoVenta $e, bool $verPrecios = false): array
     {
         $marca = $e->dispositivo->marca->nombre;

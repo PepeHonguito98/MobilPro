@@ -5,8 +5,10 @@ namespace App\Http\Controllers\Panel\Inventario;
 use App\Http\Controllers\Controller;
 use App\Models\Faltante;
 use App\Support\Demo\Entorno;
+use App\Support\Esquema\GarantiasProveedor as GarantiasEsquema;
 use App\Support\Esquema\MejorasOrdenes;
 use App\Support\Inventario\Faltantes;
+use App\Support\Inventario\GarantiasProveedor;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Attributes\Controllers\Middleware;
@@ -25,6 +27,9 @@ class FaltanteController extends Controller
             'disponible' => MejorasOrdenes::migrada(),
             ...(MejorasOrdenes::migrada() ? Faltantes::paraMostrar() : ['abiertos' => [], 'cerrados' => [], 'sugeridos' => [], 'proveedores' => []]),
             'demo' => Entorno::dePrueba(),
+            // D2: repuestos para devolver al proveedor por garantía.
+            'garantias' => GarantiasProveedor::paraMostrar(),
+            'garantias_disponible' => GarantiasEsquema::migrada(),
         ]);
     }
 

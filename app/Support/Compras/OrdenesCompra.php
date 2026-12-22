@@ -213,6 +213,19 @@ final class OrdenesCompra
     }
 
     /**
+     * C1: algo que no estaba en la lista se suma a una orden de compra en curso (se pidió de más o se compró de más al
+     * volver). Se anota como renglón y pasa a esa orden en el mismo paso; al cerrar se marca como cualquier otro.
+     *
+     * @param  array{articulo_inventario_id?: ?int, descripcion?: ?string, cantidad?: ?int, proveedor_id?: ?int, nota?: ?string}  $datos
+     */
+    public static function agregarAEnCurso(OrdenCompra $ordenCompra, array $datos, User $usuario): OrdenCompraItem
+    {
+        Esquema::exigir();
+
+        return DB::transaction(fn () => self::sumarAEnCurso(self::agregar($datos, $usuario), $ordenCompra->id, $usuario));
+    }
+
+    /**
      * Pone en curso la lista abierta: la toma quien sale a comprar (él mismo o a quien se la mandan por WhatsApp).
      * Con «efectivo», le registra un retiro de caja por ese importe.
      *
@@ -306,7 +319,7 @@ final class OrdenesCompra
     /**
      * Cierra la orden de compra al volver.
      *
-     * @param  array{pago: string, vuelto?: ?string, pagos?: list<array<string, mixed>>,
+     * @param  array{pago: string, vuelto?: ?string, pagos?: list<array<string, mixed>>, extras?: list<array<string, mixed>>,
      *     items: array<int|string, array{resultado: string, articulo_inventario_id?: ?int, cantidad?: ?int, costo_unitario?: ?string,
      *     precio_venta?: ?string, proveedor_id?: ?int, destino?: ?string}>}  $datos
      */
@@ -346,6 +359,17 @@ final class OrdenesCompra
                 $comprados[] = [$item, self::lineaComprada($item, $d, $pago, "items.{$item->id}")];
             }
 
+            // C2: con efectivo, lo que se gastó de más pudo salir de otras cuentas o del bolsillo de un socio.
+            $extras = $pago === 'retiro' && $comprados !== [] ? array_values($datos['extras'] ?? []) : [];
+            if ($extras !== []) {
+                if (! $usuario->can('caja.retirar')) {
+                    throw ValidationException::withMessages(['extras' => 'No tenés permiso para registrar salidas de plata: pedíselo a quien pueda.']);
+                }
+                if ($oc->retiro_caja_id === null) {
+                    throw ValidationException::withMessages(['extras' => 'Esta orden de compra no se llevó efectivo de la caja: pagala desde cuentas.']);
+                }
+                Retiros::complementar(RetiroCaja::findOrFail($oc->retiro_caja_id), $extras, $usuario);
+            }
             if ($comprados !== []) {
                 $pago === 'retiro'
                     ? self::pagarConRetiro($oc, $comprados, $datos['vuelto'] ?? null, $usuario)

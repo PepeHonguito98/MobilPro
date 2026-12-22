@@ -210,11 +210,12 @@ export const navGrupos: NavGrupo[] = [
                 activoConsulta: { clasificacion: ["insumos", "accesorios", "otros"] },
             },
             {
-                label: "Servicios",
-                route: "panel",
+                // O4: lista de precios estándar de reparaciones (Programador y socios), en el lugar de «Servicios».
+                label: "Precios de reparación",
+                route: "panel.precios_reparacion.index",
                 icon: <Wrench className="size-6" />,
                 inertia: true,
-                proximamente: true,
+                capacidad: "inventario.valores",
             },
             {
                 // Lo que hay que pedirle a cada proveedor.

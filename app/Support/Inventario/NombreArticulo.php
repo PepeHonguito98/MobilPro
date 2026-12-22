@@ -4,6 +4,7 @@ namespace App\Support\Inventario;
 
 use App\Models\ArticuloInventario;
 use App\Models\Dispositivo;
+use App\Models\Proveedor;
 
 /**
  * Arma el nombre visible de un artículo (módulo) a partir del CATÁLOGO de dispositivos:
@@ -114,6 +115,21 @@ class NombreArticulo
         $nombre = trim($nombre.' '.implode(' ', $n['extras']));
 
         return $n['proveedor'] ? "{$nombre} · {$n['proveedor']}" : $nombre;
+    }
+
+    /**
+     * El nombre de un artículo lleva su proveedor preferido al final («Módulo A15 OLED · Proveedor X») y así queda guardado
+     * en ventas y pedidos. Para lo que ve el cliente (V2, K1) se quita.
+     */
+    public static function sinProveedor(string $nombre): string
+    {
+        foreach (Proveedor::query()->pluck('nombre')->filter() as $proveedor) {
+            if (str_ends_with($nombre, " · {$proveedor}")) {
+                return mb_substr($nombre, 0, mb_strlen($nombre) - mb_strlen(" · {$proveedor}"));
+            }
+        }
+
+        return $nombre;
     }
 
     /** "Redmi Note 8" ya empieza con "REDMI"; "Galaxy A13" no empieza con "SAMSUNG"; "IPHONE 8" ya dice APPLE. */

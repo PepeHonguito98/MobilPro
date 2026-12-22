@@ -4,6 +4,7 @@ import type { CamposRecepcion } from '@/components/ordenes/recepcion/datos';
 import { Bloque, Desplegable, Importe, Opcion } from '@/components/ordenes/recepcion/piezas';
 import { importe } from '@/components/ordenes/recepcion/precio';
 import { soloImporte } from '@/lib/importe';
+import { moneda } from '@/types/clientes';
 
 type Props = {
     campos: CamposRecepcion;
@@ -15,9 +16,13 @@ type Props = {
     abierto: boolean;
     onAbrir: (abierto: boolean) => void;
     onIrA: (ancla: string) => void;
+    /** O4: precio de la lista de reparaciones para los tipos de trabajo elegidos (null = sin precio de lista). */
+    sugerido?: PrecioSugerido | null;
 };
 
-export function SeccionPrecio({ campos, puedeCobrar, tipoOrden, onTipoOrden, texto, abierto, onAbrir, onIrA }: Props) {
+export type PrecioSugerido = { total: string; detalle: { tipo: string; precio: string; del_modelo: boolean }[]; sin_precio: string[] };
+
+export function SeccionPrecio({ campos, puedeCobrar, tipoOrden, onTipoOrden, texto, abierto, onAbrir, onIrA, sugerido = null }: Props) {
     const { opciones, data, cambiar, poner, clearErrors, err, marca } = campos;
 
     return (
@@ -42,6 +47,32 @@ export function SeccionPrecio({ campos, puedeCobrar, tipoOrden, onTipoOrden, tex
                     />
                 )}
             </div>
+            {sugerido && (
+                <div className="mt-2 rounded-lg border border-brand-200 bg-brand-50/40 px-3 py-2 text-sm">
+                    <p className="text-gray-800">
+                        Precio de lista: <span className="font-semibold">{moneda(sugerido.total)}</span>
+                        {sugerido.detalle.length > 1 && (
+                            <span className="text-gray-600"> ({sugerido.detalle.map((d) => `${d.tipo} ${moneda(d.precio)}`).join(' + ')})</span>
+                        )}
+                        {sugerido.detalle.some((d) => d.del_modelo) && <span className="text-gray-500"> · precio de este modelo</span>}
+                        {(data.precio_modalidad !== 'fijo' || data.precio_desde !== sugerido.total.replace('.', ',').replace(/,00$/, '')) && (
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    cambiar((d) => ({ ...d, precio_desde: sugerido.total.replace('.', ',').replace(/,00$/, ''), precio_modalidad: 'fijo' }));
+                                    clearErrors('precio_desde');
+                                }}
+                                className="ml-2 font-medium text-brand-700 underline"
+                            >
+                                Usar
+                            </button>
+                        )}
+                    </p>
+                    {sugerido.sin_precio.length > 0 && (
+                        <p className="text-xs text-amber-800">Sin precio de lista: {sugerido.sin_precio.join(', ')} (no está sumado).</p>
+                    )}
+                </div>
+            )}
             <p className="mt-2 text-sm font-semibold text-gray-800">
                 {tipoOrden === 'autorizada' || data.precio_modalidad === 'fijo' ? 'Reparación autorizada' : 'Diagnóstico y cotización'}
                 <span className="ml-1 font-normal text-gray-500">

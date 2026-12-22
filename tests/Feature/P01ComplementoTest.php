@@ -50,7 +50,7 @@ function pcEnReparacion($quien): OrdenReparacion
 test('categorías: los artículos existentes quedan como módulos y se crean glass, baterías, subplacas y tapas en la misma tabla', function () {
     $viejo = ArticuloInventario::create(['marca' => 'SAMSUNG', 'modelo' => 'A10', 'precio_venta' => 1, 'stock' => 1, 'activo' => true]);
     expect($viejo->fresh()->categoria)->toBe('modulo')
-        ->and(array_keys(ArticuloInventario::CATEGORIAS))->toBe(['modulo', 'glass', 'bateria', 'subplaca', 'tapa', 'insumo', 'accesorio', 'otro']);
+        ->and(array_keys(ArticuloInventario::CATEGORIAS))->toBe(['modulo', 'glass', 'bateria', 'subplaca', 'tapa', 'refaccionado', 'insumo', 'accesorio', 'otro']);
 
     $samsung = Marca::obtenerOCrear('SAMSUNG');
     $a13 = Dispositivo::create(['marca_id' => $samsung->id, 'modelo' => 'A13']);

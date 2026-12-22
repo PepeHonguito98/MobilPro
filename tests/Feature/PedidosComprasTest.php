@@ -257,3 +257,42 @@ test('«Sin venta»: lista los pedidos abiertos y los cancelados (no los entrega
         ->where('pedidos.data.1.numero', $cancelado->numero)->where('pedidos.data.1.dias', 5)
         ->where('pedidos.data.1.motivo', 'Consiguió en otro lado'));
 });
+
+// ------------------------------------------------------------------ V2: comprobante para mandarle al cliente
+
+test('el pedido y su venta traen el comprobante para enviar, con emojis, importes y sin datos internos', function () {
+    $pedido = pycPedido($this->vendedor);
+
+    $c = pycComo($this->vendedor)->get(route('panel.pedidos.show', $pedido))->assertOk()->inertiaProps('para_enviar');
+    expect($c['numero'])->toBe($pedido->numero)
+        ->and($c['texto'])->toContain("📦 *Pedido {$pedido->numero}*")->toContain('💰 *Total: ')->toContain('34.000')
+        ->toContain('💵 Seña: ')->toContain('20.000')->toContain('⏳ Falta pagar: ')->toContain('14.000')
+        ->not->toContain($this->vendedor->name)
+        ->and($c['totales'])->toBe([
+            ['etiqueta' => 'Total', 'importe' => '34000.00', 'destacado' => true],
+            ['etiqueta' => 'Seña', 'importe' => '20000.00', 'destacado' => false],
+            ['etiqueta' => 'Falta pagar', 'importe' => '14000.00', 'destacado' => false],
+        ]);
+
+    pycComprar($this->socio, $pedido)->assertSessionHasNoErrors();
+    pycComo($this->vendedor)->post(route('panel.pedidos.entregar', $pedido), ['pagos' => [['medio' => 'efectivo', 'importe' => '14000']]])->assertSessionHasNoErrors();
+    $venta = $pedido->fresh()->venta;
+
+    $v = pycComo($this->vendedor)->get(route('panel.ventas.show', $venta))->assertOk()->inertiaProps('para_enviar');
+    expect($v['texto'])->toContain("🧾 *Comprobante de venta {$venta->numero}*")->toContain('💰 *Total: ')->toContain('34.000')
+        ->toContain('• 1 × MOTOROLA G54 OLED — ')
+        // El proveedor (parte del nombre guardado del artículo) no se le muestra al cliente.
+        ->not->toContain('Falta pagar')->not->toContain('Otro Proveedor')
+        ->and($v['cliente'])->toBe($this->cliente->nombreCompleto());
+});
+
+test('el comprobante impreso de la venta tampoco muestra el proveedor del artículo', function () {
+    $pedido = pycPedido($this->vendedor);
+    pycComprar($this->socio, $pedido)->assertSessionHasNoErrors();
+    pycComo($this->vendedor)->post(route('panel.pedidos.entregar', $pedido), ['pagos' => [['medio' => 'efectivo', 'importe' => '14000']]])->assertSessionHasNoErrors();
+    $venta = $pedido->fresh()->venta;
+    expect($venta->detalles()->sole()->descripcion)->toContain(' · ');
+
+    $detalle = pycComo($this->socio)->get(route('panel.ventas.comprobante', $venta))->assertOk()->inertiaProps('venta.detalles.0');
+    expect($detalle['descripcion'])->toBe('MOTOROLA G54 OLED');
+});
