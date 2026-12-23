@@ -30,7 +30,7 @@
  * con el botón "Editar" que lleva al formulario de edición existente.
  */
 import { Link, router, useForm, usePage } from '@inertiajs/react';
-import { ClipboardCheck, PackageX, Pencil } from 'lucide-react';
+import { ClipboardCheck, FileSpreadsheet, PackageX, Pencil, Printer } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { route } from 'ziggy-js';
 import { botonPrimario, botonSecundario, Campo, inputClase, inputFiltro, Modal } from '@/components/clientes/ui';
@@ -73,6 +73,8 @@ type Filtros = {
     /** Repuestos (predeterminada), insumos, accesorios u otros. */
     clasificacion?: Exclude<Clasificacion['clave'], 'equipos'>;
     compatibilidad: '' | 'sin';
+    /** Id del proveedor cargado en el artículo (preferido o no); '' = todos. */
+    proveedor?: string;
     /** Recuento abierto: solo los sin contar o los contados ('' = todos). */
     recuento?: '' | 'pendiente' | 'contado';
     orden: 'marca' | 'modelo' | 'precio' | 'stock' | 'caja';
@@ -90,6 +92,8 @@ type Props = {
         total: number;
     };
     marcas: string[];
+    /** Proveedores con artículos cargados (filtro «Proveedor»). */
+    proveedores?: { id: number; nombre: string }[];
     filtros: Filtros;
     /** Complemento P01: módulos, hojas de glass, baterías, subplacas, tapas (null sin la migración). */
     categorias?: Record<string, string> | null;
@@ -246,12 +250,12 @@ function ModalEliminarRecuento({ recuento, onClose }: { recuento: RecuentoAbiert
     );
 }
 
-export default function Index({ articulos, marcas, filtros, columnas, categorias = null, clasificaciones = [], recuentos = null, totales = null, planilla = null, puede_valores = false, puede_contar = false, cajas = null }: Props) {
+export default function Index({ articulos, marcas, proveedores = [], filtros, columnas, categorias = null, clasificaciones = [], recuentos = null, totales = null, planilla = null, puede_valores = false, puede_contar = false, cajas = null }: Props) {
     const clasificacion = filtros.clasificacion ?? 'repuestos';
     const nombreClasificacion = clasificaciones.find((c) => c.clave === clasificacion)?.texto ?? 'Repuestos';
     const [buscar, setBuscar] = useState(filtros.buscar);
 
-    const filtrosActivos = [filtros.marca, filtros.estado, filtros.compatibilidad].filter((v) => v !== '').length;
+    const filtrosActivos = [filtros.marca, filtros.estado, filtros.compatibilidad, filtros.proveedor ?? ''].filter((v) => v !== '').length;
 
     // Filas con todos los códigos técnicos desplegados.
     const [codigosAbiertos, setCodigosAbiertos] = useState<number[]>([]);
@@ -337,12 +341,15 @@ export default function Index({ articulos, marcas, filtros, columnas, categorias
     // Mensaje que el usuario cerró con la ✕ (para no volver a mostrarlo).
 
     // Pide a Laravel la lista con los filtros nuevos (vuelve a la página 1).
-    const aplicar = (cambios: Partial<Filtros> & { page?: number }) => {
-        const params = { ...filtros, page: 1, ...cambios };
-        // No mandar parámetros vacíos (ni la clasificación predeterminada) para que la URL quede limpia.
-        const limpios = Object.fromEntries(
+    // No mandar parámetros vacíos (ni la clasificación predeterminada) para que la URL quede limpia.
+    const sinVacios = (params: Record<string, unknown>): Record<string, string | number> =>
+        Object.fromEntries(
             Object.entries(params).filter(([k, v]) => v !== '' && v !== null && v !== undefined && !(k === 'clasificacion' && v === 'repuestos')),
-        );
+        ) as Record<string, string | number>;
+    // Imprimir / PDF o Excel: todo lo filtrado (todas las páginas), con las columnas visibles.
+    const exportar = (formato: 'imprimir' | 'csv') => route('panel.inventario.exportar', { ...sinVacios({ ...filtros, por_pagina: '' }), formato });
+    const aplicar = (cambios: Partial<Filtros> & { page?: number }) => {
+        const limpios = sinVacios({ ...filtros, page: 1, ...cambios });
         // Cambiar solo de página no recalcula marcas ni cantidades: se piden solo los artículos.
         const soloPagina = Object.keys(cambios).every((k) => k === 'page');
         router.get(route('panel.inventario'), limpios, {
@@ -550,6 +557,12 @@ export default function Index({ articulos, marcas, filtros, columnas, categorias
                                 </button>
                             )}
                             {apartandoGarantia && <ModalApartar proveedores={[]} onClose={() => setApartandoGarantia(false)} />}
+                            <a href={exportar('imprimir')} target="_blank" rel="noopener" className={botonSecundario} title="Todo lo filtrado, para imprimir o guardar como PDF">
+                                <Printer className="size-4" aria-hidden="true" /> Imprimir / PDF
+                            </a>
+                            <a href={exportar('csv')} className={botonSecundario} title="Todo lo filtrado, para abrir en Excel">
+                                <FileSpreadsheet className="size-4" aria-hidden="true" /> Excel
+                            </a>
                             <SelectorVista modo={modo} onCambiar={setModo} />
                             {planilla && <PlanillaClientes planilla={planilla} />}
                             <MenuInventario
@@ -604,7 +617,7 @@ export default function Index({ articulos, marcas, filtros, columnas, categorias
                         Ocultarlo no borra lo elegido. */}
                     <FiltrosPanel
                         activos={filtrosActivos}
-                        onLimpiar={() => aplicar({ marca: '', estado: '', compatibilidad: '' })}
+                        onLimpiar={() => aplicar({ marca: '', estado: '', compatibilidad: '', proveedor: '' })}
                         buscador={
                             <input
                                 type="search"
@@ -630,6 +643,21 @@ export default function Index({ articulos, marcas, filtros, columnas, categorias
                                     </option>
                                 ))}
                             </select>
+                            {proveedores.length > 0 && (
+                                <select
+                                    value={filtros.proveedor ?? ''}
+                                    aria-label="Filtrar por proveedor"
+                                    onChange={(e) => aplicar({ proveedor: e.target.value })}
+                                    className={inputFiltro}
+                                >
+                                    <option value="">Todos los proveedores</option>
+                                    {proveedores.map((p) => (
+                                        <option key={p.id} value={String(p.id)}>
+                                            {p.nombre}
+                                        </option>
+                                    ))}
+                                </select>
+                            )}
                             <select
                                 value={filtros.estado}
                                 aria-label="Filtrar por estado"

@@ -5,11 +5,13 @@ namespace App\Http\Controllers\Panel\Inventario;
 use App\Http\Controllers\Controller;
 use App\Models\ArticuloInventario;
 use App\Models\Marca;
+use App\Models\Proveedor;
 use App\Support\Esquema\CodigosCaja;
 use App\Support\Esquema\P01Complemento;
 use App\Support\Inventario\ClasificacionInventario;
 use App\Support\Inventario\CodigosTecnicos;
 use App\Support\Inventario\ColumnasInventario;
+use App\Support\Inventario\ExportacionInventario;
 use App\Support\Inventario\ListadoInventario;
 use App\Support\Inventario\NombreArticulo;
 use App\Support\Inventario\PaginacionInventario;
@@ -20,7 +22,9 @@ use App\Support\Permisos\DatosEconomicos;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response as Descarga;
 use Illuminate\Routing\Attributes\Controllers\Middleware;
+use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -56,25 +60,7 @@ class InventarioController extends Controller
         // Modo edición (precio y costo con doble clic): «inventario.valores».
         $editaValores = (bool) $request->user()?->can('inventario.valores');
         $conCategoria = P01Complemento::migrada();
-        $filtros = [
-            'buscar' => trim((string) $request->query('buscar', '')),
-            'marca' => (string) $request->query('marca', ''),
-            'estado' => (string) $request->query('estado', ''),
-            // Recuento abierto: solo los sin contar (rojo) o los contados (verde); '' = todos.
-            'recuento' => in_array($request->query('recuento'), ['pendiente', 'contado'], true) ? (string) $request->query('recuento') : '',
-            // Complemento P01: módulos, hojas de glass, baterías, subplacas o tapas ('' = todas).
-            'categoria' => $conCategoria && array_key_exists((string) $request->query('categoria'), ArticuloInventario::CATEGORIAS) ? (string) $request->query('categoria') : '',
-            // Clasificación comercial (Repuestos, Insumos, Accesorios, Otros); «repuestos» por defecto.
-            'clasificacion' => '',
-            // 'sin' = artículos que todavía no tienen compatibilidades (pendientes de revisión).
-            'compatibilidad' => $request->query('compatibilidad') === 'sin' ? 'sin' : '',
-            'orden' => array_key_exists((string) $request->query('orden'), ListadoInventario::ORDENES) && ($verPrecios || $request->query('orden') !== 'precio')
-                && (CodigosCaja::migrada() || $request->query('orden') !== 'caja') ? $request->query('orden') : 'marca',
-            'dir' => $request->query('dir') === 'desc' ? 'desc' : 'asc',
-            // 50 por defecto; si el usuario eligió otra cantidad, la suya (PaginacionInventario).
-            'por_pagina' => PaginacionInventario::resolver($request->user(), $request->query('por_pagina')),
-        ];
-        $filtros['clasificacion'] = ClasificacionInventario::resolver($request->query('clasificacion'), $filtros['categoria']);
+        $filtros = self::filtrosDesde($request, $verPrecios);
 
         ['articulos' => $articulos, 'totales' => $totales] = ListadoInventario::para($filtros, $request->user());
 
@@ -92,6 +78,8 @@ class InventarioController extends Controller
                 ->merge(ArticuloInventario::whereNull('marca_id')->whereNotNull('marca')->distinct()->pluck('marca'))
                 ->unique()->sort()->values(),
             'filtros' => $filtros,
+            // Proveedores que tienen artículos cargados (filtro «Proveedor»).
+            'proveedores' => Proveedor::query()->whereHas('articulos')->orderBy('nombre')->get(['id', 'nombre']),
             // Complemento P01: null sin la migración (no se muestra el filtro).
             // Subcategorías de la clasificación elegida (solo Repuestos tiene varias).
             'categorias' => $conCategoria
@@ -123,6 +111,66 @@ class InventarioController extends Controller
                     'nombre' => Recuentos::nombre($r->categoria)] + Recuentos::resumen($r))->values(),
             ] : null,
         ]);
+    }
+
+    /**
+     * Filtros del listado leídos de la URL y validados (los usan la tabla y la exportación).
+     *
+     * @return array<string, mixed>
+     */
+    private static function filtrosDesde(Request $request, bool $verPrecios): array
+    {
+        $filtros = [
+            'buscar' => trim((string) $request->query('buscar', '')),
+            'marca' => (string) $request->query('marca', ''),
+            'estado' => (string) $request->query('estado', ''),
+            // Recuento abierto: solo los sin contar (rojo) o los contados (verde); '' = todos.
+            'recuento' => in_array($request->query('recuento'), ['pendiente', 'contado'], true) ? (string) $request->query('recuento') : '',
+            // Complemento P01: módulos, hojas de glass, baterías, subplacas o tapas ('' = todas).
+            'categoria' => P01Complemento::migrada() && array_key_exists((string) $request->query('categoria'), ArticuloInventario::CATEGORIAS) ? (string) $request->query('categoria') : '',
+            // Clasificación comercial (Repuestos, Insumos, Accesorios, Otros); «repuestos» por defecto.
+            'clasificacion' => '',
+            // 'sin' = artículos que todavía no tienen compatibilidades (pendientes de revisión).
+            // Proveedor (id) cargado en el artículo, preferido o no; '' = todos. Un id inexistente se ignora.
+            'proveedor' => ctype_digit((string) $request->query('proveedor')) && Proveedor::whereKey((int) $request->query('proveedor'))->exists()
+                ? (string) (int) $request->query('proveedor') : '',
+            'compatibilidad' => $request->query('compatibilidad') === 'sin' ? 'sin' : '',
+            'orden' => array_key_exists((string) $request->query('orden'), ListadoInventario::ORDENES) && ($verPrecios || $request->query('orden') !== 'precio')
+                && (CodigosCaja::migrada() || $request->query('orden') !== 'caja') ? $request->query('orden') : 'marca',
+            'dir' => $request->query('dir') === 'desc' ? 'desc' : 'asc',
+            // 50 por defecto; si el usuario eligió otra cantidad, la suya (PaginacionInventario).
+            'por_pagina' => PaginacionInventario::resolver($request->user(), $request->query('por_pagina')),
+        ];
+        $filtros['clasificacion'] = ClasificacionInventario::resolver($request->query('clasificacion'), $filtros['categoria']);
+
+        return $filtros;
+    }
+
+    /**
+     * Imprimir (o guardar como PDF) o descargar en CSV todo lo filtrado, con las columnas visibles de quien lo pide.
+     * Precios y costos salen con las mismas reglas que la tabla (DatosEconomicos).
+     */
+    public function exportar(Request $request): Response|Descarga|RedirectResponse
+    {
+        $formato = $request->query('formato') === 'csv' ? 'csv' : 'imprimir';
+        $filtros = self::filtrosDesde($request, DatosEconomicos::mostrarPrecios($request->user()));
+        $datos = ExportacionInventario::armar($filtros, $request->user());
+        if ($datos === null) {
+            return back()->with('error', 'Son más de '.ExportacionInventario::TOPE.' artículos: agregá algún filtro para exportar.');
+        }
+        $proveedor = $filtros['proveedor'] !== '' ? Proveedor::find((int) $filtros['proveedor'])?->nombre : null;
+        $datos['aplicados'] = ExportacionInventario::filtrosAplicados($filtros, $proveedor);
+
+        if ($formato === 'csv') {
+            $nombre = 'inventario-'.$filtros['clasificacion'].($proveedor ? '-'.Str::slug($proveedor) : '').'-'.now()->format('Ymd').'.csv';
+
+            return response(ExportacionInventario::csv($datos), 200, [
+                'Content-Type' => 'text/csv; charset=UTF-8',
+                'Content-Disposition' => 'attachment; filename="'.$nombre.'"',
+            ]);
+        }
+
+        return Inertia::render('Inventario/Imprimir', $datos + ['generado' => now()->format('d/m/Y H:i')]);
     }
 
     /** Modo edición: guarda el precio de venta o el costo de un artículo y devuelve sus valores actualizados. */

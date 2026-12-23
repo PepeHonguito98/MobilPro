@@ -46,58 +46,7 @@ final class ListadoInventario
         $conCategoria = P01Complemento::migrada();
         $conCajas = CodigosCaja::migrada();
 
-        $consulta = ArticuloInventario::query()
-            ->select(['id', 'marca_id', 'marca', 'modelo', 'codigo', 'descripcion', 'precio_venta', 'stock', 'stock_minimo', 'en_camino', 'con_marco', 'color', 'calidad',
-                ...($conCategoria ? ['categoria'] : []), ...($conCajas ? ['codigo_caja'] : [])])
-            // Datos para el nombre y los códigos técnicos, sin consultas N+1.
-            ->with([
-                'marcaCatalogo:id,nombre',
-                'dispositivos' => fn ($q) => $q->select('dispositivos.id', 'dispositivos.modelo', 'dispositivos.marca_id'),
-                'dispositivos.marca:id,nombre',
-                'dispositivos.codigos' => fn ($q) => $q->select('id', 'dispositivo_id', 'codigo', 'tipo'),
-                // Todos los proveedores (el nombre usa solo el preferido; la ficha los muestra a todos).
-                'proveedores' => fn ($q) => $q->select('proveedores.id', 'proveedores.nombre'),
-            ])
-            // Buscador: marca del catálogo, modelo comercial o código técnico de cualquier
-            // compatibilidad, color, calidad y (para los pendientes) el texto original.
-            // Sin distinguir mayúsculas.
-            ->when($filtros['buscar'] !== '', function ($q) use ($filtros, $conCajas) {
-                $texto = Normalizador::contiene($filtros['buscar']);
-                $q->where(fn ($q) => $q
-                    // Código de caja («sam-001» o «SAM-001/OM»).
-                    ->when($conCajas, fn ($q) => $q->orWhereRaw(Normalizador::columna('codigo_caja').' LIKE ? ESCAPE \'!\'', [$texto]))
-                    ->orWhereHas('marcaCatalogo', fn ($m) => $m->whereRaw(Normalizador::columna('nombre').' LIKE ? ESCAPE \'!\'', [$texto]))
-                    ->orWhereRaw(Normalizador::columna('marca').' LIKE ? ESCAPE \'!\'', [$texto])
-                    ->orWhereRaw(Normalizador::columna('modelo').' LIKE ? ESCAPE \'!\'', [$texto])
-                    ->orWhereRaw(Normalizador::columna('color').' LIKE ? ESCAPE \'!\'', [$texto])
-                    ->orWhereRaw(Normalizador::columna('calidad').' LIKE ? ESCAPE \'!\'', [$texto])
-                    ->orWhereHas('dispositivos', fn ($d) => $d->buscar($filtros['buscar']))
-                    // Marca + modelo comercial juntos ("samsung a20"), en el catálogo o en el texto original.
-                    ->orWhereHas('dispositivos', fn ($d) => $d->whereHas('marca', fn ($m) => $m
-                        ->whereRaw(Normalizador::columna("marcas.nombre || ' ' || dispositivos.modelo")." LIKE ? ESCAPE '!'", [$texto])))
-                    ->orWhereRaw(Normalizador::columna("COALESCE(marca, '') || ' ' || COALESCE(modelo, '')")." LIKE ? ESCAPE '!'", [$texto]));
-            })
-            ->when($filtros['compatibilidad'] === 'sin', fn ($q) => $q->doesntHave('dispositivos'))
-            ->when($filtros['categoria'] !== '', fn ($q) => $q->where('categoria', $filtros['categoria']))
-            ->when($conCategoria && $filtros['categoria'] === '', fn ($q) => $q
-                ->whereIn('categoria', ArticuloInventario::CLASIFICACIONES[$filtros['clasificacion']]['categorias']))
-            // Marca: la del artículo o la de cualquiera de sus compatibles (un módulo puede servir a varias marcas).
-            ->when($filtros['marca'] !== '', fn ($q) => $q->where(fn ($q) => $q
-                ->whereHas('marcaCatalogo', fn ($m) => $m->where('nombre', $filtros['marca']))
-                ->orWhereHas('dispositivos.marca', fn ($m) => $m->where('nombre', $filtros['marca']))
-                // Artículo todavía sin marca del catálogo: su texto original.
-                ->orWhere(fn ($q) => $q->whereNull('marca_id')->where('marca', $filtros['marca']))))
-            // Los inactivos (ej. un producto repetido que se unió a otro) solo se ven con su filtro.
-            ->where('activo', $filtros['estado'] !== 'inactivo')
-            // Reglas de stock (mismas que estadoDe()).
-            ->when(($filtros['recuento'] ?? '') !== '', fn ($q) => self::filtrarRecuento($q, $filtros['recuento']))
-            ->when($filtros['estado'] === 'sin_stock', fn ($q) => $q->where('stock', 0))
-            ->when($filtros['estado'] === 'bajo', fn ($q) => $q->where('stock', '>', 0)->whereColumn('stock', '<=', 'stock_minimo'))
-            ->when($filtros['estado'] === 'disponible', fn ($q) => $q->whereColumn('stock', '>', 'stock_minimo'))
-            // Con búsqueda: primero por modelo comercial, después por código técnico (ver relevancia()).
-            ->when($filtros['buscar'] !== '', fn ($q) => self::relevancia($q, $filtros['buscar']))
-            ->tap(fn ($q) => self::ordenar($q, $filtros['orden'], $filtros['dir']))
-            ->orderBy('id'); // orden estable entre páginas
+        $consulta = self::consulta($filtros);
         // Socio y Programador: suma de costos y de precios de venta (× stock) de todo lo filtrado, y la ganancia esperada.
         $totales = $verCostos ? self::totales(clone $consulta) : null;
         $articulos = $consulta
@@ -158,12 +107,79 @@ final class ListadoInventario
     }
 
     /**
+     * Consulta filtrada y ordenada del listado, sin paginar: la usan la tabla y la exportación,
+     * así las dos muestran exactamente los mismos artículos.
+     *
+     * @param  array<string, mixed>  $filtros  ya validados por InventarioController::filtrosDesde()
+     */
+    public static function consulta(array $filtros): Builder
+    {
+        $conCategoria = P01Complemento::migrada();
+        $conCajas = CodigosCaja::migrada();
+
+        return ArticuloInventario::query()
+            ->select(['id', 'marca_id', 'marca', 'modelo', 'codigo', 'descripcion', 'precio_venta', 'stock', 'stock_minimo', 'en_camino', 'con_marco', 'color', 'calidad',
+                ...($conCategoria ? ['categoria'] : []), ...($conCajas ? ['codigo_caja'] : [])])
+            // Datos para el nombre y los códigos técnicos, sin consultas N+1.
+            ->with([
+                'marcaCatalogo:id,nombre',
+                'dispositivos' => fn ($q) => $q->select('dispositivos.id', 'dispositivos.modelo', 'dispositivos.marca_id'),
+                'dispositivos.marca:id,nombre',
+                'dispositivos.codigos' => fn ($q) => $q->select('id', 'dispositivo_id', 'codigo', 'tipo'),
+                // Todos los proveedores (el nombre usa solo el preferido; la ficha los muestra a todos).
+                'proveedores' => fn ($q) => $q->select('proveedores.id', 'proveedores.nombre'),
+            ])
+            // Buscador: marca del catálogo, modelo comercial o código técnico de cualquier
+            // compatibilidad, color, calidad y (para los pendientes) el texto original.
+            // Sin distinguir mayúsculas.
+            ->when($filtros['buscar'] !== '', function ($q) use ($filtros, $conCajas) {
+                $texto = Normalizador::contiene($filtros['buscar']);
+                $q->where(fn ($q) => $q
+                    // Código de caja («sam-001» o «SAM-001/OM»).
+                    ->when($conCajas, fn ($q) => $q->orWhereRaw(Normalizador::columna('codigo_caja').' LIKE ? ESCAPE \'!\'', [$texto]))
+                    ->orWhereHas('marcaCatalogo', fn ($m) => $m->whereRaw(Normalizador::columna('nombre').' LIKE ? ESCAPE \'!\'', [$texto]))
+                    ->orWhereRaw(Normalizador::columna('marca').' LIKE ? ESCAPE \'!\'', [$texto])
+                    ->orWhereRaw(Normalizador::columna('modelo').' LIKE ? ESCAPE \'!\'', [$texto])
+                    ->orWhereRaw(Normalizador::columna('color').' LIKE ? ESCAPE \'!\'', [$texto])
+                    ->orWhereRaw(Normalizador::columna('calidad').' LIKE ? ESCAPE \'!\'', [$texto])
+                    ->orWhereHas('dispositivos', fn ($d) => $d->buscar($filtros['buscar']))
+                    // Marca + modelo comercial juntos ("samsung a20"), en el catálogo o en el texto original.
+                    ->orWhereHas('dispositivos', fn ($d) => $d->whereHas('marca', fn ($m) => $m
+                        ->whereRaw(Normalizador::columna("marcas.nombre || ' ' || dispositivos.modelo")." LIKE ? ESCAPE '!'", [$texto])))
+                    ->orWhereRaw(Normalizador::columna("COALESCE(marca, '') || ' ' || COALESCE(modelo, '')")." LIKE ? ESCAPE '!'", [$texto]));
+            })
+            ->when($filtros['compatibilidad'] === 'sin', fn ($q) => $q->doesntHave('dispositivos'))
+            ->when($filtros['categoria'] !== '', fn ($q) => $q->where('categoria', $filtros['categoria']))
+            ->when($conCategoria && $filtros['categoria'] === '', fn ($q) => $q
+                ->whereIn('categoria', ArticuloInventario::CLASIFICACIONES[$filtros['clasificacion']]['categorias']))
+            // Marca: la del artículo o la de cualquiera de sus compatibles (un módulo puede servir a varias marcas).
+            ->when($filtros['marca'] !== '', fn ($q) => $q->where(fn ($q) => $q
+                ->whereHas('marcaCatalogo', fn ($m) => $m->where('nombre', $filtros['marca']))
+                ->orWhereHas('dispositivos.marca', fn ($m) => $m->where('nombre', $filtros['marca']))
+                // Artículo todavía sin marca del catálogo: su texto original.
+                ->orWhere(fn ($q) => $q->whereNull('marca_id')->where('marca', $filtros['marca']))))
+            // Los inactivos (ej. un producto repetido que se unió a otro) solo se ven con su filtro.
+            // Proveedor: los artículos que lo tienen cargado, sea o no el preferido.
+            ->when(($filtros['proveedor'] ?? '') !== '', fn ($q) => $q->whereHas('proveedores', fn ($p) => $p->where('proveedores.id', (int) $filtros['proveedor'])))
+            ->where('activo', $filtros['estado'] !== 'inactivo')
+            // Reglas de stock (mismas que estadoDe()).
+            ->when(($filtros['recuento'] ?? '') !== '', fn ($q) => self::filtrarRecuento($q, $filtros['recuento']))
+            ->when($filtros['estado'] === 'sin_stock', fn ($q) => $q->where('stock', 0))
+            ->when($filtros['estado'] === 'bajo', fn ($q) => $q->where('stock', '>', 0)->whereColumn('stock', '<=', 'stock_minimo'))
+            ->when($filtros['estado'] === 'disponible', fn ($q) => $q->whereColumn('stock', '>', 'stock_minimo'))
+            // Con búsqueda: primero por modelo comercial, después por código técnico (ver relevancia()).
+            ->when($filtros['buscar'] !== '', fn ($q) => self::relevancia($q, $filtros['buscar']))
+            ->tap(fn ($q) => self::ordenar($q, $filtros['orden'], $filtros['dir']))
+            ->orderBy('id'); // orden estable entre páginas
+    }
+
+    /**
      * Totales del listado filtrado (todas las páginas), por stock: Σ costo × stock, Σ precio × stock y la diferencia.
      * Los artículos sin costo no suman costo ni precio a la ganancia esperada (se informan aparte).
      *
      * @return array{costo: string, venta: string, ganancia: string, venta_total: string, sin_costo: int, unidades: int}
      */
-    private static function totales($consulta): array
+    public static function totales(Builder $consulta): array
     {
         $filas = $consulta->setEagerLoads([])->reorder()->get(['id', 'precio_venta', 'stock']);
         $costos = CostosProveedor::actuales($filas->pluck('id')->all());
@@ -282,7 +298,7 @@ final class ListadoInventario
     }
 
     /** Sin stock: 0 · Stock bajo: 1..mínimo · Disponible: más que el mínimo. */
-    private static function estadoDe(ArticuloInventario $a): string
+    public static function estadoDe(ArticuloInventario $a): string
     {
         if ($a->stock === 0) {
             return 'sin_stock';

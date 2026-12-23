@@ -165,6 +165,7 @@ Route::get('/panel', [PanelController::class, 'index'])->name('panel');
 Route::put('/panel/preferencias/vista-botones', [VistaPreviaRolController::class, 'botones'])->middleware('auth')->name('panel.preferencias.vista-botones');
 Route::put('/panel/vista-previa-rol', [VistaPreviaRolController::class, 'update'])->middleware('auth')->name('panel.vista-previa-rol');
 Route::get('/panel/inventario', [InventarioController::class, 'index'])->can('inventario.ver')->name('panel.inventario');
+Route::get('/panel/inventario/exportar', [InventarioController::class, 'exportar'])->can('inventario.ver')->name('panel.inventario.exportar');
 // Etiquetas de las cajas del estante (códigos de caja), para imprimir en A4 o guardar como PDF.
 Route::get('/panel/inventario/etiquetas', [EtiquetasCajasController::class, 'index'])->can('inventario.editar')->name('panel.inventario.etiquetas');
 Route::get('/panel/inventario/etiquetas/buscar', [EtiquetasCajasController::class, 'buscar'])->can('inventario.editar')->middleware('throttle:120,1')->name('panel.inventario.etiquetas.buscar');
