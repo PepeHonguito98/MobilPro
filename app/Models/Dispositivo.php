@@ -184,11 +184,11 @@ class Dispositivo extends Model
         $like = Normalizador::contiene(trim($texto));
 
         return $q->where(fn ($q) => $q
-            ->whereRaw('LOWER(dispositivos.modelo) LIKE ? ESCAPE \'!\'', [$like])
-            ->orWhereRaw("LOWER((SELECT marcas.nombre FROM marcas WHERE marcas.id = dispositivos.marca_id) || ' ' || dispositivos.modelo) LIKE ? ESCAPE '!'", [$like])
+            ->whereRaw(Normalizador::columna('dispositivos.modelo').' LIKE ? ESCAPE \'!\'', [$like])
+            ->orWhereRaw(Normalizador::columna("(SELECT marcas.nombre FROM marcas WHERE marcas.id = dispositivos.marca_id) || ' ' || dispositivos.modelo")." LIKE ? ESCAPE '!'", [$like])
             // "samsung a13" también encuentra "Galaxy A13" (clave normalizada: "a13").
-            ->orWhereRaw("LOWER((SELECT marcas.nombre FROM marcas WHERE marcas.id = dispositivos.marca_id) || ' ' || COALESCE(dispositivos.clave, '')) LIKE ? ESCAPE '!'", [$like])
-            ->orWhereHas('codigos', fn ($c) => $c->whereRaw('LOWER(codigo) LIKE ? ESCAPE \'!\'', [$like])));
+            ->orWhereRaw(Normalizador::columna("(SELECT marcas.nombre FROM marcas WHERE marcas.id = dispositivos.marca_id) || ' ' || COALESCE(dispositivos.clave, '')")." LIKE ? ESCAPE '!'", [$like])
+            ->orWhereHas('codigos', fn ($c) => $c->whereRaw(Normalizador::columna('codigo').' LIKE ? ESCAPE \'!\'', [$like])));
     }
 
     /**
@@ -201,9 +201,9 @@ class Dispositivo extends Model
         $like = Normalizador::contiene(trim($texto));
 
         return $q->orderByRaw(
-            "CASE WHEN LOWER(dispositivos.modelo) LIKE ? ESCAPE '!' THEN 0
-                WHEN LOWER((SELECT marcas.nombre FROM marcas WHERE marcas.id = dispositivos.marca_id) || ' ' || dispositivos.modelo) LIKE ? ESCAPE '!'
-                    OR LOWER((SELECT marcas.nombre FROM marcas WHERE marcas.id = dispositivos.marca_id) || ' ' || COALESCE(dispositivos.clave, '')) LIKE ? ESCAPE '!' THEN 1
+            'CASE WHEN '.Normalizador::columna('dispositivos.modelo')." LIKE ? ESCAPE '!' THEN 0
+                WHEN ".Normalizador::columna("(SELECT marcas.nombre FROM marcas WHERE marcas.id = dispositivos.marca_id) || ' ' || dispositivos.modelo")." LIKE ? ESCAPE '!'
+                    OR ".Normalizador::columna("(SELECT marcas.nombre FROM marcas WHERE marcas.id = dispositivos.marca_id) || ' ' || COALESCE(dispositivos.clave, '')")." LIKE ? ESCAPE '!' THEN 1
                 ELSE 2 END",
             [$like, $like, $like],
         );

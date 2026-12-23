@@ -196,6 +196,10 @@ test('cada ruta del panel exige una capacidad, salvo una lista corta y revisada'
         'panel.avatar.personal.eliminar', 'panel.avatar.personal.horas.editar', 'panel.avatar.personal.horas.eliminar', 'panel.avatar.personal.costos.editar', 'panel.avatar.modulos.importe',
         // Cargas de stock de Clini: reabrir y eliminar. Ver CliniTest.
         'panel.avatar.clini.reabrir', 'panel.avatar.clini.eliminar',
+        // Pedidos a importadores: corregir y eliminar. Ver PedidosImportadorTest.
+        'panel.avatar.importadores.reabrir', 'panel.avatar.importadores.eliminar',
+        // Estadísticas del equipo: todo usuario con rol (el controlador exige un rol; los importes, analisis.ver). Ver EstadisticasEquipoTest.
+        'panel.estadisticas.equipo',
         // Confirmar una transferencia: ventas.cobrar u ordenes.cobrar según su origen (en el controlador). Ver TransferenciasLlegadaTest.
         'panel.transferencias.confirmar',
     ];

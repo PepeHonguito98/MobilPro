@@ -173,7 +173,7 @@ test('la credencial se borra a mano o sola al entregar, cancelar o cerrar sin re
 test('los tipos de trabajo vienen configurados, se eligen varios y no reemplazan la falla declarada', function () {
     // Etapa 15: lista reorganizada (21 activos y 6 que ya no se ofrecen); el módulo pasó a «Cambio de módulo».
     // Correcciones funcionales: se suma «Cambio de glass» (28 en total, 22 activos).
-    expect(TipoTrabajo::count())->toBe(30)->and(TipoTrabajo::where('activo', true)->count())->toBe(24) // + «Diagnóstico» y «Cambio de táctil»
+    expect(TipoTrabajo::count())->toBe(31)->and(TipoTrabajo::where('activo', true)->count())->toBe(25) // + «Diagnóstico», «Cambio de táctil» e «ISP»
         ->and(TipoTrabajo::where('nombre', 'Cambio de glass')->count())->toBe(1)->and(TipoTrabajo::where('nombre', 'Cambio de módulo')->exists())->toBeTrue();
     [$modulo, $bateria] = [TipoTrabajo::where('nombre', 'Cambio de módulo')->value('id'), TipoTrabajo::where('nombre', 'Cambio de batería')->value('id')];
 
@@ -226,7 +226,7 @@ test('el panel tiene exactamente cuatro indicadores agrupados, tarjetas con anti
 test('el alta de orden trae valores predeterminados seguros', function () {
     $this->actingAs($this->user)->get(route('panel.ordenes.create'))->assertOk()
         ->assertInertia(fn (Assert $p) => $p->where('ahora', now(CuentaCorriente::ZONA)->format('Y-m-d\TH:i'))
-            ->has('opciones.tipos_trabajo', 24) // + «Cambio de glass», «Diagnóstico» y «Cambio de táctil»
+            ->has('opciones.tipos_trabajo', 25) // + «Cambio de glass», «Diagnóstico», «Cambio de táctil» e «ISP»
             ->where('opciones.desbloqueo.0.valor', 'sin_bloqueo')
             ->where('opciones.desbloqueo.4.texto', 'No proporcionado'));
 });

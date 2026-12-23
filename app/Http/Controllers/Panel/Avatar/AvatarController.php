@@ -19,6 +19,7 @@ use App\Models\OrdenCotizacion;
 use App\Models\OrdenPago;
 use App\Models\OrdenReparacion;
 use App\Models\OrdenRepuesto;
+use App\Models\PedidoImportador;
 use App\Models\Personal;
 use App\Models\PersonalHora;
 use App\Models\Proveedor;
@@ -40,6 +41,7 @@ use App\Support\Avatar\ModoAvatar;
 use App\Support\Avatar\Modulos as ModulosAvatar;
 use App\Support\Avatar\MovimientosCaja;
 use App\Support\Avatar\Papelera;
+use App\Support\Avatar\PedidosImportador as PedidosImportadorAvatar;
 use App\Support\Avatar\Personas;
 use App\Support\Avatar\Proveedores as ProveedoresAvatar;
 use App\Support\Avatar\Recuentos as RecuentosAvatar;
@@ -524,6 +526,24 @@ class AvatarController extends Controller
         CliniCargasAvatar::eliminar($carga, $this->intervencion($request));
 
         return redirect()->route('panel.clini.index')->with('success', 'Carga eliminada.');
+    }
+
+    public function importadorReabrir(Request $request, PedidoImportador $pedido): RedirectResponse
+    {
+        $this->exigir($request);
+        $request->validate(['motivo' => ['required', 'string', 'min:5', 'max:450']], ['motivo.min' => 'Explicá el motivo (mínimo 5 caracteres).']);
+        PedidosImportadorAvatar::reabrir($pedido, $this->intervencion($request));
+
+        return back()->with('success', 'El pedido vuelve a «Enviado»: lo que había llegado salió del stock.');
+    }
+
+    public function importadorEliminar(Request $request, PedidoImportador $pedido): RedirectResponse
+    {
+        $this->exigir($request);
+        $request->validate(['motivo' => ['required', 'string', 'min:5', 'max:450']], ['motivo.min' => 'Explicá el motivo (mínimo 5 caracteres).']);
+        PedidosImportadorAvatar::eliminar($pedido, $this->intervencion($request));
+
+        return redirect()->route('panel.compras.importadores.index')->with('success', 'Pedido eliminado.');
     }
 
     public function cuentaTipo(Request $request, CuentaFinanciera $cuenta): RedirectResponse

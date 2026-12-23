@@ -11,6 +11,7 @@ import Confirmacion from '@/components/inventario/Confirmacion';
 import { enviarJson, inputClase, mensajeError } from '@/components/inventario/catalogo';
 import type { MarcaCreada } from '@/components/inventario/catalogo';
 import type { MarcaOpcion } from '@/types/inventario';
+import { sinAcentos } from '@/lib/busqueda';
 
 type Props = {
     marcas: MarcaOpcion[];
@@ -31,7 +32,7 @@ export default function SelectorMarca({ marcas, valor, onChange, onCreada, error
     const [errorAlta, setErrorAlta] = useState<string | null>(null);
 
     const buscado = normalizar(texto);
-    const coincidencias = buscado === '' ? marcas : marcas.filter((m) => m.nombre.includes(buscado));
+    const coincidencias = buscado === '' ? marcas : marcas.filter((m) => sinAcentos(m.nombre).includes(sinAcentos(buscado)));
     const existe = marcas.some((m) => m.nombre === buscado);
 
     const elegir = (m: MarcaOpcion) => {

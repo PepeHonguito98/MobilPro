@@ -312,6 +312,24 @@ test('faltantes: sugiere los que llegaron al mínimo y pedir o recibir no mueve 
         ->and($bajo->fresh()->stock)->toBe(1)->and(InventarioMovimiento::count())->toBe($movimientos);
 });
 
+test('faltantes por proveedor: cada proveedor trae su WhatsApp y los sugeridos dicen de qué proveedor son', function () {
+    $conWa = Proveedor::create(['nombre' => 'REPUESTOS NORTE', 'activo' => true]);
+    $conWa->contactos()->create(['tipo' => 'whatsapp', 'valor' => '+5492616350112', 'principal' => true]);
+    $soloFijo = Proveedor::create(['nombre' => 'CASA FIJA', 'activo' => true]);
+    $soloFijo->contactos()->create(['tipo' => 'telefono', 'valor' => '+542614234567', 'principal' => true]);
+    $bajo = mjArticulo(['stock' => 0, 'stock_minimo' => 2]);
+    DB::table('articulo_proveedor')->insert(['articulo_inventario_id' => $bajo->id, 'proveedor_id' => $conWa->id, 'preferido' => true,
+        'created_at' => now(), 'updated_at' => now()]);
+
+    $props = mjComo($this->vendedor)->get(route('panel.faltantes', ['proveedor' => $conWa->id]))->assertOk()->viewData('page')['props'];
+    $proveedores = collect($props['proveedores'])->keyBy('id');
+
+    // Un fijo no sirve para WhatsApp.
+    expect($proveedores[$conWa->id]['whatsapp'])->toBe('5492616350112')
+        ->and($proveedores[$soloFijo->id]['whatsapp'])->toBeNull()
+        ->and($props['sugeridos'][0])->toMatchArray(['articulo_id' => $bajo->id, 'proveedor_id' => $conWa->id, 'proveedor' => 'REPUESTOS NORTE']);
+});
+
 // ------------------------------------------------------------------ Eliminar artículos
 
 test('un artículo duplicado sin uso se borra de verdad', function () {

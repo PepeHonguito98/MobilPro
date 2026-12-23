@@ -30,6 +30,8 @@ import { enMoneda } from '@/components/finanzas/Divisa';
 import type { DivisaOpcion } from '@/components/finanzas/Divisa';
 import FlujoEfectivo from '@/components/finanzas/FlujoEfectivo';
 import type { Flujo } from '@/components/finanzas/FlujoEfectivo';
+import CuentasPorCategoria from '@/components/finanzas/cuentas/CuentasPorCategoria';
+import type { CategoriaCuentas } from '@/components/finanzas/cuentas/CuentasPorCategoria';
 import SelectorCuentas from '@/components/finanzas/SelectorCuentas';
 import type { CuentaSeleccion } from '@/components/finanzas/SelectorCuentas';
 import AdminLayout from '@/layouts/AdminLayout';
@@ -43,6 +45,8 @@ type Props = {
     cuentas: Cuenta[];
     cuenta_tipos: Op[];
     medios: Medio[];
+    /** Cuenta preferida para cobrar cada categoría con cada medio (ventas); vacío sin la migración. */
+    cuentas_por_categoria?: CategoriaCuentas[];
     socios: Socio[];
     /** Lo que cada socio puso de su bolsillo y hay que devolverle. */
     deudas_socios: DeudaSocio[];
@@ -330,6 +334,10 @@ export default function Cuentas(p: Props) {
                         ))}
                     </ul>
                 </section>
+            )}
+
+            {puede('tesoreria.cuentas') && (
+                <CuentasPorCategoria categorias={p.cuentas_por_categoria ?? []} medios={p.medios} cuentas={activas.filter(enPesos)} />
             )}
 
             {p.deudas_socios.length > 0 && (

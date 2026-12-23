@@ -59,7 +59,7 @@ class ProveedorController extends Controller
                 ->when($conMoneda, fn ($q) => $q->with('gastos'))
                 // Número (el primer WhatsApp o teléfono) para escribirle o llamarlo desde el listado.
                 ->when($ficha, fn ($q) => $q->with(['contactos' => fn ($c) => $c->whereIn('tipo', ['whatsapp', 'telefono'])]))
-                ->when($filtros['buscar'] !== '', fn ($q) => $q->whereRaw('LOWER(nombre) LIKE ? ESCAPE \'!\'', [Normalizador::contiene($filtros['buscar'])]))
+                ->when($filtros['buscar'] !== '', fn ($q) => $q->whereRaw(Normalizador::columna('nombre').' LIKE ? ESCAPE \'!\'', [Normalizador::contiene($filtros['buscar'])]))
                 ->orderBy('nombre')
                 ->orderBy('id')
                 ->paginate($filtros['por_pagina'])

@@ -26,9 +26,11 @@ import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import Requisitos from '@/components/Requisitos';
 import { AvisoLocalCerrado } from '@/components/ajustes/LocalCerrado';
+import ChatFlotante from '@/components/clini/ChatFlotante';
 import { BordeAvatar } from '@/components/avatar/Avatar';
 import { AvisoDemo } from '@/components/entorno/Entorno';
 import PanelSimulacion from '@/components/simulacion/PanelSimulacion';
+import { usePuede } from '@/lib/permisos';
 import { aplicarTema } from '@/lib/tema';
 import { fijarNombreTitulo } from '@/lib/titulo';
 import { NovedadesPendientes } from '@/components/novedades/ModalNovedades';
@@ -46,6 +48,7 @@ export default function AdminLayout({ title, children }: Props) {
     const [mobileOpen, setMobileOpen] = useState(false);
     const { component, props } = usePage();
     const { apariencia, simulacion, simulador, flash } = props;
+    const puede = usePuede();
     // Estas pantallas ya muestran su error.
     const error = ['Dispositivos/Index', 'Reseteo/Index'].includes(component)
         ? null
@@ -116,6 +119,9 @@ export default function AdminLayout({ title, children }: Props) {
 
             {/* Vista de trabajo por rol: para todos los usuarios con rol. */}
             <SelectorVista />
+
+            {/* Chat con Clini, en todas las páginas, para quien puede usarla y lo encendió en la página Clini. */}
+            {puede('clini.usar') && props.clini_chat && <ChatFlotante />}
         </div>
     );
 }

@@ -28,6 +28,7 @@ use App\Support\Tesoreria\Bolsillo;
 use App\Support\Tesoreria\Cierres;
 use App\Support\Tesoreria\CuentaDesconocida;
 use App\Support\Tesoreria\Cuentas;
+use App\Support\Tesoreria\CuentasPorCategoria;
 use App\Support\Tesoreria\Socios;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -65,6 +66,8 @@ class CuentasController extends Controller
             'medios' => collect(MedioPago::opciones())->map(function ($texto, $clave) use ($migrada) {
                 return ['clave' => $clave, 'texto' => $texto, 'cuenta_id' => $migrada ? DB::table('medio_cuenta')->where('medio', $clave)->value('cuenta_financiera_id') : null];
             })->values(),
+            // Cuenta preferida para cobrar cada categoría del inventario con cada medio (ventas).
+            'cuentas_por_categoria' => $migrada ? CuentasPorCategoria::configuracion() : [],
             // MODO AVATAR: cuántos aportes o retiros tiene cada socio (eliminarlo pide a qué socio pasarlos).
             'socios' => $migrada ? Socio::query()->orderByDesc('activo')->orderBy('nombre')->get()
                 ->map(fn ($s) => ['id' => $s->id, 'nombre' => $s->nombre, 'activo' => $s->activo] + ($avatar ? ['movimientos' => SociosAvatar::movimientos($s)] : []))->values() : [],
@@ -177,6 +180,15 @@ class CuentasController extends Controller
         Cuentas::asignarMedio($d['medio'], $d['cuenta_id'] ?? null, $request->user());
 
         return back()->with('success', 'Cuenta por defecto guardada.');
+    }
+
+    /** Cuenta preferida para cobrar una categoría con un medio de pago (vacía = la por defecto del medio). */
+    public function categoriaAsignar(Request $request): RedirectResponse
+    {
+        $d = $request->validate(['categoria' => ['required', 'string'], 'medio' => ['required', 'string'], 'cuenta_id' => ['nullable', 'integer']]);
+        CuentasPorCategoria::asignar($d['categoria'], $d['medio'], isset($d['cuenta_id']) ? (int) $d['cuenta_id'] : null, $request->user());
+
+        return back()->with('success', 'Cuenta de la categoría guardada.');
     }
 
     /** El socio se elige entre los usuarios activos del sistema (se guarda con el nombre del usuario). */

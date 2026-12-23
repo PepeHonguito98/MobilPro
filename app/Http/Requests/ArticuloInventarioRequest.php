@@ -74,6 +74,12 @@ class ArticuloInventarioRequest extends FormRequest
             'proveedores.*.observaciones' => ['nullable', 'string'],
             'proveedores.*.preferido' => ['boolean'],
 
+            // Al editar: unidades de cada proveedor (null = «Sin proveedor»). Con ellas el total es la suma y el campo
+            // «stock» no se usa (StockPorProveedorFicha).
+            'stock_proveedores' => ['sometimes', 'array', 'max:50'],
+            'stock_proveedores.*.proveedor_id' => ['nullable', 'integer', 'exists:proveedores,id'],
+            'stock_proveedores.*.cantidad' => ['required', 'integer', 'min:0', 'max:999999'],
+
             // URL del listado al que se vuelve después de guardar. No se guarda en la base;
             // el controlador la valida con RetornoInventario::seguro().
             'volver' => ['nullable', 'string', 'max:1000'],
@@ -137,6 +143,12 @@ class ArticuloInventarioRequest extends FormRequest
 
                 if ($preferidos > 1) {
                     $validator->errors()->add('proveedores', 'Solo puede haber un proveedor preferido.');
+                }
+
+                // Un renglón por proveedor (también uno solo «Sin proveedor»).
+                $renglones = collect($this->input('stock_proveedores', []))->map(fn ($r) => (string) ($r['proveedor_id'] ?? ''));
+                if ($renglones->count() !== $renglones->unique()->count()) {
+                    $validator->errors()->add('stock_proveedores', 'Hay un proveedor repetido en el stock por proveedor.');
                 }
 
                 // El modelo principal tiene que ser de la marca del artículo.

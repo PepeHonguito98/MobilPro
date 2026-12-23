@@ -39,6 +39,7 @@ use App\Support\Inventario\NombreArticulo;
 use App\Support\Inventario\Stock;
 use App\Support\Permisos\VistaPreviaRol;
 use App\Support\Tesoreria\Cuentas;
+use App\Support\Tesoreria\CuentasPorCategoria;
 use App\Support\Ventas\ComprobanteParaEnviar;
 use App\Support\Ventas\Devoluciones;
 use App\Support\Ventas\HistorialVentas;
@@ -149,6 +150,8 @@ class VentaController extends Controller
             'medios' => MedioPago::opciones(),
             // Cuenta financiera de cada pago: se propone la del medio por defecto y se puede cambiar.
             'cuentas_cobro' => Cuentas::paraCobro(),
+            // Medios cuya cuenta, sin elegir, sale de la categoría de lo vendido (CuentasPorCategoria).
+            'medios_por_categoria' => CuentasPorCategoria::medios(),
             'pide_llegada' => Transferencias::activa(),
             // Etapa 3A: alícuotas activas para discriminar neto, impuesto y total (vacío en una base sin migrar).
             'alicuotas' => Desglose::opciones(),
@@ -370,6 +373,7 @@ class VentaController extends Controller
             'medios' => MedioPago::opciones(),
             // Cobrar saldo: cuenta donde entra el pago y, con transferencia, si ya llegó.
             'cuentas_cobro' => Cuentas::paraCobro(),
+            'medios_por_categoria' => CuentasPorCategoria::medios(),
             'pide_llegada' => Transferencias::activa(),
             // Etapa 22: flujo guiado de devolución.
             'devolucion_guiada' => Etapa22::migrada(),
@@ -569,10 +573,10 @@ class VentaController extends Controller
     private static function filtrarBusqueda(Builder $q, string $texto): void
     {
         $like = Normalizador::contiene($texto);
-        $q->where(fn ($q) => $q->whereRaw('LOWER(numero) LIKE ? ESCAPE \'!\'', [$like])
-            ->orWhereRaw('LOWER(COALESCE(numero_anterior, \'\')) LIKE ? ESCAPE \'!\'', [$like]) // etapa 16B
+        $q->where(fn ($q) => $q->whereRaw(Normalizador::columna('numero').' LIKE ? ESCAPE \'!\'', [$like])
+            ->orWhereRaw(Normalizador::columna('COALESCE(numero_anterior, \'\')').' LIKE ? ESCAPE \'!\'', [$like]) // etapa 16B
             ->orWhereHas('cliente', fn ($c) => $c->withTrashed()->buscar($texto))
-            ->orWhereHas('detalles', fn ($d) => $d->whereRaw('LOWER(descripcion) LIKE ? ESCAPE \'!\'', [$like])));
+            ->orWhereHas('detalles', fn ($d) => $d->whereRaw(Normalizador::columna('descripcion').' LIKE ? ESCAPE \'!\'', [$like])));
     }
 
     private static function fila(Venta $v): array

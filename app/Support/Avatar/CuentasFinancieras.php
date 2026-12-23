@@ -9,6 +9,7 @@ use App\Models\CuentaFinanciera;
 use App\Models\MedioPago;
 use App\Support\Clientes\Dinero;
 use App\Support\Demo\Entorno;
+use App\Support\Esquema\CuentaPorCategoria;
 use App\Support\Esquema\PersonalHoras;
 use App\Support\Finanzas\Caja;
 use App\Support\Finanzas\Contabilidad;
@@ -83,6 +84,9 @@ final class CuentasFinancieras
             $pasados = $destino !== null ? self::pasarA($c, $destino) : self::dejarSinAsignar($c);
             $anterior = ['texto' => "{$c->nombre} (".(Cuentas::TIPOS[$c->tipo]['texto'] ?? $c->tipo).', '.MedioPago::nombre($c->medio).', saldo '.Dinero::formatear(Cuentas::saldo($c->id)).')'];
             DB::table('medio_cuenta')->where('cuenta_financiera_id', $c->id)->delete();
+            if (CuentaPorCategoria::migrada()) {
+                DB::table('categoria_cuenta')->where('cuenta_financiera_id', $c->id)->delete();
+            }
             // El modelo prohíbe borrar cuentas (se desactivan): excepción del MODO AVATAR. Las FK restrictivas siguen
             // como red: si algo quedó apuntando a la cuenta, no se borra nada.
             try {
@@ -189,6 +193,9 @@ final class CuentasFinancieras
             if ($c->medio !== $medio) {
                 // Deja de operar con el medio anterior: ya no puede ser su cuenta por defecto.
                 DB::table('medio_cuenta')->where('cuenta_financiera_id', $c->id)->delete();
+                if (CuentaPorCategoria::migrada()) {
+                    DB::table('categoria_cuenta')->where('cuenta_financiera_id', $c->id)->delete();
+                }
             }
             $c->update(['tipo' => $tipo, 'medio' => $medio]);
             self::registrar($c, 'cuenta_tipo', $anterior, ['texto' => $texto($tipo, $medio)], $i);

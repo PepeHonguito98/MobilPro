@@ -17,6 +17,7 @@ import SelectorProveedor from '@/components/ordenes/SelectorProveedor';
 import type { ProveedorElegido } from '@/components/ordenes/SelectorProveedor';
 import BuscadorProducto from '@/components/operaciones/BuscadorProducto';
 import { enviarJson } from '@/lib/http';
+import { sinAcentos } from '@/lib/busqueda';
 import { soloImporte } from '@/lib/importe';
 import { usePuede } from '@/lib/permisos';
 import { moneda } from '@/types/clientes';
@@ -247,6 +248,7 @@ export function AltaRapida({
     marcas,
     categorias,
     inicial,
+    proveedor,
     conStock = false,
     onCreado,
     onCancelar,
@@ -255,8 +257,21 @@ export function AltaRapida({
     url: string;
     marcas: MarcaOpcion[];
     categorias: Record<string, string> | null;
-    /** Lo que ya se sabe del artículo (Clini). */
-    inicial?: { nombre?: string | null; categoria?: string | null };
+    /** Lo que ya se sabe del artículo (Clini). Lo que no se leyó llega vacío. */
+    inicial?: {
+        nombre?: string | null;
+        categoria?: string | null;
+        marca?: string | null;
+        modelo?: string | null;
+        calidad?: string | null;
+        con_marco?: boolean | null;
+        color?: string | null;
+    };
+    /**
+     * Clini: proveedor de la carga (se puede cambiar) y el costo leído. El artículo queda vinculado al proveedor como
+     * preferido; el costo se guarda solo si está en la moneda del proveedor (no se convierte).
+     */
+    proveedor?: { inicial: ProveedorElegido | null; costo: string | null; moneda: 'ARS' | 'USD'; urlBuscar: string; urlCrear: string };
     /** V1 (venta): pide las unidades que hay en el local; el artículo nace con ese stock. */
     conStock?: boolean;
     onCreado: (a: { id: number; nombre: string; stock?: number; precio?: string | null }) => void;
@@ -265,7 +280,11 @@ export function AltaRapida({
     const [listaMarcas, setListaMarcas] = useState(marcas);
     const [categoria, setCategoria] = useState(inicial?.categoria ?? 'modulo');
     const [nombre, setNombre] = useState(inicial?.nombre ?? '');
-    const [marca, setMarca] = useState<MarcaOpcion | null>(null);
+    // La marca leída se elige sola si existe con ese nombre (sin distinguir acentos ni mayúsculas).
+    const [marca, setMarca] = useState<MarcaOpcion | null>(() =>
+        inicial?.marca ? (marcas.find((m) => sinAcentos(m.nombre) === sinAcentos(inicial.marca ?? '')) ?? null) : null,
+    );
+    const [elegido, setElegido] = useState<ProveedorElegido | null>(proveedor?.inicial ?? null);
     const [modelo, setModelo] = useState<DispositivoOpcion | null>(null);
     const [precio, setPrecio] = useState('');
     const [unidades, setUnidades] = useState('1');
@@ -281,6 +300,11 @@ export function AltaRapida({
             marca_id: libre ? null : (marca?.id ?? null),
             dispositivo_principal_id: libre ? null : (modelo?.id ?? null),
             dispositivos: [],
+            // Lo leído por Clini (solo si se leyó; si no, el valor por defecto del alta).
+            ...(!libre && inicial?.calidad ? { calidad: inicial.calidad } : {}),
+            ...(!libre && typeof inicial?.con_marco === 'boolean' ? { con_marco: inicial.con_marco } : {}),
+            ...(inicial?.color ? { color: inicial.color } : {}),
+            ...(proveedor && elegido ? { clini_proveedor_id: elegido.id, clini_costo: proveedor.costo, clini_moneda: proveedor.moneda } : {}),
             precio_venta: precio.replace(',', '.') || '0',
             stock: conStock ? Number(unidades) || 0 : 0,
             stock_minimo: 0,
@@ -332,7 +356,22 @@ export function AltaRapida({
                         }}
                         error={errores.marca_id}
                     />
-                    <SelectorModelo marca={marca} valor={modelo} onChange={setModelo} error={errores.dispositivo_principal_id} />
+                    <SelectorModelo marca={marca} valor={modelo} onChange={setModelo} error={errores.dispositivo_principal_id} textoInicial={inicial?.modelo} />
+                </div>
+            )}
+            {!libre && (inicial?.calidad || typeof inicial?.con_marco === 'boolean' || inicial?.color) && (
+                <p className="text-xs text-gray-600">
+                    Se guarda con lo leído: {[inicial?.calidad, inicial?.con_marco === true ? 'con marco' : inicial?.con_marco === false ? 'sin marco' : null, inicial?.color].filter(Boolean).join(' · ')}
+                </p>
+            )}
+            {proveedor && (
+                <div>
+                    <SelectorProveedor valor={elegido} onChange={setElegido} error={errores.clini_proveedor_id} urlBuscar={proveedor.urlBuscar} urlCrear={proveedor.urlCrear} />
+                    <p className="mt-1 text-xs text-gray-500">
+                        {proveedor.costo
+                            ? `Costo leído: ${proveedor.moneda === 'USD' ? 'US$' : '$'} ${proveedor.costo} c/u. Se guarda como costo de este proveedor si trabaja en ${proveedor.moneda === 'USD' ? 'dólares' : 'pesos'} (no se convierte).`
+                            : 'Queda como proveedor preferido del artículo.'}
+                    </p>
                 </div>
             )}
             <div className={conStock ? 'grid gap-2 sm:grid-cols-2' : ''}>

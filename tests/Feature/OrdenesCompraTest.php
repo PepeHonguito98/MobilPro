@@ -596,3 +596,37 @@ test('al tomarla en efectivo se ofrecen las cuentas de efectivo creadas a mano y
         ->and(Cuentas::saldo($fuerte->id))->toBe('25000.00');
     ocConsistente();
 });
+
+test('en la orden de compra cerrada, el proveedor de lo comprado pasa a ser el favorito del artículo', function () {
+    // La batería tenía otro proveedor favorito.
+    DB::table('articulo_proveedor')->insert(['articulo_inventario_id' => $this->bateria->id, 'proveedor_id' => $this->proveedor->id, 'preferido' => true,
+        'created_at' => now(), 'updated_at' => now()]);
+    ocPedidos();
+    ocComo($this->socio)->post(route('panel.compras.ordenes.store'), [])->assertSessionHasNoErrors();
+    $oc = OrdenCompra::query()->sole();
+    [$bateria, $flex] = $oc->items()->get()->all();
+    ocComo($this->socio)->post(route('panel.compras.ordenes.cerrar', $oc), [
+        'pago' => 'cuentas', 'pagos' => [],
+        'items' => [
+            $bateria->id => ['resultado' => 'comprado', 'articulo_inventario_id' => $this->bateria->id, 'cantidad' => 1, 'costo_unitario' => '12000',
+                'proveedor_id' => $this->otroProveedor->id, 'destino' => 'inventario'],
+            $flex->id => ['resultado' => 'no_comprado'],
+        ],
+    ])->assertSessionHasNoErrors();
+
+    $renglon = fn () => collect(ocComo($this->socio)->get(route('panel.compras.ordenes.show', $oc))->assertOk()
+        ->viewData('page')['props']['items'])->firstWhere('id', $bateria->id);
+    $favorito = fn () => $renglon()['favorito'];
+    $preferido = fn () => DB::table('articulo_proveedor')->where('articulo_inventario_id', $this->bateria->id)->where('preferido', true)->pluck('proveedor_id')->all();
+    expect($favorito())->toBeFalse()
+        // «Ver en el inventario» para quien no edita la ficha: el listado buscando el artículo.
+        ->and($renglon()['articulo'])->toMatchArray(['categoria' => 'bateria', 'buscar' => 'SAMSUNG A13']);
+
+    // Alcanza con registrar compras (el socio no edita el inventario). El técnico no registra compras; lo no comprado no tiene proveedor que elegir.
+    ocComo($this->tecnico)->post(route('panel.compras.ordenes.favorito', $bateria))->assertForbidden();
+    ocComo($this->socio)->post(route('panel.compras.ordenes.favorito', $flex))->assertSessionHasErrors('item');
+
+    ocComo($this->socio)->post(route('panel.compras.ordenes.favorito', $bateria))->assertSessionHasNoErrors();
+    expect($preferido())->toBe([$this->otroProveedor->id])
+        ->and($favorito())->toBeTrue();
+});

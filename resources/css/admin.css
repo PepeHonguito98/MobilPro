@@ -69,6 +69,33 @@
     }
 }
 
+/*
+ * Colores de las series de los gráficos de estadísticas (paleta categórica validada para daltonismo, en orden fijo:
+ * cada persona o tipo conserva su color). El modo oscuro usa los mismos tonos ajustados para su fondo.
+ */
+:root {
+    --serie-1: #257de0;
+    --serie-2: #f47230;
+    --serie-3: #00b894;
+    --serie-4: #f2a600;
+    --serie-5: #ee7fac;
+    --serie-6: #008a17;
+    --serie-7: #6a4ce2;
+    --serie-8: #ec4647;
+    --serie-otros: #9ca3af;
+}
+.dark {
+    --serie-1: #338ced;
+    --serie-2: #e76624;
+    --serie-3: #00a888;
+    --serie-4: #d28e05;
+    --serie-5: #e24d8b;
+    --serie-6: #0aac23;
+    --serie-7: #9887ef;
+    --serie-8: #eb6263;
+    --serie-otros: #6b7280;
+}
+
 /* Quien prefiere menos movimiento no ve animaciones (secciones, trazo, panel). */
 @media (prefers-reduced-motion: reduce) {
     .animate-trazo,

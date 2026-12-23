@@ -24,7 +24,7 @@ final class Proveedores
     {
         return DB::transaction(function () use ($proveedor, $i) {
             $p = Proveedor::query()->lockForUpdate()->findOrFail($proveedor->id);
-            $dinero = collect(['proveedor_movimientos' => 'movimientos de cuenta corriente', 'gastos' => 'gastos registrados'])
+            $dinero = collect(['proveedor_movimientos' => 'movimientos de cuenta corriente', 'gastos' => 'gastos registrados', 'pedidos_importador' => 'pedidos a importadores'])
                 ->filter(fn ($_, $tabla) => Schema::hasTable($tabla) && DB::table($tabla)->where('proveedor_id', $p->id)->exists());
             if ($dinero->isNotEmpty()) {
                 throw ValidationException::withMessages(['motivo' => "{$p->nombre} tiene {$dinero->implode(' y ')}: no se puede eliminar (desactivalo)."]);

@@ -44,8 +44,7 @@ import {
     Users,
     Vault,
     Wallet,
-    Wrench,
-} from "lucide-react";
+    Wrench, Scale, Ship } from "lucide-react";
 import type { ReactNode } from "react";
 import {
     LayoutGridIcon,
@@ -246,6 +245,14 @@ export const navGrupos: NavGrupo[] = [
                 capacidad: "analisis.ver",
                 activoEn: ["panel.finanzas.rentabilidad"],
             },
+            {
+                // Compara lo que hizo cada empleado (la ve todo el personal; importes solo con analisis.ver).
+                label: "Estadísticas del equipo",
+                route: "panel.estadisticas.equipo",
+                icon: <Users className="size-6" />,
+                inertia: true,
+                capacidad: ["ordenes.ver", "ventas.ver"],
+            },
         ],
     },
     {
@@ -285,6 +292,22 @@ export const navGrupos: NavGrupo[] = [
                 icon: <ReceiptText className="size-6" />,
                 inertia: true,
                 capacidad: "compras.registrar",
+            },
+            {
+                // Lo pedido a importadores: llega días después, a veces en partes.
+                label: "Pedidos a importadores",
+                route: "panel.compras.importadores.index",
+                icon: <Ship className="size-6" />,
+                inertia: true,
+                capacidad: "compras.registrar",
+            },
+            {
+                // Listas de precios de la competencia, comparadas con las nuestras.
+                label: "Precios de la competencia",
+                route: "panel.competencia.index",
+                icon: <Scale className="size-6" />,
+                inertia: true,
+                capacidad: "inventario.precios",
             },
             {
                 // Pagos (compras y mensuales), personal, gastos y costos.

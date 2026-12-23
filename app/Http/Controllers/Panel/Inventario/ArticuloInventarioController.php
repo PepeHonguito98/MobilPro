@@ -11,6 +11,7 @@ use App\Support\Demo\FotosDemo;
 use App\Support\Esquema\ArticuloFotos;
 use App\Support\Esquema\CodigosCaja;
 use App\Support\Esquema\P01Complemento;
+use App\Support\Esquema\StockProveedores;
 use App\Support\Inventario\AltaArticulo;
 use App\Support\Inventario\Cajas\AsignadorCodigos;
 use App\Support\Inventario\Cajas\CodigoCaja;
@@ -19,6 +20,7 @@ use App\Support\Inventario\FotosArticulo;
 use App\Support\Inventario\NombreArticulo;
 use App\Support\Inventario\ResumenCambios;
 use App\Support\Inventario\RetornoInventario;
+use App\Support\Inventario\StockPorProveedorFicha;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -91,6 +93,8 @@ class ArticuloInventarioController extends Controller
                 'descripcion' => $articulo->descripcion,
                 'precio_venta' => (float) $articulo->precio_venta,
                 'stock' => $articulo->stock,
+                // Unidades de cada proveedor (el total es la suma); null sin la migración.
+                'stock_proveedores' => StockPorProveedorFicha::renglones($articulo),
                 'stock_minimo' => $articulo->stock_minimo,
                 'en_camino' => $articulo->en_camino,
                 'activo' => $articulo->activo,
@@ -132,11 +136,28 @@ class ArticuloInventarioController extends Controller
         // Valores anteriores, para poder mostrar "antes → después".
         $antes = $articulo->only(array_keys(ResumenCambios::ETIQUETAS));
 
-        [$cambios, $dispositivos, $proveedores] = DB::transaction(function () use ($request, $articulo) {
-            $articulo->update($this->datosArticulo($request));
+        // Stock por proveedor (desde la ficha): el total sale de la suma de los renglones, no del campo «stock».
+        $porProveedor = StockProveedores::migrada() && $request->has('stock_proveedores') ? $request->validated('stock_proveedores', []) : null;
+
+        $stockAntes = (int) $articulo->stock;
+
+        [$cambios, $dispositivos, $proveedores] = DB::transaction(function () use ($request, $articulo, $porProveedor, $stockAntes) {
+            $datos = $this->datosArticulo($request);
+            if ($porProveedor !== null) {
+                unset($datos['stock']);
+            }
+            $articulo->update($datos);
             // getChanges() = solo los campos que realmente cambiaron (sin updated_at).
             $cambios = collect($articulo->getChanges())->except('updated_at')->all();
             $relaciones = $this->guardarRelaciones($articulo, $request);
+            // Después de los proveedores: un proveedor recién agregado ya cuenta como del artículo.
+            if ($porProveedor !== null && StockPorProveedorFicha::ajustar($articulo, $porProveedor, $request->user())) {
+                $total = (int) ArticuloInventario::query()->whereKey($articulo->id)->value('stock');
+                // Pasar unidades de un proveedor a otro no cambia el total: entonces no se informa como cambio de stock.
+                if ($total !== $stockAntes) {
+                    $cambios['stock'] = $total;
+                }
+            }
             AsignadorCodigos::asignarSiCorresponde($articulo);
 
             return [$cambios, ...$relaciones];

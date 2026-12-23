@@ -30,6 +30,8 @@ type Props = {
     medios: Record<string, string>;
     /** Cuentas para elegir dónde entra el pago (Cobrar saldo). */
     cuentas_cobro?: CuentaCobro[];
+    /** Medios cuya cuenta sin elegir sale de la categoría de lo vendido. */
+    medios_por_categoria?: string[];
     /** Con transferencia hay que elegir «Ya llegó» o «Llega más tarde». */
     pide_llegada?: boolean;
     /** Etapa 22: flujo guiado de devolución (con la base actualizada). */
@@ -46,6 +48,7 @@ export default function Show({
     venta,
     medios,
     cuentas_cobro = [],
+    medios_por_categoria = [],
     pide_llegada = false,
     devolucion_guiada = false,
     modalidades = {},
@@ -359,7 +362,7 @@ export default function Show({
                 </section>
             </div>
 
-            {modal === 'pago' && <ModalPago venta={venta} medios={medios} cuentas={cuentas_cobro} pideLlegada={pide_llegada} onClose={() => setModal(null)} />}
+            {modal === 'pago' && <ModalPago venta={venta} medios={medios} cuentas={cuentas_cobro} porCategoria={medios_por_categoria} pideLlegada={pide_llegada} onClose={() => setModal(null)} />}
             {modal === 'devolucion' &&
                 (devolucion_guiada ? (
                     <AsistenteDevolucion
@@ -385,12 +388,14 @@ function ModalPago({
     venta,
     medios,
     cuentas,
+    porCategoria,
     pideLlegada,
     onClose,
 }: {
     venta: VentaDetalle;
     medios: Record<string, string>;
     cuentas: CuentaCobro[];
+    porCategoria: string[];
     pideLlegada: boolean;
     onClose: () => void;
 }) {
@@ -432,10 +437,10 @@ function ModalPago({
                         </select>
                     </Campo>
                 </div>
-                {opcionesCuenta(cuentas, data.medio).length > 0 && (
+                {opcionesCuenta(cuentas, data.medio, porCategoria.includes(data.medio)).length > 0 && (
                     <Campo label="Cuenta" error={(errors as Record<string, string | undefined>).cuenta_financiera_id}>
                         <select value={data.cuenta_financiera_id} onChange={(e) => setData('cuenta_financiera_id', e.target.value)} className={inputClase}>
-                            {opcionesCuenta(cuentas, data.medio).map((o) => (
+                            {opcionesCuenta(cuentas, data.medio, porCategoria.includes(data.medio)).map((o) => (
                                 <option key={o.valor} value={o.valor}>
                                     {o.texto}
                                 </option>

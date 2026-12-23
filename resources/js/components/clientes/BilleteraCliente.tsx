@@ -82,9 +82,12 @@ type Props = {
     destacada?: boolean;
     /** Botón propio de la pantalla (ej. «Usar billetera para pagar»). */
     accion?: ReactNode;
+    /** Ficha del cliente: «Pagar con billetera» en cada pendiente que el usuario puede cobrar. */
+    onPagar?: (pendiente: DatosBilletera['pendientes'][number]) => void;
+    puedePagar?: (pendiente: DatosBilletera['pendientes'][number]) => boolean;
 };
 
-export default function BilleteraCliente({ datos, compacta = false, destacada = false, accion }: Props) {
+export default function BilleteraCliente({ datos, compacta = false, destacada = false, accion, onPagar, puedePagar }: Props) {
     if (datos === null) {
         return <div className="h-16 animate-pulse rounded-xl bg-gray-100" aria-label="Cargando la billetera del cliente" />;
     }
@@ -118,9 +121,20 @@ export default function BilleteraCliente({ datos, compacta = false, destacada = 
                                 <Link href={enlace(p.tipo, p.id)} className="font-mono text-brand-600 underline">
                                     {p.numero}
                                 </Link>
-                                <span className="text-red-600">
-                                    debe {moneda(p.debe)}
-                                    {!compacta && <span className="text-gray-500"> de {moneda(p.cargado)}</span>}
+                                <span className="flex flex-wrap items-center justify-end gap-2">
+                                    <span className="text-red-600">
+                                        debe {moneda(p.debe)}
+                                        {!compacta && <span className="text-gray-500"> de {moneda(p.cargado)}</span>}
+                                    </span>
+                                    {onPagar && conBilletera && (puedePagar?.(p) ?? true) && (
+                                        <button
+                                            type="button"
+                                            onClick={() => onPagar(p)}
+                                            className="rounded-lg border border-green-300 bg-white px-2 py-1 text-xs font-medium text-green-700 hover:bg-green-50"
+                                        >
+                                            Pagar con billetera
+                                        </button>
+                                    )}
                                 </span>
                             </li>
                         ))}

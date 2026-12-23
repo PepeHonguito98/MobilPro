@@ -40,6 +40,8 @@ type ArticuloForm = {
     descripcion: string | null;
     precio_venta: number;
     stock: number;
+    /** Unidades de cada proveedor (null = «Sin proveedor»); el total es la suma. null sin la migración. */
+    stock_proveedores?: { proveedor_id: number | null; nombre: string; cantidad: number }[] | null;
     stock_minimo: number;
     en_camino: number;
     activo: boolean;
@@ -112,6 +114,10 @@ export default function Form({
         descripcion: articulo?.descripcion ?? '',
         precio_venta: (articulo?.precio_venta ?? 0) as number | '',
         stock: (articulo?.stock ?? 0) as number | '',
+        // Stock por proveedor: clave «p<id>» o «sin».
+        stock_proveedores: Object.fromEntries(
+            (articulo?.stock_proveedores ?? []).map((r) => [r.proveedor_id === null ? 'sin' : `p${r.proveedor_id}`, r.cantidad as number | '']),
+        ) as Record<string, number | ''>,
         stock_minimo: (articulo?.stock_minimo ?? 0) as number | '',
         en_camino: (articulo?.en_camino ?? 0) as number | '',
         activo: articulo?.activo ?? true,
@@ -135,13 +141,39 @@ export default function Form({
     const sufijoCaja = cajas ? (cajas.letras_calidad[data.calidad] ?? '') + (data.con_marco ? cajas.letra_marco : '') : '';
     const cajaSugerida = articulo?.caja_base ? `${articulo.caja_base}${sufijoCaja ? `/${sufijoCaja}` : ''}` : null;
 
+    // Stock por proveedor (al editar, con la migración): los proveedores del formulario, los demás que tienen unidades y
+    // «Sin proveedor». Con algún proveedor, el total es la suma y se edita renglón por renglón.
+    const renglonesStock = (() => {
+        const servidor = articulo?.stock_proveedores;
+        if (!servidor) return [];
+        const nombreDe = (id: number) => proveedores.find((p) => p.id === id)?.nombre ?? servidor.find((r) => r.proveedor_id === id)?.nombre ?? 'Proveedor';
+        const filas: { clave: string; proveedor_id: number | null; nombre: string }[] = [];
+        for (const p of data.proveedores) {
+            if (p.proveedor_id !== '') filas.push({ clave: `p${p.proveedor_id}`, proveedor_id: p.proveedor_id, nombre: nombreDe(p.proveedor_id) });
+        }
+        for (const r of servidor) {
+            const clave = r.proveedor_id === null ? 'sin' : `p${r.proveedor_id}`;
+            if (r.proveedor_id !== null && r.cantidad > 0 && !filas.some((f) => f.clave === clave)) filas.push({ clave, proveedor_id: r.proveedor_id, nombre: r.nombre });
+        }
+        if (filas.length === 0) return [];
+        return [...filas, { clave: 'sin', proveedor_id: null, nombre: 'Sin proveedor' }];
+    })();
+    const cantidadDe = (clave: string) => {
+        const v = data.stock_proveedores[clave];
+        return v === '' || v === undefined ? 0 : v;
+    };
+    const stockSumado = renglonesStock.reduce((t, r) => t + cantidadDe(r.clave), 0);
+
     // Laravel recibe solo ids: marca, modelo principal y compatibles adicionales.
-    transform(({ marca, principal, codigo_caja, ...d }) => ({
+    transform(({ marca, principal, codigo_caja, stock_proveedores: _porProveedor, ...d }) => ({
         ...d,
+        ...(renglonesStock.length > 0
+            ? { stock: stockSumado, stock_proveedores: renglonesStock.map((r) => ({ proveedor_id: r.proveedor_id, cantidad: cantidadDe(r.clave) })) }
+            : {}),
         // Sin la migración el código de caja no se envía.
         ...(cajas ? { codigo_caja } : {}),
         // Vacíos al guardar: valen 0 (el precio no: lo pide el servidor).
-        stock: d.stock === '' ? 0 : d.stock,
+        ...(renglonesStock.length > 0 ? {} : { stock: d.stock === '' ? 0 : d.stock }),
         stock_minimo: d.stock_minimo === '' ? 0 : d.stock_minimo,
         en_camino: d.en_camino === '' ? 0 : d.en_camino,
         marca_id: marca?.id ?? null,
@@ -355,7 +387,7 @@ export default function Form({
                     </Seccion>
                 )}
 
-                <Seccion titulo="Precio y stock" obligatoria conError={hayError(err, 'precio_venta', 'stock', 'stock_minimo', 'en_camino')}>
+                <Seccion titulo="Precio y stock" obligatoria conError={hayError(err, 'precio_venta', 'stock', 'stock_minimo', 'en_camino', 'stock_proveedores', 'stock_proveedores.')}>
                     <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
                         <Campo label="Precio de venta (ARS)" error={err.precio_venta}>
                             <input
@@ -367,13 +399,14 @@ export default function Form({
                                 className={inputClase}
                             />
                         </Campo>
-                        <Campo label="Stock" error={err.stock}>
+                        <Campo label={renglonesStock.length > 0 ? 'Stock (suma de los proveedores)' : 'Stock'} error={err.stock}>
                             <input
                                 type="number"
                                 min={0}
-                                value={data.stock}
+                                value={renglonesStock.length > 0 ? stockSumado : data.stock}
+                                readOnly={renglonesStock.length > 0}
                                 onChange={(e) => setData('stock', numeroOVacio(e.target.value))}
-                                className={inputClase}
+                                className={`${inputClase} ${renglonesStock.length > 0 ? 'bg-gray-50 text-gray-600' : ''}`}
                             />
                         </Campo>
                         <Campo label="Stock mínimo" error={err.stock_minimo}>
@@ -395,6 +428,29 @@ export default function Form({
                             />
                         </Campo>
                     </div>
+                    {renglonesStock.length > 0 && (
+                        <fieldset className="mt-4 rounded-xl border border-gray-200 p-3">
+                            <legend className="px-1 text-sm font-medium text-gray-700">Stock por proveedor</legend>
+                            <p className="mb-2 text-xs text-gray-500">
+                                Cuántas unidades hay de cada proveedor. El stock total es la suma. Cada cambio queda en el historial como un ajuste.
+                            </p>
+                            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 md:grid-cols-3">
+                                {renglonesStock.map((r, i) => (
+                                    <Campo key={r.clave} label={r.nombre} error={err[`stock_proveedores.${i}.cantidad`]}>
+                                        <input
+                                            type="number"
+                                            min={0}
+                                            aria-label={`Stock de ${r.nombre}`}
+                                            value={data.stock_proveedores[r.clave] ?? 0}
+                                            onChange={(e) => setData('stock_proveedores', { ...data.stock_proveedores, [r.clave]: numeroOVacio(e.target.value) })}
+                                            className={inputClase}
+                                        />
+                                    </Campo>
+                                ))}
+                            </div>
+                            {err.stock_proveedores && <p className="mt-1 text-xs text-red-500">{err.stock_proveedores}</p>}
+                        </fieldset>
+                    )}
                 </Seccion>
 
                 <Seccion

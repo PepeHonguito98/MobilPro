@@ -62,14 +62,17 @@ export function DatosTransferencia({ cuenta }: { cuenta: CuentaCobro | null }) {
 }
 
 /** « → Cuenta» para un resumen; vacío si el medio no tiene cuentas. */
-export function textoCuenta(cuentas: CuentaCobro[] | undefined, medio: string, elegida?: string): string {
-    const opcion = opcionesCuenta(cuentas, medio).find((o) => o.valor === (elegida ?? ''));
+export function textoCuenta(cuentas: CuentaCobro[] | undefined, medio: string, elegida?: string, porCategoria = false): string {
+    const opcion = opcionesCuenta(cuentas, medio, porCategoria).find((o) => o.valor === (elegida ?? ''));
 
     return opcion ? ` → ${opcion.texto.replace(' (por defecto)', '')}` : '';
 }
 
-/** Opciones de cuenta para un medio; vacío si el medio no tiene cuentas (no se muestra el selector). */
-export function opcionesCuenta(cuentas: CuentaCobro[] | undefined, medio: string): { valor: string; texto: string }[] {
+/**
+ * Opciones de cuenta para un medio; vacío si el medio no tiene cuentas (no se muestra el selector).
+ * porCategoria (ventas): sin elegir, cada categoría vendida va a su cuenta preferida y el resto a la por defecto.
+ */
+export function opcionesCuenta(cuentas: CuentaCobro[] | undefined, medio: string, porCategoria = false): { valor: string; texto: string }[] {
     const delMedio = (cuentas ?? []).filter((c) => c.medio === medio);
     if (delMedio.length === 0) {
         return [];
@@ -78,8 +81,10 @@ export function opcionesCuenta(cuentas: CuentaCobro[] | undefined, medio: string
     // Sin cuenta por defecto, un cobro por transferencia sin cuenta elegida va a «Cuenta desconocida» (cuenta del sistema).
     const desconocida = defecto ? undefined : delMedio.find((c) => c.sistema);
 
+    const base = defecto ? `${defecto.nombre} (por defecto)` : desconocida ? `${desconocida.nombre} (sin especificar)` : 'Sin asignar';
+
     return [
-        { valor: '', texto: defecto ? `${defecto.nombre} (por defecto)` : desconocida ? `${desconocida.nombre} (sin especificar)` : 'Sin asignar' },
+        { valor: '', texto: porCategoria ? 'Según la categoría' : base },
         ...delMedio.filter((c) => c !== defecto && c !== desconocida).map((c) => ({ valor: String(c.id), texto: c.nombre })),
     ];
 }

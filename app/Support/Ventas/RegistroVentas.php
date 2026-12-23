@@ -27,6 +27,7 @@ use App\Support\Inventario\Stock;
 use App\Support\Inventario\ValoresArticulo;
 use App\Support\Numerador;
 use App\Support\Proveedores\CostosProveedor;
+use App\Support\Tesoreria\CuentasPorCategoria;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -463,6 +464,20 @@ final class RegistroVentas
             return;
         }
         Caja::exigirMedio($medio);
+        // Sin cuenta elegida a mano: la cuenta preferida de cada categoría vendida (CuentasPorCategoria). Si la venta mezcla
+        // categorías con cuentas distintas, el pago se divide en un pago por cuenta, todos en la misma operación de caja.
+        $partes = $cuentaId === null ? CuentasPorCategoria::repartir($venta, $medio, $importe) : [['cuenta' => $cuentaId, 'importe' => $importe]];
+        if (count($partes) > 1) {
+            $operacion ??= Caja::nuevaOperacion();
+        }
+        foreach ($partes as $parte) {
+            self::guardarParte($venta, $cliente, $medio, $parte['importe'], $usuario, $operacion, $nota, $parte['cuenta'], $llegada);
+        }
+    }
+
+    /** Un pago de la venta con dinero, a una cuenta (null = la por defecto del medio): cuenta corriente, pago y caja. */
+    private static function guardarParte(Venta $venta, ?Cliente $cliente, string $medio, string $importe, User $usuario, ?string $operacion, ?string $nota, ?int $cuentaId, ?string $llegada): void
+    {
         $movimiento = $cliente
             ? CuentaCorriente::registrarIngreso($cliente, $importe, "Pago venta {$venta->numero}", 'Medio: '.MedioPago::nombre($medio).($nota ? ". {$nota}" : ''), $usuario, $venta)
             : null;

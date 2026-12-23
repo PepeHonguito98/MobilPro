@@ -30,7 +30,7 @@ final class ComparacionDemo
         // Personal y sueldos: datos verdaderos de los empleados.
         'personal', 'costos_laborales', 'personal_horas',
         // Stock.
-        'inventario_movimientos', 'inventario_movimiento_proveedores', 'recuentos_stock', 'recuento_stock_items', 'faltantes', 'garantias_proveedor', 'prestamos_equipo', 'ordenes_compra', 'orden_compra_items', 'clini_cargas', 'clini_renglones', 'clini_usos',
+        'inventario_movimientos', 'inventario_movimiento_proveedores', 'recuentos_stock', 'recuento_stock_items', 'faltantes', 'garantias_proveedor', 'prestamos_equipo', 'ordenes_compra', 'orden_compra_items', 'clini_cargas', 'clini_renglones', 'clini_usos', 'clini_conversaciones', 'clini_mensajes', 'clini_propuestas', 'pedidos_importador', 'pedido_importador_items', 'competidores', 'listas_competencia', 'precios_competencia',
         // Actividad, avisos e intervenciones.
         'actividades', 'actividad_lecturas', 'avatar_intervenciones', 'chat_mensajes', 'notificaciones', 'datos_demo',
         // Viven siempre en la real.

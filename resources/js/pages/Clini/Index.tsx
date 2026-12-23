@@ -2,8 +2,8 @@
  * Clini (/panel/clini): se pega un texto o se sube un PDF con la mercadería recibida y Clini arma el borrador de la carga.
  * Acá no se mueve nada: se revisa y se confirma en la página de cada carga.
  */
-import { Link, router, useForm } from '@inertiajs/react';
-import { FileText, Sparkles } from 'lucide-react';
+import { Link, router, useForm, usePage } from '@inertiajs/react';
+import { FileText, MessageCircle, Sparkles } from 'lucide-react';
 import { useState } from 'react';
 import { route } from 'ziggy-js';
 import { AvisoExito, botonPrimario, botonSecundario, Campo } from '@/components/clientes/ui';
@@ -43,9 +43,83 @@ type Props = {
     cupo: { hoy: number; limite: number } | null;
     limites: { texto: number; pdf_mb: number };
     cargas: Paginado<ResumenCarga & { renglones: number; unidades: number }> | null;
+    /** Programador: servicios de IA del chat, en el orden en que se prueban (null para los demás). */
+    servicios?: ServicioIa[] | null;
 };
 
-export default function Clini({ disponible, demo, cupo, limites, cargas }: Props) {
+type ServicioIa = { clave: string; nombre: string; modelo: string | null; entrena: boolean; imagenes: boolean; pdf: boolean; con_clave: boolean; pausa_hasta: string | null; motivo: string | null };
+
+/** Estado de los servicios de IA del chat: cuál responde, cuál está en pausa y hasta cuándo. */
+function ServiciosIa({ servicios }: { servicios: ServicioIa[] }) {
+    const hora = (iso: string) => new Date(iso).toLocaleString('es-AR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+    return (
+        <section className="mb-4 rounded-2xl border border-gray-200 bg-white">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 px-4 py-3">
+                <h2 className="text-sm font-semibold text-gray-800">Servicios de IA del chat</h2>
+                <button type="button" className={botonSecundario} onClick={() => router.post(route('panel.clini.chat.reanudar'), {}, { preserveScroll: true })}>
+                    Volver a probar todos
+                </button>
+            </div>
+            <p className="px-4 pt-3 text-xs text-gray-500">
+                Se prueban en este orden. El que se agota, se queda sin saldo o no responde queda en pausa y Clini sigue con el siguiente. Con datos de clientes solo se usan los que no entrenan.
+            </p>
+            <ul className="divide-y divide-gray-100 text-sm">
+                {servicios.map((s) => (
+                    <li key={s.clave} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2">
+                        <span className="min-w-0">
+                            <span className="font-medium text-gray-800">{s.nombre}</span>
+                            <span className="block text-xs text-gray-500">
+                                {[s.modelo ?? 'modelo por defecto', s.entrena ? 'puede entrenar con lo enviado' : 'no entrena (datos de clientes)', s.imagenes && 'lee fotos', s.pdf && 'lee PDF']
+                                    .filter(Boolean)
+                                    .join(' · ')}
+                            </span>
+                        </span>
+                        <span
+                            className={`rounded-full px-2 py-0.5 text-xs font-medium ${!s.con_clave ? 'bg-gray-100 text-gray-600' : s.pausa_hasta ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'}`}
+                        >
+                            {!s.con_clave ? 'Sin clave' : s.pausa_hasta ? `En pausa hasta ${hora(s.pausa_hasta)} (${s.motivo})` : 'Disponible'}
+                        </span>
+                    </li>
+                ))}
+            </ul>
+        </section>
+    );
+}
+
+/** Interruptor del chat flotante: apagado de entrada; cada persona lo enciende para sí. */
+function ChatEncendido() {
+    const encendido = usePage().props.clini_chat;
+    const [enviando, setEnviando] = useState(false);
+    const cambiar = () =>
+        router.put(route('panel.clini.chat.mostrar'), { activo: !encendido }, { preserveScroll: true, onStart: () => setEnviando(true), onFinish: () => setEnviando(false) });
+    return (
+        <section className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-gray-200 bg-white px-4 py-3">
+            <div className="flex min-w-0 items-start gap-3">
+                <MessageCircle className="mt-0.5 size-5 shrink-0 text-brand-500" aria-hidden="true" />
+                <div className="min-w-0">
+                    <h2 className="text-sm font-semibold text-gray-800">Chat flotante</h2>
+                    <p className="text-sm text-gray-600">Un botón abajo a la derecha, en todas las páginas, para hablar con Clini. Solo cambia para vos.</p>
+                </div>
+            </div>
+            <button
+                type="button"
+                role="switch"
+                aria-checked={encendido}
+                aria-label="Chat flotante"
+                onClick={cambiar}
+                disabled={enviando}
+                className="flex items-center gap-2 text-sm font-medium text-gray-700 disabled:opacity-60"
+            >
+                <span className={`relative inline-flex h-6 w-11 rounded-full transition-colors ${encendido ? 'bg-brand-500' : 'bg-gray-300'}`}>
+                    <span className={`absolute top-0.5 size-5 rounded-full bg-white shadow transition-transform ${encendido ? 'translate-x-5' : 'translate-x-0.5'}`} />
+                </span>
+                {encendido ? 'Encendido' : 'Apagado'}
+            </button>
+        </section>
+    );
+}
+
+export default function Clini({ disponible, demo, cupo, limites, cargas, servicios = null }: Props) {
     if (!disponible || cupo === null || cargas === null) {
         return (
             <AdminLayout title="Clini">
@@ -56,7 +130,9 @@ export default function Clini({ disponible, demo, cupo, limites, cargas }: Props
     return (
         <AdminLayout title="Clini">
             <AvisoExito />
+            <ChatEncendido />
             <Formulario demo={demo} cupo={cupo} limites={limites} />
+            {servicios && <ServiciosIa servicios={servicios} />}
             <section className="mb-4 rounded-2xl border border-gray-200 bg-white">
                 <h2 className="border-b border-gray-100 px-4 py-3 text-sm font-semibold text-gray-800">Cargas</h2>
                 {cargas.data.length === 0 ? (

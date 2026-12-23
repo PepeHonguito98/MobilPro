@@ -26,6 +26,8 @@ declare module '@inertiajs/core' {
             avatar: { puede: boolean; encendido: boolean; activo: boolean };
             // Simulador de personas, retirado (config/simulacion.php).
             simulador: boolean;
+            /** Chat flotante de Clini encendido por la persona (y puede usar Clini). */
+            clini_chat: boolean;
             // Etapa 16A: capacidades efectivas y rol (solo para mostrar u ocultar; Laravel controla cada acción).
             capacidades: Capacidad[];
             rol: RolActual | null;

@@ -887,3 +887,195 @@ test('capturas de la novedad «Compra en efectivo con plata de otro lado»', asy
         await elegirEntorno(page, null);
     }
 });
+
+test('capturas de la novedad «Buscar sin acentos»', async ({ sesion }) => {
+    test.setTimeout(120_000);
+    const carpeta = 'public/novedades/2027-01-buscar-sin-acentos';
+    const { page } = await sesion('programador');
+    await page.setViewportSize({ width: 1366, height: 860 });
+    await page.goto('/panel');
+    await elegirEntorno(page, 'demo');
+    try {
+        // Solo navegación: «julian» (sin acento) encuentra a Julián, un cliente ficticio de la DEMO.
+        await page.goto('/panel/clientes?buscar=julian');
+        await expect(page.locator('main').getByText('Julián').first()).toBeVisible();
+        await limpiar(page);
+        const buscador = await page.getByRole('searchbox').first().boundingBox();
+        const fila = await page.locator('main').getByText('Julián').first().boundingBox();
+        await page.screenshot({
+            path: `${carpeta}/1.png`,
+            clip: { x: buscador!.x - 16, y: buscador!.y - 16, width: 640, height: fila!.y + fila!.height - buscador!.y + 40 },
+        });
+    } finally {
+        await page.goto('/panel');
+        await elegirEntorno(page, null);
+    }
+});
+
+test('capturas de la novedad «Pagar lo que debe con la billetera»', async ({ sesion }) => {
+    test.setTimeout(150_000);
+    const carpeta = 'public/novedades/2027-01-pagar-con-billetera';
+    // Cliente de la DEMO que debe una venta y una orden; se le carga dinero a favor solo para la captura y se revierte.
+    const CLIENTE = 10;
+    const CONCEPTO = 'Captura de la novedad «Pagar con billetera»';
+    const { page } = await sesion('programador');
+    page.setDefaultTimeout(15_000);
+    await page.setViewportSize({ width: 1366, height: 860 });
+    const xsrf = async () => decodeURIComponent((await page.context().cookies()).find((c) => c.name === 'XSRF-TOKEN')!.value);
+    const revertirCreditos = async () => {
+        await page.goto(`/panel/clientes/${CLIENTE}`);
+        const movimientos = await page.evaluate(() => {
+            const s = document.querySelector('script[data-page]') as HTMLScriptElement | null;
+            return JSON.parse(s ? s.textContent! : document.querySelector('#app')!.getAttribute('data-page')!).props.movimientos.data;
+        });
+        for (const m of (movimientos as { id: number; concepto: string; tipo: string }[]).filter((x) => x.concepto === CONCEPTO && x.tipo === 'credito')) {
+            const r = await page.request.post(`/panel/clientes/${CLIENTE}/movimientos/${m.id}/revertir`, {
+                headers: { 'X-XSRF-TOKEN': await xsrf(), Accept: 'text/html' },
+                form: { motivo: 'Solo era para la captura de la novedad' },
+            });
+            expect(r.status()).toBeLessThan(500);
+        }
+    };
+    await page.goto('/panel');
+    await elegirEntorno(page, 'demo');
+    try {
+        await revertirCreditos();
+        const ahora = new Date().toLocaleString('sv-SE', { timeZone: 'America/Argentina/Buenos_Aires' }).slice(0, 16).replace(' ', 'T');
+        const r = await page.request.post(`/panel/clientes/${CLIENTE}/movimientos`, {
+            headers: { 'X-XSRF-TOKEN': await xsrf(), Accept: 'text/html' },
+            form: { tipo: 'credito', importe: '20000', fecha: ahora, concepto: CONCEPTO },
+        });
+        expect(r.ok()).toBeTruthy();
+
+        // 1. La billetera en la ficha, con «Pagar con billetera» en cada pendiente.
+        await page.goto(`/panel/clientes/${CLIENTE}`);
+        const billetera = page.getByRole('region', { name: 'Billetera del cliente' });
+        await expect(billetera.getByRole('button', { name: 'Pagar con billetera' }).first()).toBeVisible();
+        await limpiar(page);
+        await billetera.screenshot({ path: `${carpeta}/1.png` });
+
+        // 2. La ventana del pago (no se confirma).
+        await billetera.getByRole('button', { name: 'Pagar con billetera' }).first().click();
+        const dialogo = ventana(page, /con la billetera$/);
+        await expect(dialogo).toBeVisible();
+        await limpiar(page);
+        await dialogo.screenshot({ path: `${carpeta}/2.png` });
+        await page.keyboard.press('Escape');
+    } finally {
+        await revertirCreditos();
+        await page.goto('/panel');
+        await elegirEntorno(page, null);
+    }
+});
+
+test('capturas de la novedad «Cuenta para cobrar cada categoría»', async ({ sesion }) => {
+    test.setTimeout(150_000);
+    const carpeta = 'public/novedades/2027-01-cuenta-por-categoria';
+    const { page } = await sesion('programador');
+    page.setDefaultTimeout(15_000);
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await page.goto('/panel');
+    await elegirEntorno(page, 'demo');
+    const selector = () => page.getByLabel(/^Cuenta para cobrar Módulos? con Transferencia/);
+    try {
+        // Se elige una cuenta para los módulos solo para la captura; al final vuelve a la cuenta por defecto.
+        await page.goto('/panel/finanzas/cuentas');
+        const seccion = page.locator('details').filter({ hasText: 'Cuenta para cobrar cada categoría' });
+        if (!(await seccion.evaluate((el) => (el as HTMLDetailsElement).open))) {
+            await seccion.locator('summary').click();
+        }
+        await selector().selectOption({ label: 'Galicia Ale' });
+        await expect(seccion.getByText('1 con cuenta propia')).toBeVisible();
+        await limpiar(page);
+        await seccion.screenshot({ path: `${carpeta}/1.png` });
+
+        // 2. En la venta, la cuenta vacía dice que se elige según lo que se vende (no se guarda la venta).
+        await page.goto('/panel/ventas/nueva');
+        await page.getByLabel('Buscar producto').fill('A22');
+        await page.getByRole('button', { name: /A22/ }).first().click();
+        await page.getByLabel('Medio de pago').first().selectOption('transferencia');
+        const cuenta = page.locator('select').filter({ has: page.locator('option', { hasText: 'Según la categoría' }) }).first();
+        await expect(cuenta).toBeVisible();
+        await limpiar(page);
+        // Abierto, para que se lea la opción; el recorte va del medio de pago a la lista de cuentas.
+        const medio = await page.getByLabel('Medio de pago').first().boundingBox();
+        await cuenta.focus();
+        const lista = await cuenta.boundingBox();
+        const x = Math.min(medio!.x, lista!.x) - 16;
+        const y = Math.min(medio!.y, lista!.y) - 40;
+        await page.screenshot({
+            path: `${carpeta}/2.png`,
+            clip: { x, y, width: Math.max(medio!.x + medio!.width, lista!.x + lista!.width) - x + 16, height: Math.max(medio!.y + medio!.height, lista!.y + lista!.height) - y + 16 },
+        });
+    } finally {
+        await page.goto('/panel/finanzas/cuentas');
+        const seccion = page.locator('details').filter({ hasText: 'Cuenta para cobrar cada categoría' });
+        if (!(await seccion.evaluate((el) => (el as HTMLDetailsElement).open))) {
+            await seccion.locator('summary').click();
+        }
+        if ((await selector().inputValue()) !== '') {
+            await selector().selectOption('');
+            await expect(seccion.getByText('todas a la cuenta por defecto')).toBeVisible();
+        }
+        await page.goto('/panel');
+        await elegirEntorno(page, null);
+    }
+});
+
+test('capturas de la novedad «Faltantes por proveedor»', async ({ sesion }) => {
+    test.setTimeout(120_000);
+    const carpeta = 'public/novedades/2027-01-faltantes-proveedor';
+    const { page } = await sesion('programador');
+    page.setDefaultTimeout(15_000);
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await page.goto('/panel');
+    await elegirEntorno(page, 'demo');
+    const proveedorDe = () => page.getByLabel('Proveedor de Pin de carga Moto G22');
+    try {
+        // A un faltante de la DEMO se le pone proveedor solo para la captura; al final vuelve a «sin proveedor».
+        await page.goto('/panel/faltantes');
+        const elegido = (await proveedorDe().locator('option').nth(1).textContent())!.trim();
+        await proveedorDe().selectOption({ index: 1 });
+        await page.waitForLoadState('networkidle');
+        await page.goto('/panel/faltantes');
+        await page.locator('main label').filter({ has: page.getByText('Proveedor', { exact: true }) }).locator('select').selectOption({ label: elegido });
+        await page.getByText('Ver el mensaje').first().click();
+        await limpiar(page);
+        const main = await page.locator('main').boundingBox();
+        await page.screenshot({ path: `${carpeta}/1.png`, clip: { x: main!.x, y: main!.y, width: Math.min(main!.width, 1000), height: 700 } });
+    } finally {
+        await page.goto('/panel/faltantes');
+        if ((await proveedorDe().inputValue()) !== '') {
+            await proveedorDe().selectOption('');
+            await page.waitForLoadState('networkidle');
+        }
+        await page.goto('/panel');
+        await elegirEntorno(page, null);
+    }
+});
+
+test('capturas de la novedad «Stock por proveedor en la ficha»', async ({ sesion }) => {
+    test.setTimeout(120_000);
+    const carpeta = 'public/novedades/2027-01-stock-por-proveedor';
+    const { page } = await sesion('programador');
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await page.goto('/panel');
+    await elegirEntorno(page, 'demo');
+    try {
+        // Solo navegación: el A22 5G de la DEMO tiene dos proveedores. No se guarda.
+        await page.goto('/panel/inventario/37/editar');
+        const grupo = page.locator('fieldset').filter({ hasText: 'Stock por proveedor' });
+        await expect(grupo).toBeVisible();
+        await grupo.scrollIntoViewIfNeeded();
+        await limpiar(page);
+        // Sin el precio de venta en la captura.
+        const fila = page.locator('div.grid', { has: page.getByText('Stock (suma de los proveedores)') }).last();
+        await fila.locator(':scope > *').first().evaluate((el) => ((el as HTMLElement).style.visibility = 'hidden'));
+        const total = await page.getByText('Stock (suma de los proveedores)').boundingBox();
+        const abajo = await grupo.boundingBox();
+        await page.screenshot({ path: `${carpeta}/1.png`, clip: { x: abajo!.x - 16, y: total!.y - 16, width: abajo!.width + 32, height: abajo!.y + abajo!.height - total!.y + 32 } });
+    } finally {
+        await page.goto('/panel');
+        await elegirEntorno(page, null);
+    }
+});

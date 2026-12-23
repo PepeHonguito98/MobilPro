@@ -199,7 +199,7 @@ final class Rendimiento
     }
 
     /** Cobros (y sus reversiones) de la caja, con el efecto firmado. */
-    private static function movimientosCobro(string $ini, string $fin, ?int $soloId = null)
+    public static function movimientosCobro(string $ini, string $fin, ?int $soloId = null)
     {
         return DB::table('caja_movimientos as c')->leftJoin('caja_movimientos as o', 'o.id', '=', 'c.revierte_id')
             ->whereBetween('c.fecha', [$ini, $fin])
@@ -214,7 +214,7 @@ final class Rendimiento
             });
     }
 
-    private static function segundos(object $t): int
+    public static function segundos(object $t): int
     {
         if ($t->segundos !== null) {
             return (int) $t->segundos;

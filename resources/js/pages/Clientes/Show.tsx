@@ -14,6 +14,8 @@ import { route } from 'ziggy-js';
 import AccionesContacto from '@/components/clientes/AccionesContacto';
 import BilleteraCliente from '@/components/clientes/BilleteraCliente';
 import type { DatosBilletera } from '@/components/clientes/BilleteraCliente';
+import ModalPagoBilletera from '@/components/clientes/ModalPagoBilletera';
+import type { PendienteBilletera } from '@/components/clientes/ModalPagoBilletera';
 import ModalContacto from '@/components/clientes/ModalContacto';
 import ModalMovimiento from '@/components/clientes/ModalMovimiento';
 import type { TipoManual } from '@/components/clientes/ModalMovimiento';
@@ -110,6 +112,7 @@ export default function Show({
     const [movimientoNuevo, setMovimientoNuevo] = useState<TipoManual | null>(null);
     const [ultimoTipo, setUltimoTipo] = useState<TipoManual>('credito');
     const [aRevertir, setARevertir] = useState<Movimiento | null>(null);
+    const [pagando, setPagando] = useState<PendienteBilletera | null>(null);
     const [contactoEditado, setContactoEditado] = useState<Contacto | null>(null);
     const [modalContacto, setModalContacto] = useState(false);
     const [contactoAEliminar, setContactoAEliminar] = useState<Contacto | null>(null);
@@ -310,7 +313,12 @@ export default function Show({
                     )}
                     {cuenta && billetera && (
                         <div className="mt-3">
-                            <BilleteraCliente datos={billetera} />
+                            <BilleteraCliente
+                                datos={billetera}
+                                onPagar={activo ? setPagando : undefined}
+                                puedePagar={(p) => puede(p.tipo === 'orden' ? 'ordenes.cobrar' : 'ventas.cobrar')}
+                            />
+                            <ModalPagoBilletera pendiente={pagando} billetera={billetera.billetera} onClose={() => setPagando(null)} />
                         </div>
                     )}
                     {!activo && (

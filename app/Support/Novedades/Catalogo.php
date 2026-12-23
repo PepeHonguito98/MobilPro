@@ -25,6 +25,58 @@ final class Catalogo
     {
         return [
             [
+                'clave' => '2027-01-buscar-sin-acentos',
+                'fecha' => '2026-12-22',
+                'titulo' => 'El buscador ya no distingue acentos',
+                'sector' => 'inicio',
+                'capacidades' => ['clientes.ver', 'ordenes.ver', 'inventario.ver', 'ventas.ver'],
+                'pasos' => [
+                    ['imagen' => 'novedades/2027-01-buscar-sin-acentos/1.png', 'texto' => 'Podés escribir con o sin acento: «julian» encuentra a Julián, «bateria» a Batería y «pena» a Peña. Vale en todos los buscadores (clientes, órdenes, inventario, ventas, proveedores…). Los guiones, puntos y espacios se siguen respetando.'],
+                ],
+            ],
+            [
+                'clave' => '2027-01-pagar-con-billetera',
+                'fecha' => '2026-12-22',
+                'titulo' => 'Pagar lo que debe con la billetera, desde la ficha del cliente',
+                'sector' => ['panel.clientes.show'],
+                'capacidades' => ['ventas.cobrar', 'ordenes.cobrar'],
+                'pasos' => [
+                    ['imagen' => 'novedades/2027-01-pagar-con-billetera/1.png', 'texto' => 'Si el cliente tiene plata a favor, cada venta u orden que debe muestra «Pagar con billetera».'],
+                    ['imagen' => 'novedades/2027-01-pagar-con-billetera/2.png', 'texto' => 'Elegís cuánto usar (de entrada, lo que alcanza para pagarla). No pasa por la caja: se usa la plata que ya dejó.'],
+                ],
+            ],
+            [
+                'clave' => '2027-01-cuenta-por-categoria',
+                'fecha' => '2026-12-22',
+                'titulo' => 'Cuenta para cobrar cada categoría',
+                'sector' => ['panel.finanzas.cuentas', 'panel.ventas.create'],
+                'capacidades' => ['tesoreria.cuentas'],
+                'pasos' => [
+                    ['imagen' => 'novedades/2027-01-cuenta-por-categoria/1.png', 'texto' => 'En Finanzas → Cuentas, «Cuenta para cobrar cada categoría» elige a qué cuenta entra lo que se vende de cada categoría, por medio de pago (ej. Módulos en efectivo → «Efectivo módulos»). Vacío: la cuenta por defecto del medio.'],
+                    ['imagen' => 'novedades/2027-01-cuenta-por-categoria/2.png', 'texto' => 'Al vender, si no elegís la cuenta a mano dice «Según la categoría». Si la venta mezcla categorías, el pago se divide según lo vendido de cada una. Las órdenes de reparación siguen como antes.'],
+                ],
+            ],
+            [
+                'clave' => '2027-01-faltantes-proveedor',
+                'fecha' => '2026-12-22',
+                'titulo' => 'Faltantes por proveedor, con el mensaje listo',
+                'sector' => ['panel.faltantes'],
+                'capacidades' => ['faltantes.gestionar'],
+                'pasos' => [
+                    ['imagen' => 'novedades/2027-01-faltantes-proveedor/1.png', 'texto' => 'Arriba elegí el proveedor: queda solo su lista, y los sugeridos por stock mínimo de ese proveedor. Cambiá la cantidad de cada artículo y «Ver el mensaje» la muestra al momento. WhatsApp abre el chat del proveedor si tiene número cargado.'],
+                ],
+            ],
+            [
+                'clave' => '2027-01-stock-por-proveedor',
+                'fecha' => '2026-12-22',
+                'titulo' => 'Stock de cada proveedor en la ficha del artículo',
+                'sector' => ['panel.inventario.edit'],
+                'capacidades' => ['inventario.editar'],
+                'pasos' => [
+                    ['imagen' => 'novedades/2027-01-stock-por-proveedor/1.png', 'texto' => 'Al editar un artículo con proveedores, escribí cuántas unidades hay de cada uno (y «Sin proveedor»). El stock total es la suma y cada cambio queda en el historial como un ajuste de ese proveedor. Fuera de la ficha, el total se sigue cambiando como siempre.'],
+                ],
+            ],
+            [
                 'clave' => '2027-01-plata-clientes',
                 'fecha' => '2026-12-21',
                 'titulo' => 'Plata a favor de clientes en Cuentas',

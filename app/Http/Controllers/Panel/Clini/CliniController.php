@@ -12,6 +12,7 @@ use App\Models\ProveedorMovimiento;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
 use App\Support\Clini\Cargas;
+use App\Support\Clini\Chat;
 use App\Support\Clini\Lectura;
 use App\Support\Demo\Entorno;
 use App\Support\Esquema\Clini;
@@ -24,6 +25,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Attributes\Controllers\Middleware;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
@@ -50,6 +52,8 @@ class CliniController extends Controller
             'demo' => Entorno::dePrueba(),
             'cupo' => $migrada ? Lectura::cupo($u) : null,
             'limites' => ['texto' => (int) config('clini.texto_maximo'), 'pdf_mb' => intdiv((int) config('clini.pdf_kb'), 1024)],
+            // Estado de los servicios de IA del chat: solo para quien supervisa Clini (el Programador).
+            'servicios' => Cargas::supervisa($u) ? Chat::servicios() : null,
             'cargas' => $migrada ? CliniCarga::query()->when(! Cargas::supervisa($u), fn ($q) => $q->where('user_id', $u->id))
                 ->with('usuario:id,name', 'proveedor:id,nombre')->withCount('renglones')->withSum('renglones', 'cantidad')->orderByDesc('id')->paginate(20)
                 ->through(fn (CliniCarga $c) => self::resumen($c) + ['renglones' => $c->renglones_count, 'unidades' => (int) $c->renglones_sum_cantidad]) : null,
@@ -154,13 +158,27 @@ class CliniController extends Controller
         return $disco->response($carga->archivo_ruta, "clini-{$carga->id}.pdf", ['Content-Type' => 'application/pdf', 'X-Content-Type-Options' => 'nosniff']);
     }
 
-    /** Artículo nuevo desde un renglón: mismas reglas que el alta del inventario; nace con stock 0 y lo suma la carga. */
+    /**
+     * Artículo nuevo desde un renglón: mismas reglas que el alta del inventario; nace con stock 0 y lo suma la carga.
+     * Con el proveedor de la carga queda vinculado como preferido, con el costo leído si está en la moneda del proveedor.
+     */
     public function articuloNuevo(ArticuloInventarioRequest $request): JsonResponse
     {
         Clini::exigir();
-        $a = AltaArticulo::crearRapido($request);
+        $extra = $request->validate([
+            'clini_proveedor_id' => ['nullable', 'integer', Rule::exists('proveedores', 'id')->where('activo', true)],
+            'clini_costo' => ['nullable', 'string', 'max:20'],
+            'clini_moneda' => ['nullable', Rule::in(['ARS', 'USD'])],
+        ]);
+        [$a, $conCosto] = DB::transaction(function () use ($request, $extra) {
+            $a = AltaArticulo::crearRapido($request);
+            $conCosto = ($extra['clini_proveedor_id'] ?? null) === null ? null
+                : Cargas::vincularProveedor($a, (int) $extra['clini_proveedor_id'], $extra['clini_costo'] ?? null, $extra['clini_moneda'] ?? 'ARS');
 
-        return response()->json(['id' => $a->id, 'nombre' => Stock::nombre($a->fresh())]);
+            return [$a, $conCosto];
+        });
+
+        return response()->json(['id' => $a->id, 'nombre' => Stock::nombre($a->fresh()), 'costo_guardado' => $conCosto]);
     }
 
     private function exigirVer(Request $request, CliniCarga $carga): void
@@ -206,7 +224,10 @@ class CliniController extends Controller
             'articulo' => $r->articulo_inventario_id !== null ? $opcion($r->articulo_inventario_id) : null,
             'candidatos' => collect($r->candidatos ?? [])->map($opcion)->filter()->values(),
             'leido' => $leido === null ? null : ['texto' => $leido['texto'], 'nombre' => $leido['nombre'] ?? $leido['modelo'], 'categoria' => $leido['categoria'],
-                'en_dolares' => $leido['moneda'] === 'USD' ? $leido['costo'] : null],
+                'en_dolares' => $leido['moneda'] === 'USD' ? $leido['costo'] : null,
+                // Para completar el alta rápida con lo leído (lo que no se leyó llega vacío).
+                'marca' => $leido['marca'] ?? null, 'modelo' => $leido['modelo'] ?? null, 'calidad' => $leido['calidad'] ?? null,
+                'con_marco' => $leido['con_marco'] ?? null, 'color' => $leido['color'] ?? null],
         ];
     }
 }

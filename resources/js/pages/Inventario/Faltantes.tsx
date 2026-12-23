@@ -2,10 +2,12 @@
  * Faltantes (/panel/faltantes): lo que hay que pedirle a cada proveedor.
  *
  * - Se agregan a mano, desde una orden en pausa por un repuesto o tocando una sugerencia (artículos en su stock mínimo).
- * - Agrupados por proveedor (el elegido del artículo; se puede cambiar). El pedido se copia o se abre en WhatsApp.
+ * - Agrupados por proveedor (el elegido del artículo; se puede cambiar) y filtrables por proveedor (?proveedor=).
+ * - El mensaje de cada proveedor se arma con las cantidades que se van escribiendo; se copia o se abre en el WhatsApp del
+ *   proveedor (si tiene uno cargado en su ficha).
  * - Pedido, recibido y descartado son solo marcas: no suman stock ni cargan deuda (eso se hace en la compra).
  */
-import { Link, router, useForm } from '@inertiajs/react';
+import { Link, router, useForm, usePage } from '@inertiajs/react';
 import { Check, Copy, MessageCircle, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { route } from 'ziggy-js';
@@ -48,9 +50,10 @@ type Sugerido = {
     stock_minimo: number;
     en_camino: number;
     cantidad: number;
+    proveedor_id?: number | null;
     proveedor: string | null;
 };
-type Proveedor = { id: number; nombre: string };
+type Proveedor = { id: number; nombre: string; whatsapp?: string | null };
 type Props = {
     disponible: boolean;
     abiertos: Faltante[];
@@ -73,15 +76,47 @@ export default function Faltantes({
     garantias_disponible,
 }: Props) {
     const [agregando, setAgregando] = useState(false);
-    const grupos = new Map<string, Faltante[]>();
-    for (const f of abiertos) {
-        const clave = f.proveedor ?? '';
-        grupos.set(clave, [...(grupos.get(clave) ?? []), f]);
-    }
-    // Los proveedores por nombre; lo que no tiene proveedor, al final.
-    const ordenados = [...grupos.entries()].sort(([a], [b]) =>
-        a === '' ? 1 : b === '' ? -1 : a.localeCompare(b, 'es'),
+    // Filtro por proveedor: '' = todos, 'sin' = sin proveedor, o el id. Queda en la dirección (?proveedor=).
+    const { url } = usePage();
+    const [filtro, setFiltro] = useState(
+        () => new URLSearchParams(url.split('?')[1] ?? '').get('proveedor') ?? '',
     );
+    const elegirFiltro = (valor: string) => {
+        setFiltro(valor);
+        const q = new URLSearchParams(window.location.search);
+        if (valor === '') q.delete('proveedor');
+        else q.set('proveedor', valor);
+        window.history.replaceState(
+            window.history.state,
+            '',
+            `${window.location.pathname}${q.toString() ? `?${q}` : ''}`,
+        );
+    };
+    const claveDe = (id: number | null | undefined) =>
+        id === null || id === undefined ? 'sin' : String(id);
+    const pasaFiltro = (id: number | null | undefined) =>
+        filtro === '' || claveDe(id) === filtro;
+
+    const grupos = new Map<string, { nombre: string; filas: Faltante[] }>();
+    for (const f of abiertos) {
+        const clave = claveDe(f.proveedor_id);
+        const grupo = grupos.get(clave) ?? { nombre: f.proveedor ?? '', filas: [] };
+        grupos.set(clave, { ...grupo, filas: [...grupo.filas, f] });
+    }
+    // Proveedores para filtrar: los que tienen algo para pedir o sugerido.
+    const conAlgo = new Map<string, string>();
+    for (const [clave, g] of grupos) conAlgo.set(clave, g.nombre);
+    for (const s of sugeridos) conAlgo.set(claveDe(s.proveedor_id), s.proveedor ?? '');
+    const opcionesFiltro = [...conAlgo.entries()].sort(([a, x], [b, y]) =>
+        a === 'sin' ? 1 : b === 'sin' ? -1 : x.localeCompare(y, 'es'),
+    );
+    // Los proveedores por nombre; lo que no tiene proveedor, al final.
+    const ordenados = [...grupos.entries()]
+        .filter(([clave]) => filtro === '' || clave === filtro)
+        .sort(([a, x], [b, y]) =>
+            a === 'sin' ? 1 : b === 'sin' ? -1 : x.nombre.localeCompare(y.nombre, 'es'),
+        );
+    const sugeridosVisibles = sugeridos.filter((s) => pasaFiltro(s.proveedor_id));
 
     return (
         <AdminLayout title="Faltantes">
@@ -108,17 +143,35 @@ export default function Faltantes({
                     aplicar una actualización.
                 </p>
             )}
+            {disponible && opcionesFiltro.length > 1 && (
+                <label className="mb-4 flex flex-wrap items-center gap-2 text-sm text-gray-700">
+                    <span className="font-medium">Proveedor</span>
+                    <select
+                        value={filtro}
+                        onChange={(e) => elegirFiltro(e.target.value)}
+                        className={`${inputClase} h-9 max-w-56`}
+                    >
+                        <option value="">Todos</option>
+                        {opcionesFiltro.map(([clave, nombre]) => (
+                            <option key={clave} value={clave}>
+                                {clave === 'sin' ? 'Sin proveedor' : nombre}
+                            </option>
+                        ))}
+                    </select>
+                </label>
+            )}
             {disponible && ordenados.length === 0 && (
                 <p className="rounded-2xl border border-dashed border-gray-300 bg-white px-4 py-8 text-center text-sm text-gray-500">
-                    No hay nada para pedir.
+                    {filtro === '' ? 'No hay nada para pedir.' : 'No hay nada para pedirle a este proveedor.'}
                 </p>
             )}
             <div className="space-y-4">
-                {ordenados.map(([proveedor, filas]) => (
+                {ordenados.map(([clave, g]) => (
                     <GrupoProveedor
-                        key={proveedor}
-                        nombre={proveedor}
-                        filas={filas}
+                        key={clave}
+                        nombre={g.nombre}
+                        whatsapp={proveedores.find((p) => String(p.id) === clave)?.whatsapp ?? null}
+                        filas={g.filas}
                         proveedores={proveedores}
                     />
                 ))}
@@ -132,7 +185,7 @@ export default function Faltantes({
                 />
             )}
 
-            {sugeridos.length > 0 && <Sugeridos filas={sugeridos} />}
+            {sugeridosVisibles.length > 0 && <Sugeridos filas={sugeridosVisibles} />}
 
             {cerrados.length > 0 && (
                 <details className="mt-6 rounded-2xl border border-gray-200 bg-white p-4">
@@ -170,19 +223,28 @@ function marcar(
 
 function GrupoProveedor({
     nombre,
+    whatsapp,
     filas,
     proveedores,
 }: {
     nombre: string;
+    /** WhatsApp del proveedor (solo dígitos, para wa.me); null = se elige el chat al abrirlo. */
+    whatsapp: string | null;
     filas: Faltante[];
     proveedores: Proveedor[];
 }) {
     const gestiona = usePuede()('faltantes.gestionar');
     const [quitados, setQuitados] = useState<number[]>([]);
     const [copiado, setCopiado] = useState<'si' | 'error' | null>(null);
+    // Cantidades mientras se escriben: el mensaje se arma con ellas (al salir del campo se guardan).
+    const [cantidades, setCantidades] = useState<Record<number, string>>({});
+    const cantidadDe = (f: Faltante) => {
+        const n = Number(cantidades[f.id]);
+        return cantidades[f.id] !== undefined && Number.isInteger(n) && n >= 1 ? n : f.cantidad;
+    };
     const elegidos = filas.filter((f) => !quitados.includes(f.id));
     const ids = elegidos.map((f) => f.id);
-    const texto = `Hola! Necesito pedir:\n${elegidos.map((f) => `• ${f.cantidad} × ${f.descripcion}`).join('\n')}`;
+    const texto = `Hola! Necesito pedir:\n${elegidos.map((f) => `• ${cantidadDe(f)} × ${f.descripcion}`).join('\n')}`;
     const copiar = async () => {
         try {
             await navigator.clipboard.writeText(texto);
@@ -221,7 +283,8 @@ function GrupoProveedor({
                     </button>
                     {ids.length > 0 && (
                         <a
-                            href={enlaceChat(null, texto)}
+                            href={enlaceChat(whatsapp, texto)}
+                            title={whatsapp ? `Abrir el chat con ${nombre}` : 'El proveedor no tiene WhatsApp cargado: elegí el chat al abrirlo'}
                             target="_blank"
                             rel="noopener noreferrer"
                             className={`${botonSecundario} ${chico}`}
@@ -324,19 +387,48 @@ function GrupoProveedor({
                             </p>
                         </div>
                         {gestiona ? (
-                            <Editar f={f} proveedores={proveedores} />
+                            <Editar
+                                f={f}
+                                proveedores={proveedores}
+                                cantidad={cantidades[f.id] ?? String(f.cantidad)}
+                                onCantidad={(v) => {
+                                    setCopiado(null);
+                                    setCantidades((c) => ({ ...c, [f.id]: v }));
+                                }}
+                            />
                         ) : (
                             <span className="tabular-nums">× {f.cantidad}</span>
                         )}
                     </li>
                 ))}
             </ul>
+            {ids.length > 0 && (
+                <details className="border-t border-gray-100 px-4 py-2">
+                    <summary className="cursor-pointer text-xs font-medium text-gray-600">
+                        Ver el mensaje
+                    </summary>
+                    <pre className="mt-2 rounded-lg bg-gray-50 p-3 text-xs whitespace-pre-wrap text-gray-800">
+                        {texto}
+                    </pre>
+                </details>
+            )}
         </section>
     );
 }
 
-function Editar({ f, proveedores }: { f: Faltante; proveedores: Proveedor[] }) {
-    const [cantidad, setCantidad] = useState(String(f.cantidad));
+function Editar({
+    f,
+    proveedores,
+    cantidad,
+    onCantidad,
+}: {
+    f: Faltante;
+    proveedores: Proveedor[];
+    /** La cantidad que se está escribiendo (la lleva el grupo, para armar el mensaje). */
+    cantidad: string;
+    onCantidad: (valor: string) => void;
+}) {
+    const setCantidad = onCantidad;
     const guardar = (datos: {
         cantidad?: number;
         proveedor_id?: number | null;

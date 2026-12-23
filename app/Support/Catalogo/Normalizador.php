@@ -19,7 +19,36 @@ class Normalizador
      */
     public static function contiene(string $texto): string
     {
-        return '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], mb_strtolower($texto)).'%';
+        return '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], self::plano($texto)).'%';
+    }
+
+    /**
+     * Letras que el buscador no distingue de su vocal o consonante simple. Van también las mayúsculas: el LOWER de
+     * SQLite solo pasa a minúsculas las letras ASCII.
+     */
+    private const SIN_ACENTOS = [
+        'á' => 'a', 'é' => 'e', 'í' => 'i', 'ó' => 'o', 'ú' => 'u', 'ü' => 'u', 'ñ' => 'n',
+        'Á' => 'a', 'É' => 'e', 'Í' => 'i', 'Ó' => 'o', 'Ú' => 'u', 'Ü' => 'u', 'Ñ' => 'n',
+    ];
+
+    /** Texto para buscar: en minúsculas y sin acentos ni eñes («Cámara» → «camara», «Peña» → «pena»). */
+    public static function plano(string $texto): string
+    {
+        return strtr(mb_strtolower($texto), self::SIN_ACENTOS);
+    }
+
+    /**
+     * La expresión SQL de una columna (o de una concatenación) llevada al mismo criterio que plano(), para compararla
+     * con el patrón de contiene(). Usa REPLACE anidados: igual en PostgreSQL y en SQLite, sin extensiones.
+     */
+    public static function columna(string $expresion): string
+    {
+        $sql = "LOWER({$expresion})";
+        foreach (self::SIN_ACENTOS as $de => $a) {
+            $sql = "REPLACE({$sql}, '{$de}', '{$a}')";
+        }
+
+        return $sql;
     }
 
     /**

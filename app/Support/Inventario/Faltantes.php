@@ -9,7 +9,9 @@ use App\Models\Proveedor;
 use App\Models\User;
 use App\Support\Actividad\RegistroActividad;
 use App\Support\Clientes\CuentaCorriente;
+use App\Support\Clientes\Telefonos;
 use App\Support\Esquema\MejorasOrdenes;
+use App\Support\Esquema\ProveedorFicha;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -125,7 +127,11 @@ final class Faltantes
             'cerrados' => $filas()->whereNotIn('estado', Faltante::ABIERTOS)->orderByDesc('cerrado_at')->orderByDesc('id')->limit(self::CERRADOS)->get()
                 ->map(fn (Faltante $f) => self::fila($f))->all(),
             'sugeridos' => self::sugeridos($abiertos->pluck('articulo_inventario_id')->filter()),
-            'proveedores' => Proveedor::query()->where('activo', true)->orderBy('nombre')->get(['id', 'nombre'])->map->only(['id', 'nombre'])->all(),
+            // Con el WhatsApp de cada uno (su contacto de WhatsApp o un celular), para mandarle el pedido directo.
+            'proveedores' => Proveedor::query()->where('activo', true)->orderBy('nombre')
+                ->when(ProveedorFicha::migrada(), fn ($q) => $q->with('contactos'))->get(['id', 'nombre'])
+                ->map(fn (Proveedor $p) => ['id' => $p->id, 'nombre' => $p->nombre,
+                    'whatsapp' => ProveedorFicha::migrada() ? Telefonos::whatsappDeContactos($p->contactos) : null])->all(),
         ];
     }
 
@@ -144,7 +150,7 @@ final class Faltantes
                 $p = $a->proveedores->first(fn ($p) => (bool) $p->pivot->preferido);
 
                 return ['articulo_id' => $a->id, 'descripcion' => Stock::nombre($a), 'stock' => $a->stock, 'stock_minimo' => $a->stock_minimo,
-                    'en_camino' => $a->en_camino, 'cantidad' => max(1, $a->stock_minimo - $a->stock - $a->en_camino), 'proveedor' => $p?->nombre];
+                    'en_camino' => $a->en_camino, 'cantidad' => max(1, $a->stock_minimo - $a->stock - $a->en_camino), 'proveedor_id' => $p?->id, 'proveedor' => $p?->nombre];
             })->all();
     }
 

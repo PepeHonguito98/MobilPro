@@ -52,3 +52,8 @@ export function useAlEscribir(texto: string, buscar: () => void, espera = 400) {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [texto]);
 }
+
+/** Texto para comparar al buscar en la pantalla: mayúsculas, sin acentos ni eñes (como Normalizador::plano en Laravel). */
+export function sinAcentos(texto: string): string {
+    return texto.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
+}

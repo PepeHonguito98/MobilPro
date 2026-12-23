@@ -20,7 +20,17 @@ import { moneda } from '@/types/clientes';
 import type { MarcaOpcion } from '@/types/inventario';
 
 type Articulo = { id: number; nombre: string; stock?: number | null };
-type Leido = { texto: string; nombre: string | null; categoria: string | null; en_dolares: string | null };
+type Leido = {
+    texto: string;
+    nombre: string | null;
+    categoria: string | null;
+    en_dolares: string | null;
+    marca?: string | null;
+    modelo?: string | null;
+    calidad?: string | null;
+    con_marco?: boolean | null;
+    color?: string | null;
+};
 type Renglon = {
     id: number;
     coincidencia: 'encontrado' | 'dudoso' | 'nuevo';
@@ -364,7 +374,23 @@ function Borrador({ carga, maximo, comprobantes, marcas, categorias }: Props) {
                         url={route('panel.clini.articulos.store')}
                         marcas={marcas}
                         categorias={categorias}
-                        inicial={{ nombre: alta.leido?.nombre, categoria: alta.leido?.categoria }}
+                        inicial={{
+                            nombre: alta.leido?.nombre,
+                            categoria: alta.leido?.categoria,
+                            marca: alta.leido?.marca,
+                            modelo: alta.leido?.modelo,
+                            calidad: alta.leido?.calidad,
+                            con_marco: alta.leido?.con_marco,
+                            color: alta.leido?.color,
+                        }}
+                        proveedor={{
+                            inicial: proveedor,
+                            // El costo en pesos es el del renglón (si la persona lo corrigió, el corregido); si se leyó en dólares, ese.
+                            costo: alta.leido?.en_dolares ?? (normalizarImporte(filas.find((f) => f.clave === alta.clave)?.costo ?? '') || null),
+                            moneda: alta.leido?.en_dolares ? 'USD' : 'ARS',
+                            urlBuscar: 'panel.clini.proveedores.opciones',
+                            urlCrear: 'panel.clini.proveedores.rapido',
+                        }}
                         onCreado={(a) => {
                             cambiar(alta.clave, { articulo: { ...a, stock: 0 } });
                             setAlta(null);

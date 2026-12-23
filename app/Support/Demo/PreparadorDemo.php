@@ -66,6 +66,8 @@ final class PreparadorDemo
         'entidades_financieras',
         'cuentas_financieras',
         'medio_cuenta',
+        // Cuenta preferida por categoría para cobrar: configuración como medio_cuenta.
+        'categoria_cuenta',
         'divisas',
         'divisa_cotizaciones',
         'alicuotas',

@@ -19,14 +19,18 @@ use App\Http\Controllers\Panel\Clientes\ClienteBusquedaController;
 use App\Http\Controllers\Panel\Clientes\ClienteContactoController;
 use App\Http\Controllers\Panel\Clientes\ClienteController;
 use App\Http\Controllers\Panel\Clientes\ClienteMovimientoController;
+use App\Http\Controllers\Panel\Clini\ChatController as CliniChatController;
 use App\Http\Controllers\Panel\Clini\CliniController;
+use App\Http\Controllers\Panel\Competencia\CompetenciaController;
 use App\Http\Controllers\Panel\Compras\CompraController;
 use App\Http\Controllers\Panel\Compras\OrdenCompraController;
+use App\Http\Controllers\Panel\Compras\PedidoImportadorController;
 use App\Http\Controllers\Panel\Dispositivos\CatalogoRapidoController;
 use App\Http\Controllers\Panel\Dispositivos\DispositivoController;
 use App\Http\Controllers\Panel\Dispositivos\PreferenciasDispositivosController;
 use App\Http\Controllers\Panel\Equipos\EquipoVentaController;
 use App\Http\Controllers\Panel\Equipos\PreferenciasEquiposController;
+use App\Http\Controllers\Panel\Estadisticas\EquipoController;
 use App\Http\Controllers\Panel\Finanzas\AperturaController;
 use App\Http\Controllers\Panel\Finanzas\BalancesController;
 use App\Http\Controllers\Panel\Finanzas\CajaController;
@@ -238,6 +242,14 @@ Route::prefix('/panel/clini')->name('panel.clini.')->whereNumber('carga')->middl
     Route::get('/proveedores/opciones', [ProveedorRapidoController::class, 'buscar'])->name('proveedores.opciones');
     Route::post('/proveedores/rapido', [ProveedorRapidoController::class, 'crear'])->name('proveedores.rapido');
     Route::post('/articulos', [CliniController::class, 'articuloNuevo'])->name('articulos.store');
+    // Chat flotante (JSON).
+    Route::get('/chat', [CliniChatController::class, 'estado'])->name('chat.estado');
+    Route::put('/chat/mostrar', [CliniChatController::class, 'preferencia'])->name('chat.mostrar');
+    Route::post('/chat', [CliniChatController::class, 'enviar'])->middleware('throttle:20,1')->name('chat.enviar');
+    Route::post('/chat/nueva', [CliniChatController::class, 'nueva'])->name('chat.nueva');
+    Route::post('/chat/reanudar', [CliniChatController::class, 'reanudar'])->name('chat.reanudar');
+    Route::post('/chat/propuestas/{propuesta}/confirmar', [CliniChatController::class, 'confirmar'])->whereNumber('propuesta')->name('chat.propuestas.confirmar');
+    Route::post('/chat/propuestas/{propuesta}/descartar', [CliniChatController::class, 'descartar'])->whereNumber('propuesta')->name('chat.propuestas.descartar');
     Route::get('/{carga}', [CliniController::class, 'show'])->name('show');
     Route::put('/{carga}', [CliniController::class, 'update'])->name('update');
     Route::post('/{carga}/confirmar', [CliniController::class, 'confirmar'])->name('confirmar');
@@ -445,6 +457,18 @@ Route::post('/panel/pedidos/{pedido}/reservar', [PedidoController::class, 'reser
 Route::post('/panel/pedidos/{pedido}/entregar', [PedidoController::class, 'entregar'])->whereNumber('pedido')->can('ventas.crear')->name('panel.pedidos.entregar');
 Route::post('/panel/pedidos/{pedido}/cancelar', [PedidoController::class, 'cancelar'])->whereNumber('pedido')->can('ventas.anular')->name('panel.pedidos.cancelar');
 // Compras de mercadería (menú: «Nueva compra» en Acciones y «Compras» en Finanzas).
+// Precios de la competencia: los ve quien ve precios de venta; las listas las carga quien usa Clini (las lee con IA).
+Route::get('/panel/competencia', [CompetenciaController::class, 'index'])->can('inventario.precios')->name('panel.competencia.index');
+Route::post('/panel/competencia', [CompetenciaController::class, 'store'])->middleware(['can:clini.usar', 'throttle:10,1'])->name('panel.competencia.store');
+Route::get('/panel/competencia/listas/{lista}', [CompetenciaController::class, 'show'])->whereNumber('lista')->can('inventario.precios')->name('panel.competencia.show');
+Route::delete('/panel/competencia/listas/{lista}', [CompetenciaController::class, 'destroy'])->whereNumber('lista')->can('clini.usar')->name('panel.competencia.destroy');
+Route::put('/panel/competencia/precios/{precio}', [CompetenciaController::class, 'elegir'])->whereNumber('precio')->can('clini.usar')->name('panel.competencia.elegir');
+// Pedidos a importadores (no tocan la deuda: controlan lo que llega y «En camino»).
+Route::get('/panel/compras/importadores', [PedidoImportadorController::class, 'index'])->can('compras.registrar')->name('panel.compras.importadores.index');
+Route::post('/panel/compras/importadores', [PedidoImportadorController::class, 'store'])->can('compras.registrar')->name('panel.compras.importadores.store');
+Route::get('/panel/compras/importadores/{pedido}', [PedidoImportadorController::class, 'show'])->whereNumber('pedido')->can('compras.registrar')->name('panel.compras.importadores.show');
+Route::post('/panel/compras/importadores/{pedido}/recibir', [PedidoImportadorController::class, 'recibir'])->whereNumber('pedido')->can('compras.registrar')->name('panel.compras.importadores.recibir');
+Route::post('/panel/compras/importadores/{pedido}/cancelar', [PedidoImportadorController::class, 'cancelar'])->whereNumber('pedido')->can('compras.registrar')->name('panel.compras.importadores.cancelar');
 Route::get('/panel/compras', [CompraController::class, 'index'])->can('compras.registrar')->name('panel.compras.index');
 Route::get('/panel/compras/nueva', [CompraController::class, 'create'])->can('compras.registrar')->name('panel.compras.create');
 Route::post('/panel/compras', [CompraController::class, 'store'])->can('compras.registrar')->name('panel.compras.store');
@@ -462,6 +486,8 @@ Route::post('/panel/pedidos/{pedido}/a-la-lista', [OrdenCompraController::class,
 Route::get('/panel/compras/ordenes', [OrdenCompraController::class, 'index'])->can('compras.registrar')->name('panel.compras.ordenes.index');
 // Repuesto comprado para una orden que quedó en el inventario: lo carga quien hace de cajero (por ahora, los socios).
 Route::post('/panel/compras/ordenes/items/{item}/a-la-orden', [OrdenCompraController::class, 'aLaOrden'])->whereNumber('item')->can('compras.registrar')->name('panel.compras.ordenes.a_la_orden');
+// Orden de compra cerrada: el proveedor de un artículo comprado pasa a ser su favorito (además, «inventario.editar» en el controlador).
+Route::post('/panel/compras/ordenes/items/{item}/favorito', [OrdenCompraController::class, 'favorito'])->whereNumber('item')->can('compras.registrar')->name('panel.compras.ordenes.favorito');
 Route::post('/panel/compras/ordenes', [OrdenCompraController::class, 'store'])->can('compras.registrar')->name('panel.compras.ordenes.store');
 Route::get('/panel/compras/ordenes/{ordenCompra}', [OrdenCompraController::class, 'show'])->whereNumber('ordenCompra')->can('compras.registrar')->name('panel.compras.ordenes.show');
 Route::post('/panel/compras/ordenes/{ordenCompra}/cerrar', [OrdenCompraController::class, 'cerrar'])->whereNumber('ordenCompra')->can('compras.registrar')->name('panel.compras.ordenes.cerrar');
@@ -541,6 +567,8 @@ Route::prefix('/panel/avatar')->name('panel.avatar.')->whereIn('modulo', ['orden
     Route::put('/modulos/{repuesto}', [AvatarController::class, 'moduloImporte'])->whereNumber('repuesto')->name('modulos.importe');
     Route::post('/clini/{carga}/reabrir', [AvatarController::class, 'cliniReabrir'])->whereNumber('carga')->name('clini.reabrir');
     Route::post('/clini/{carga}/eliminar', [AvatarController::class, 'cliniEliminar'])->whereNumber('carga')->name('clini.eliminar');
+    Route::post('/importadores/{pedido}/reabrir', [AvatarController::class, 'importadorReabrir'])->whereNumber('pedido')->name('importadores.reabrir');
+    Route::post('/importadores/{pedido}/eliminar', [AvatarController::class, 'importadorEliminar'])->whereNumber('pedido')->name('importadores.eliminar');
     Route::delete('/entidades/{entidad}', [AvatarController::class, 'entidadEliminar'])->whereNumber('entidad')->name('entidades.eliminar');
     Route::delete('/recuentos/conteos/{conteo}', [AvatarController::class, 'conteoDeshacer'])->whereNumber('conteo')->name('recuentos.conteos.deshacer');
     Route::delete('/recuentos/{recuento}', [AvatarController::class, 'recuentoEliminar'])->whereNumber('recuento')->name('recuentos.eliminar');
@@ -630,6 +658,8 @@ Route::post('/panel/notificaciones/{notificacion}/leida', [NotificacionControlle
 Route::get('/panel/analisis', [AnalisisController::class, 'index'])->can('analisis.ver')->name('panel.analisis');
 // Etapa 17E: rendimiento de técnicos, vendedores y del negocio.
 Route::get('/panel/rendimiento', [RendimientoController::class, 'index'])->can('analisis.ver')->name('panel.rendimiento');
+// Estadísticas del equipo: todo usuario con rol (el controlador lo exige); importes solo con analisis.ver.
+Route::get('/panel/estadisticas-equipo', [EquipoController::class, 'index'])->name('panel.estadisticas.equipo');
 
 // Etapa 19: finanzas y contabilidad de gestión (las reglas y permisos se aplican aquí y en los servicios).
 Route::get('/panel/finanzas/caja', [CajaController::class, 'index'])->can('finanzas.ver')->name('panel.finanzas.caja');
@@ -709,6 +739,8 @@ Route::put('/panel/finanzas/cuentas/{cuenta}', [CuentasController::class, 'cuent
 // Cuentas marcadas para los gráficos (preferencia del usuario).
 Route::put('/panel/finanzas/cuentas-seleccion', [CuentasController::class, 'seleccion'])->can('finanzas.ver')->name('panel.finanzas.cuentas.seleccion');
 Route::put('/panel/finanzas/cuentas-medios', [CuentasController::class, 'medioAsignar'])->can('tesoreria.cuentas')->name('panel.finanzas.cuentas.medio');
+// Cuenta preferida para cobrar cada categoría del inventario con cada medio (ventas).
+Route::put('/panel/finanzas/cuentas-categorias', [CuentasController::class, 'categoriaAsignar'])->can('tesoreria.cuentas')->name('panel.finanzas.cuentas.categoria');
 Route::post('/panel/finanzas/socios', [CuentasController::class, 'socioStore'])->can('tesoreria.cuentas')->name('panel.finanzas.socios.store');
 Route::put('/panel/finanzas/socios/{socio}', [CuentasController::class, 'socioUpdate'])->whereNumber('socio')->can('tesoreria.cuentas')->name('panel.finanzas.socios.update');
 Route::post('/panel/finanzas/socios/movimientos', [CuentasController::class, 'socioMovimiento'])->can('tesoreria.socios')->name('panel.finanzas.socios.movimiento');

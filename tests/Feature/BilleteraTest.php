@@ -359,3 +359,28 @@ test('la plata a favor de clientes se reparte por las cuentas de sus últimos co
     bilComo($this->admin)->get(route('panel.finanzas.cuentas'))->assertOk()
         ->assertInertia(fn ($p) => $p->where('a_favor_clientes.total', '8500.00')->where('a_favor_cuentas.sin_cobro', '1500.00'));
 });
+
+test('desde la ficha del cliente se paga con la billetera una venta pendiente y una orden (importe y medio sueltos)', function () {
+    // Venta fiada: queda debiendo los $9.000 del módulo.
+    bilVenta([])->assertSessionHasNoErrors();
+    $venta = Venta::sole();
+    bilCredito('10000');
+    $o = bilOrdenAprobada('8000');
+    $cajaAntes = CajaMovimiento::count();
+
+    // Como lo manda el modal «Pagar con billetera»: importe con coma y medio «saldo».
+    bilComo($this->vendedor)->post(route('panel.ventas.pagos', $venta), ['importe' => '9000,00', 'medio' => 'saldo'])->assertSessionHasNoErrors();
+    expect($venta->fresh()->estado)->toBe('pagada')
+        ->and(Billetera::de($this->cliente->id)['billetera'])->toBe('1000.00');
+
+    // La orden: no pasa de lo que queda en la billetera.
+    bilComo($this->admin)->post(route('panel.ordenes.pagos', $o), ['importe' => '1500,00', 'medio' => 'saldo'])->assertSessionHasErrors('importe');
+    bilComo($this->admin)->post(route('panel.ordenes.pagos', $o), ['importe' => '1000,00', 'medio' => 'saldo'])->assertSessionHasNoErrors();
+    expect(CuentaCorriente::totalesDeOrigen($o)['pendiente'])->toBe('7000.00')
+        ->and(Billetera::de($this->cliente->id)['billetera'])->toBe('0.00')
+        ->and(CajaMovimiento::count())->toBe($cajaAntes);
+
+    // Quien no cobra ventas ni órdenes no puede usarla.
+    bilComo($this->tecnico)->post(route('panel.ventas.pagos', $venta), ['importe' => '1,00', 'medio' => 'saldo'])->assertForbidden();
+    bilConsistente();
+});

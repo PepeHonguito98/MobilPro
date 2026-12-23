@@ -116,8 +116,8 @@ class CostoController extends Controller
     {
         $like = Normalizador::contiene($texto);
         $articulos = ArticuloInventario::query()->with('marcaCatalogo')
-            ->where(fn (Builder $q) => $q->whereRaw('LOWER(modelo) LIKE ? ESCAPE \'!\'', [$like])->orWhereRaw('LOWER(codigo) LIKE ? ESCAPE \'!\'', [$like])
-                ->orWhereRaw("LOWER(COALESCE(marca, '') || ' ' || COALESCE(modelo, '')) LIKE ? ESCAPE '!'", [$like]))
+            ->where(fn (Builder $q) => $q->whereRaw(Normalizador::columna('modelo').' LIKE ? ESCAPE \'!\'', [$like])->orWhereRaw(Normalizador::columna('codigo').' LIKE ? ESCAPE \'!\'', [$like])
+                ->orWhereRaw(Normalizador::columna("COALESCE(marca, '') || ' ' || COALESCE(modelo, '')")." LIKE ? ESCAPE '!'", [$like]))
             ->orderBy('id')->limit(20)->get();
         $equipos = EquipoVenta::query()->whereHas('dispositivo', fn ($d) => $d->buscar($texto))->with('dispositivo.marca')->orderBy('id')->limit(10)->get();
         $costosA = Costos::actuales('articulo', $articulos->pluck('id')->all());

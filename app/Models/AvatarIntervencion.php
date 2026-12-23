@@ -46,6 +46,8 @@ class AvatarIntervencion extends Model
         'modulo_importe' => 'Cambio de importe de un módulo por reponer',
         'clini_reabrir' => 'Corrección de una carga de Clini',
         'clini_eliminar' => 'Eliminación de una carga de Clini',
+        'pedido_importador_reabrir' => 'Corrección de un pedido a importador',
+        'pedido_importador_eliminar' => 'Eliminación de un pedido a importador',
     ];
 
     protected $table = 'avatar_intervenciones';

@@ -34,7 +34,7 @@ class ProveedorRapidoController extends Controller
             ->where('activo', true)
             // Lista de compras: solo proveedores locales.
             ->when($request->boolean('locales') && OrdenesCompraEsquema::categoriaProveedores(), fn ($q) => $q->where('categoria', 'local'))
-            ->when($texto !== '', fn ($q) => $q->whereRaw('LOWER(nombre) LIKE ? ESCAPE \'!\'', [Normalizador::contiene($texto)]))
+            ->when($texto !== '', fn ($q) => $q->whereRaw(Normalizador::columna('nombre').' LIKE ? ESCAPE \'!\'', [Normalizador::contiene($texto)]))
             ->orderBy('nombre')->limit(30)->get(['id', 'nombre']));
     }
 

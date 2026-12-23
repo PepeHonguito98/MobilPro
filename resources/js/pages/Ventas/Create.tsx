@@ -44,6 +44,8 @@ type Props = {
     medios: Record<string, string>;
     /** Cuentas financieras activas para elegir dónde entra cada pago. */
     cuentas_cobro?: CuentaCobro[];
+    /** Medios cuya cuenta sin elegir sale de la categoría de lo vendido (cuenta preferida por categoría). */
+    medios_por_categoria?: string[];
     /** Con transferencia hay que elegir «Ya llegó» o «Llega más tarde». */
     pide_llegada?: boolean;
     cliente: ClienteElegido | null;
@@ -81,7 +83,7 @@ type Item = {
 const OTRO = 'otro';
 const EQUIPOS = 'equipos';
 
-export default function Create({ medios, cuentas_cobro = [], pide_llegada = false, cliente: clienteInicial, saldo_habilitado = false, categorias = null, alicuotas = [], pedidos = false, marcas = [], modo_inicial = 'venta', lista_compras = null }: Props) {
+export default function Create({ medios, cuentas_cobro = [], medios_por_categoria = [], pide_llegada = false, cliente: clienteInicial, saldo_habilitado = false, categorias = null, alicuotas = [], pedidos = false, marcas = [], modo_inicial = 'venta', lista_compras = null }: Props) {
     // Pedido: el cliente encarga algo que no hay (cliente obligatorio, precio pactado y solo la seña).
     const [modo, setModo] = useState<'venta' | 'pedido'>(modo_inicial);
     const esPedido = modo === 'pedido';
@@ -670,14 +672,14 @@ export default function Create({ medios, cuentas_cobro = [], pide_llegada = fals
                                     >
                                         ✕
                                     </button>
-                                    {opcionesCuenta(cuentas_cobro, p.medio).length > 0 && (
+                                    {opcionesCuenta(cuentas_cobro, p.medio, medios_por_categoria.includes(p.medio)).length > 0 && (
                                         <select
                                             value={p.cuenta_financiera_id ?? ''}
                                             onChange={(e) => setPagos(pagos.map((x, j) => (j === n ? { ...x, cuenta_financiera_id: e.target.value } : x)))}
                                             aria-label="Cuenta donde entra el pago"
                                             className={`${inputClase} col-span-2`}
                                         >
-                                            {opcionesCuenta(cuentas_cobro, p.medio).map((o) => (
+                                            {opcionesCuenta(cuentas_cobro, p.medio, medios_por_categoria.includes(p.medio)).map((o) => (
                                                 <option key={o.valor} value={o.valor}>
                                                     Cuenta: {o.texto}
                                                 </option>
@@ -838,7 +840,7 @@ export default function Create({ medios, cuentas_cobro = [], pide_llegada = fals
                             .filter((p) => p.importe.trim() !== '')
                             .map(
                                 (p) =>
-                                    `${p.medio === 'saldo' ? 'Billetera del cliente' : medios[p.medio]} ${moneda(importeDesdeEntrada(p.importe) ?? '0')}${textoCuenta(cuentas_cobro, p.medio, p.cuenta_financiera_id)}${p.medio === MEDIO_TRANSFERENCIA ? textoLlegada(p.llegada) : ''}`,
+                                    `${p.medio === 'saldo' ? 'Billetera del cliente' : medios[p.medio]} ${moneda(importeDesdeEntrada(p.importe) ?? '0')}${textoCuenta(cuentas_cobro, p.medio, p.cuenta_financiera_id, medios_por_categoria.includes(p.medio))}${p.medio === MEDIO_TRANSFERENCIA ? textoLlegada(p.llegada) : ''}`,
                             )
                             .join(' + ') || (esPedido ? 'sin seña' : 'sin pago ahora')}
                         {!esPedido && falta > 0 && ` · queda debiendo ${moneda(desdeCentavos(falta))}`}

@@ -5,6 +5,7 @@ namespace App\Support\Clientes;
 use App\Models\Cliente;
 use App\Models\ClienteContacto;
 use App\Support\Ajustes\Telefonia;
+use Illuminate\Support\Collection;
 
 /**
  * Normalización de teléfonos (correcciones funcionales).
@@ -115,7 +116,18 @@ final class Telefonos
      */
     public static function whatsappDeCliente(?Cliente $cliente): ?string
     {
-        $contactos = ($cliente?->contactos ?? collect())->sortByDesc('principal');
+        return self::whatsappDeContactos($cliente?->contactos ?? collect());
+    }
+
+    /**
+     * Lo mismo para cualquier lista de contactos (clientes o proveedores, que usan el mismo modelo): primero el WhatsApp,
+     * si no un celular; el principal antes que los demás.
+     *
+     * @param  Collection<int, ClienteContacto>  $contactos
+     */
+    public static function whatsappDeContactos(Collection $contactos): ?string
+    {
+        $contactos = $contactos->sortByDesc('principal');
         $c = $contactos->first(fn (ClienteContacto $c) => $c->tipo === 'whatsapp') ?? $contactos->first(fn (ClienteContacto $c) => $c->tipo === 'telefono');
         $n = $c?->numeroNormalizado();
 

@@ -4,8 +4,8 @@
  * la lista) y diciendo cómo se pagó: con el efectivo que se llevó (el vuelto vuelve a la caja) o desde cuentas.
  * Cerrada o anulada: queda el detalle de lo que pasó.
  */
-import { Link, useForm } from '@inertiajs/react';
-import { ArrowLeft, Check, Copy, MessageCircle } from 'lucide-react';
+import { Link, router, useForm } from '@inertiajs/react';
+import { ArrowLeft, Check, Copy, MessageCircle, Package, Star } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { route } from 'ziggy-js';
 import { botonPrimario, botonSecundario, Campo, inputClase, Modal } from '@/components/clientes/ui';
@@ -34,8 +34,10 @@ type Item = {
     pedido?: { id: number; numero: string } | null;
     resultado: string;
     resultado_texto: string;
-    articulo: { id: number; nombre: string; precio: string | null } | null;
+    articulo: { id: number; nombre: string; precio: string | null; categoria?: string | null; buscar?: string } | null;
     proveedor: ProveedorElegido | null;
+    /** Si el proveedor del renglón ya es el favorito del artículo (null sin artículo o sin proveedor). */
+    favorito?: boolean | null;
     cantidad: number | null;
     costo_unitario: string | null;
     precio_venta: string | null;
@@ -468,6 +470,18 @@ function Cierre({ orden_compra, items, cuentas, efectivo_extra = null, divisas, 
 
 /** Detalle de una orden de compra cerrada o anulada. */
 function Detalle({ items }: { items: Item[] }) {
+    const puede = usePuede();
+    // Quien edita el inventario abre la ficha del artículo; los demás, el listado buscándolo.
+    const editaInventario = puede('inventario.editar');
+    const veInventario = puede('inventario.ver');
+    const [enviando, setEnviando] = useState<number | null>(null);
+    const hacerFavorito = (i: Item) =>
+        router.post(route('panel.compras.ordenes.favorito', i.id), {}, { preserveScroll: true, onStart: () => setEnviando(i.id), onFinish: () => setEnviando(null) });
+    const enlaceInventario = (a: NonNullable<Item['articulo']>) =>
+        editaInventario
+            ? route('panel.inventario.edit', a.id)
+            : route('panel.inventario', { buscar: a.buscar ?? '', ...(a.categoria ? { categoria: a.categoria } : {}) });
+
     return (
         <section className="rounded-2xl border border-gray-200 bg-white p-5">
             <ul className="divide-y divide-gray-100">
@@ -490,6 +504,36 @@ function Detalle({ items }: { items: Item[] }) {
                                     .filter(Boolean)
                                     .join(' · ')}
                             </p>
+                            {i.resultado === 'comprado' && i.articulo && (
+                                <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                                    {(editaInventario || veInventario) && (
+                                        <Link
+                                            href={enlaceInventario(i.articulo)}
+                                            className="inline-flex items-center gap-1 rounded-lg border border-gray-200 px-2 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50"
+                                        >
+                                            <Package className="size-3.5" aria-hidden="true" />
+                                            Ver en el inventario
+                                        </Link>
+                                    )}
+                                    {i.proveedor &&
+                                        (i.favorito ? (
+                                            <span className="inline-flex items-center gap-1 text-xs text-amber-700">
+                                                <Star className="size-3.5 fill-amber-400 text-amber-500" aria-hidden="true" />
+                                                {i.proveedor.nombre} es su favorito
+                                            </span>
+                                        ) : (
+                                            <button
+                                                type="button"
+                                                disabled={enviando !== null}
+                                                onClick={() => hacerFavorito(i)}
+                                                className="inline-flex items-center gap-1 rounded-lg border border-amber-200 px-2 py-1 text-xs font-medium text-amber-700 hover:bg-amber-50 disabled:opacity-50"
+                                            >
+                                                <Star className="size-3.5" aria-hidden="true" />
+                                                {enviando === i.id ? 'Guardando…' : `Hacer favorito a ${i.proveedor.nombre}`}
+                                            </button>
+                                        ))}
+                                </div>
+                            )}
                         </div>
                         <span
                             className={`rounded-full px-2 py-0.5 text-xs font-medium ${

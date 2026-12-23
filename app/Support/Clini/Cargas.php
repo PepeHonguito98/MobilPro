@@ -43,6 +43,23 @@ final class Cargas
         return $u->can('finanzas.anular');
     }
 
+    /**
+     * Vincula un artículo recién creado con el proveedor de la carga, como preferido. El costo leído se guarda solo si está
+     * en la moneda del proveedor (pesos con un proveedor en pesos; dólares con uno en USD o USDT): nunca se convierte.
+     * Devuelve si quedó el costo.
+     */
+    public static function vincularProveedor(ArticuloInventario $articulo, int $proveedorId, ?string $costo, string $moneda): bool
+    {
+        $monedaProveedor = Proveedor::query()->whereKey($proveedorId)->value('moneda');
+        $coincide = $moneda === 'USD' ? in_array($monedaProveedor, ['USD', 'USDT'], true) : $monedaProveedor === null;
+        $valor = $costo === null || trim($costo) === '' ? null : Dinero::desdeEntrada(trim($costo));
+        $guardado = $coincide && $valor !== null && Dinero::esPositivo($valor) ? $valor : null;
+        $articulo->proveedores()->syncWithoutDetaching([$proveedorId => ['preferido' => true, 'coste_usdt' => $guardado]
+            + (StockProveedores::migrada() ? ['precio_venta' => $articulo->precio_venta] : [])]);
+
+        return $guardado !== null;
+    }
+
     /** @param  array{proveedor: ?string, comprobante: ?string, aviso: ?string, renglones: list<array<string, mixed>>}  $leido */
     public static function crear(array $leido, ?string $texto, ?UploadedFile $pdf, User $u): CliniCarga
     {

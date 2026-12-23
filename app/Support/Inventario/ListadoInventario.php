@@ -65,17 +65,17 @@ final class ListadoInventario
                 $texto = Normalizador::contiene($filtros['buscar']);
                 $q->where(fn ($q) => $q
                     // Código de caja («sam-001» o «SAM-001/OM»).
-                    ->when($conCajas, fn ($q) => $q->orWhereRaw('LOWER(codigo_caja) LIKE ? ESCAPE \'!\'', [$texto]))
-                    ->orWhereHas('marcaCatalogo', fn ($m) => $m->whereRaw('LOWER(nombre) LIKE ? ESCAPE \'!\'', [$texto]))
-                    ->orWhereRaw('LOWER(marca) LIKE ? ESCAPE \'!\'', [$texto])
-                    ->orWhereRaw('LOWER(modelo) LIKE ? ESCAPE \'!\'', [$texto])
-                    ->orWhereRaw('LOWER(color) LIKE ? ESCAPE \'!\'', [$texto])
-                    ->orWhereRaw('LOWER(calidad) LIKE ? ESCAPE \'!\'', [$texto])
+                    ->when($conCajas, fn ($q) => $q->orWhereRaw(Normalizador::columna('codigo_caja').' LIKE ? ESCAPE \'!\'', [$texto]))
+                    ->orWhereHas('marcaCatalogo', fn ($m) => $m->whereRaw(Normalizador::columna('nombre').' LIKE ? ESCAPE \'!\'', [$texto]))
+                    ->orWhereRaw(Normalizador::columna('marca').' LIKE ? ESCAPE \'!\'', [$texto])
+                    ->orWhereRaw(Normalizador::columna('modelo').' LIKE ? ESCAPE \'!\'', [$texto])
+                    ->orWhereRaw(Normalizador::columna('color').' LIKE ? ESCAPE \'!\'', [$texto])
+                    ->orWhereRaw(Normalizador::columna('calidad').' LIKE ? ESCAPE \'!\'', [$texto])
                     ->orWhereHas('dispositivos', fn ($d) => $d->buscar($filtros['buscar']))
                     // Marca + modelo comercial juntos ("samsung a20"), en el catálogo o en el texto original.
                     ->orWhereHas('dispositivos', fn ($d) => $d->whereHas('marca', fn ($m) => $m
-                        ->whereRaw("LOWER(marcas.nombre || ' ' || dispositivos.modelo) LIKE ? ESCAPE '!'", [$texto])))
-                    ->orWhereRaw("LOWER(COALESCE(marca, '') || ' ' || COALESCE(modelo, '')) LIKE ? ESCAPE '!'", [$texto]));
+                        ->whereRaw(Normalizador::columna("marcas.nombre || ' ' || dispositivos.modelo")." LIKE ? ESCAPE '!'", [$texto])))
+                    ->orWhereRaw(Normalizador::columna("COALESCE(marca, '') || ' ' || COALESCE(modelo, '')")." LIKE ? ESCAPE '!'", [$texto]));
             })
             ->when($filtros['compatibilidad'] === 'sin', fn ($q) => $q->doesntHave('dispositivos'))
             ->when($filtros['categoria'] !== '', fn ($q) => $q->where('categoria', $filtros['categoria']))
@@ -199,14 +199,20 @@ final class ListadoInventario
         $like = Normalizador::contiene(trim($buscar));
         $compatibles = 'SELECT 1 FROM articulo_dispositivo ad JOIN dispositivos d ON d.id = ad.dispositivo_id';
         $deEste = 'ad.articulo_inventario_id = articulos_inventario.id';
+        // Columnas sin acentos (Normalizador::columna), para el mismo criterio que el filtro.
+        $modelo = Normalizador::columna('d.modelo');
+        $marcaModelo = Normalizador::columna("m.nombre || ' ' || d.modelo");
+        $propio = Normalizador::columna("COALESCE(articulos_inventario.modelo, '')");
+        $propioConMarca = Normalizador::columna("COALESCE(articulos_inventario.marca, '') || ' ' || COALESCE(articulos_inventario.modelo, '')");
+        $codigo = Normalizador::columna('c.codigo');
 
         $q->orderByRaw(
             "CASE
-                WHEN EXISTS ({$compatibles} WHERE {$deEste} AND LOWER(d.modelo) LIKE ? ESCAPE '!') THEN 0
-                WHEN EXISTS ({$compatibles} JOIN marcas m ON m.id = d.marca_id WHERE {$deEste} AND LOWER(m.nombre || ' ' || d.modelo) LIKE ? ESCAPE '!')
-                    OR LOWER(COALESCE(articulos_inventario.modelo, '')) LIKE ? ESCAPE '!'
-                    OR LOWER(COALESCE(articulos_inventario.marca, '') || ' ' || COALESCE(articulos_inventario.modelo, '')) LIKE ? ESCAPE '!' THEN 1
-                WHEN EXISTS ({$compatibles} JOIN dispositivo_codigos c ON c.dispositivo_id = d.id WHERE {$deEste} AND LOWER(c.codigo) LIKE ? ESCAPE '!') THEN 2
+                WHEN EXISTS ({$compatibles} WHERE {$deEste} AND {$modelo} LIKE ? ESCAPE '!') THEN 0
+                WHEN EXISTS ({$compatibles} JOIN marcas m ON m.id = d.marca_id WHERE {$deEste} AND {$marcaModelo} LIKE ? ESCAPE '!')
+                    OR {$propio} LIKE ? ESCAPE '!'
+                    OR {$propioConMarca} LIKE ? ESCAPE '!' THEN 1
+                WHEN EXISTS ({$compatibles} JOIN dispositivo_codigos c ON c.dispositivo_id = d.id WHERE {$deEste} AND {$codigo} LIKE ? ESCAPE '!') THEN 2
                 ELSE 3
             END",
             [$like, $like, $like, $like, $like],

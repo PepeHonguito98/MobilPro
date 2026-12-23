@@ -75,6 +75,8 @@ class HandleInertiaRequests extends Middleware
             'avatar' => fn () => ['puede' => ModoAvatar::puede($user), 'encendido' => ModoAvatar::encendido($user), 'activo' => ModoAvatar::activo($user)],
             // Simulador de personas, retirado de la interfaz (config/simulacion.php).
             'simulador' => (bool) config('simulacion.personas'),
+            // Chat flotante de Clini: apagado de entrada; cada persona lo enciende desde la página Clini.
+            'clini_chat' => fn () => (bool) ($user?->can('clini.usar') && (((array) $user->preferencias)['clini_chat'] ?? false)),
             // Etapa 16A: capacidades efectivas (rol + permisos individuales) y rol. Sirven
             // solo para mostrar u ocultar; Laravel vuelve a controlar cada acción.
             // Con una vista de trabajo elegida se muestra solo lo de ese rol; los permisos no cambian.

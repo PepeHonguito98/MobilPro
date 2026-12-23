@@ -18,10 +18,12 @@ type Props = {
     valor: DispositivoOpcion | null;
     onChange: (dispositivo: DispositivoOpcion | null) => void;
     error?: string;
+    /** Búsqueda ya escrita al abrir (ej. el modelo que leyó Clini). */
+    textoInicial?: string | null;
 };
 
-export default function SelectorModelo({ marca, valor, onChange, error }: Props) {
-    const [texto, setTexto] = useState('');
+export default function SelectorModelo({ marca, valor, onChange, error, textoInicial }: Props) {
+    const [texto, setTexto] = useState(textoInicial ?? '');
     const [confirmando, setConfirmando] = useState(false);
     const [procesando, setProcesando] = useState(false);
     const [aviso, setAviso] = useState<string | null>(null);

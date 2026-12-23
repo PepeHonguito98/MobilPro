@@ -15,6 +15,7 @@ use App\Models\OrdenPago;
 use App\Models\OrdenReparacion;
 use App\Models\OrdenRepuesto;
 use App\Models\Pedido;
+use App\Models\PedidoImportador;
 use App\Models\PrestamoEquipo;
 use App\Models\Proveedor;
 use App\Models\ProveedorMovimiento;
@@ -136,6 +137,8 @@ class AppServiceProvider extends ServiceProvider
             // D2 y O3: repuesto devuelto al proveedor por garantía y equipo prestado al cliente (origen de sus movimientos de stock).
             'garantia_proveedor' => GarantiaProveedor::class,
             'prestamo_equipo' => PrestamoEquipo::class,
+            // Pedido a un importador (origen del ingreso de lo que llegó).
+            'pedido_importador' => PedidoImportador::class,
         ]);
 
         ArticuloInventario::observe(RegistroStockManual::class);

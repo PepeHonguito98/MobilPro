@@ -50,10 +50,10 @@ class ProductoBusquedaController extends Controller
             ->where('activo', true)
             ->when($categoria !== null, fn ($q) => $q->where('categoria', $categoria))
             ->where(fn (Builder $q) => $q
-                ->whereRaw('LOWER(modelo) LIKE ? ESCAPE \'!\'', [$like])
-                ->orWhereRaw('LOWER(codigo) LIKE ? ESCAPE \'!\'', [$like])
-                ->orWhereRaw("LOWER(COALESCE(marca, '') || ' ' || COALESCE(modelo, '')) LIKE ? ESCAPE '!'", [$like])
-                ->orWhereHas('marcaCatalogo', fn ($m) => $m->whereRaw('LOWER(nombre) LIKE ? ESCAPE \'!\'', [$like]))
+                ->whereRaw(Normalizador::columna('modelo').' LIKE ? ESCAPE \'!\'', [$like])
+                ->orWhereRaw(Normalizador::columna('codigo').' LIKE ? ESCAPE \'!\'', [$like])
+                ->orWhereRaw(Normalizador::columna("COALESCE(marca, '') || ' ' || COALESCE(modelo, '')")." LIKE ? ESCAPE '!'", [$like])
+                ->orWhereHas('marcaCatalogo', fn ($m) => $m->whereRaw(Normalizador::columna('nombre').' LIKE ? ESCAPE \'!\'', [$like]))
                 ->orWhereHas('dispositivos', fn ($d) => $d->buscar($texto)))
             ->with('marcaCatalogo', 'dispositivos.marca', 'proveedores')
             ->orderByDesc('stock')->orderBy('id')->limit(25)->get();

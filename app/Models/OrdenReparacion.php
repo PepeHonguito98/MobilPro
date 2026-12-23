@@ -426,9 +426,9 @@ class OrdenReparacion extends Model
 
         return $q->where(function (Builder $q) use ($texto, $like, $digitos, $en) {
             if ($en('orden')) {
-                $q->orWhereRaw('LOWER(ordenes_reparacion.numero) LIKE ? ESCAPE \'!\'', [$like])
+                $q->orWhereRaw(Normalizador::columna('ordenes_reparacion.numero').' LIKE ? ESCAPE \'!\'', [$like])
                     // Etapa 16B: también por el número anterior a la renumeración (OR-2026-000001).
-                    ->orWhereRaw('LOWER(COALESCE(ordenes_reparacion.numero_anterior, \'\')) LIKE ? ESCAPE \'!\'', [$like]);
+                    ->orWhereRaw(Normalizador::columna('COALESCE(ordenes_reparacion.numero_anterior, \'\')').' LIKE ? ESCAPE \'!\'', [$like]);
                 // "123" encuentra OR-F-000123 y OR-M-000123. Etapa 16B: solo si se escribieron
                 // números sueltos; con letras ("OR-M-000001") se busca ese número y no el de la otra serie.
                 // Buscando solo por orden alcanza con un dígito ("5" → 000005); en «Todo», desde 4 como siempre.
@@ -443,10 +443,10 @@ class OrdenReparacion extends Model
             if ($en('equipo')) {
                 // Modelo: el del catálogo (con marca y códigos) o el que se anotó al recibir.
                 $q->orWhereHas('dispositivo', fn ($d) => $d->buscar($texto))
-                    ->orWhereRaw('LOWER('.$q->getQuery()->getGrammar()->wrap('ordenes_reparacion.equipo_snapshot->modelo').") LIKE ? ESCAPE '!'", [$like])
-                    ->orWhereRaw('LOWER(COALESCE(ordenes_reparacion.codigo_tecnico, \'\')) LIKE ? ESCAPE \'!\'', [$like])
-                    ->orWhereRaw('LOWER(COALESCE(ordenes_reparacion.serie, \'\')) LIKE ? ESCAPE \'!\'', [$like])
-                    ->orWhereRaw('LOWER(COALESCE(ordenes_reparacion.equipo_no_catalogado, \'\')) LIKE ? ESCAPE \'!\'', [$like]);
+                    ->orWhereRaw(Normalizador::columna($q->getQuery()->getGrammar()->wrap('ordenes_reparacion.equipo_snapshot->modelo'))." LIKE ? ESCAPE '!'", [$like])
+                    ->orWhereRaw(Normalizador::columna('COALESCE(ordenes_reparacion.codigo_tecnico, \'\')').' LIKE ? ESCAPE \'!\'', [$like])
+                    ->orWhereRaw(Normalizador::columna('COALESCE(ordenes_reparacion.serie, \'\')').' LIKE ? ESCAPE \'!\'', [$like])
+                    ->orWhereRaw(Normalizador::columna('COALESCE(ordenes_reparacion.equipo_no_catalogado, \'\')').' LIKE ? ESCAPE \'!\'', [$like]);
                 if (strlen($digitos) >= 4) {
                     $q->orWhere('ordenes_reparacion.imei1', 'like', "%{$digitos}%")
                         ->orWhere('ordenes_reparacion.imei2', 'like', "%{$digitos}%");

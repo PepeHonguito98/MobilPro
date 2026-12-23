@@ -56,9 +56,9 @@ class PedidoController extends Controller
             ->when($filtros['estado'] !== '' && $filtros['estado'] !== self::SIN_VENTA, fn ($q) => $q->where('estado', $filtros['estado']))
             ->when($filtros['buscar'] !== '', function ($q) use ($filtros) {
                 $like = Normalizador::contiene($filtros['buscar']);
-                $q->where(fn ($q) => $q->whereRaw('LOWER(numero) LIKE ? ESCAPE \'!\'', [$like])
+                $q->where(fn ($q) => $q->whereRaw(Normalizador::columna('numero').' LIKE ? ESCAPE \'!\'', [$like])
                     ->orWhereHas('cliente', fn ($c) => $c->withTrashed()->buscar($filtros['buscar']))
-                    ->orWhereHas('items', fn ($i) => $i->whereRaw('LOWER(descripcion) LIKE ? ESCAPE \'!\'', [$like])));
+                    ->orWhereHas('items', fn ($i) => $i->whereRaw(Normalizador::columna('descripcion').' LIKE ? ESCAPE \'!\'', [$like])));
             })
             ->orderByRaw("CASE WHEN estado = 'abierto' THEN 0 ELSE 1 END")->orderByDesc('id')
             ->paginate(25)->withQueryString();

@@ -5,7 +5,7 @@
  * de igual duración, un gráfico por métrica (día, semana o mes) y las tablas de técnicos y
  * vendedores. Todos los números vienen del servidor (registros reales de la base en uso).
  */
-import { router } from '@inertiajs/react';
+import { Link, router } from '@inertiajs/react';
 import { FlaskConical } from 'lucide-react';
 import { useState } from 'react';
 import { route } from 'ziggy-js';
@@ -84,6 +84,12 @@ export default function Index({ filtros, anterior, actual, tecnicos, vendedores,
     return (
         <AdminLayout title="Rendimiento">
             <PestanasFinanzas actual="panel.rendimiento" />
+            <p className="mb-3 text-sm text-gray-600">
+                Para comparar persona por persona, con gráficos y tipos de trabajo:{' '}
+                <Link href={route('panel.estadisticas.equipo')} className="font-medium text-brand-600 hover:underline">
+                    Estadísticas del equipo
+                </Link>
+            </p>
             {demo && (
                 <p
                     className="mb-3 flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-900"

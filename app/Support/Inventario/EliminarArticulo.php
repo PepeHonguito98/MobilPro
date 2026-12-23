@@ -14,6 +14,7 @@ use App\Models\VentaDetalle;
 use App\Support\Actividad\RegistroActividad;
 use App\Support\Esquema\ArticuloFotos;
 use App\Support\Esquema\Pedidos as EsquemaPedidos;
+use App\Support\Esquema\PedidosImportador;
 use App\Support\Esquema\RecuentosStock;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -109,6 +110,7 @@ final class EliminarArticulo
             'retiros de caja' => Schema::hasColumn('retiros_caja', 'articulo_inventario_id') && RetiroCaja::query()->where('articulo_inventario_id', $a->id)->exists(),
             'recuentos de stock' => RecuentosStock::migrada() && DB::table('recuento_stock_items')->where('articulo_inventario_id', $a->id)->exists(),
             'pedidos de clientes' => EsquemaPedidos::migrada() && DB::table('pedido_items')->where('articulo_inventario_id', $a->id)->exists(),
+            'pedidos a importadores' => PedidosImportador::migrada() && DB::table('pedido_importador_items')->where('articulo_inventario_id', $a->id)->exists(),
         ]));
     }
 

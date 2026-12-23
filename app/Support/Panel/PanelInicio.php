@@ -11,6 +11,7 @@ use App\Support\Actividad\Presencia;
 use App\Support\Avatar\Papelera;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
+use App\Support\Estadisticas\EstadisticasPersonas;
 use App\Support\Estadisticas\Rendimiento;
 use App\Support\Finanzas\Indicadores;
 use App\Support\Finanzas\Transferencias;
@@ -111,6 +112,15 @@ final class PanelInicio
                 'listas' => OrdenReparacion::query()->where('estado', 'listo_para_retirar')->count(),
             ];
             $b['alertas'] = self::alertas($u, $puede);
+        }
+
+        // Estadísticas propias (hoy, semana y mes) para todo rol: el taller a quien trabaja o toma órdenes, las ventas a quien
+        // vende o recibe órdenes. Importes, solo a quien ya ve las ventas.
+        if ($tipo !== 'sin_rol') {
+            $b['mis_estadisticas'] = EstadisticasPersonas::persona($u, $hoy, $puede('ventas.ver')) + [
+                'taller' => $puede('ordenes.trabajar') || $puede('ordenes.tomar'),
+                'ventas' => $puede('ventas.crear') || $puede('ordenes.crear') || $puede('ordenes.entregar'),
+            ];
         }
 
         // Etapa 22: primero lo que está a cargo del usuario (repara o supervisa) y lo que requiere

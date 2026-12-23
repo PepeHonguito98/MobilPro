@@ -73,7 +73,7 @@ class EquipoVentaController extends Controller
             ->join('marcas', 'marcas.id', '=', 'dispositivos.marca_id')
             ->when($filtros['buscar'] !== '', fn ($q) => $q->where(fn ($q) => $q
                 ->whereHas('dispositivo', fn ($d) => $d->buscar($filtros['buscar']))
-                ->orWhereRaw('LOWER(marcas.nombre) LIKE ? ESCAPE \'!\'', [$like])))
+                ->orWhereRaw(Normalizador::columna('marcas.nombre').' LIKE ? ESCAPE \'!\'', [$like])))
             ->when($filtros['marca'] !== '', fn ($q) => $q->where('dispositivos.marca_id', (int) $filtros['marca']))
             ->when($filtros['estado'] !== '', fn ($q) => $q->estadoStock($filtros['estado']))
             ->when($filtros['condicion'] === 'sin_dato', fn ($q) => $q->whereNull('equipos_venta.condicion'))
@@ -81,9 +81,9 @@ class EquipoVentaController extends Controller
             ->when($filtros['revision'] === '1', fn ($q) => $q->where('equipos_venta.requiere_revision', true))
             // Con búsqueda: primero modelo comercial, después marca + modelo, al final solo código técnico.
             ->when($filtros['buscar'] !== '', fn ($q) => $q->orderByRaw(
-                "CASE WHEN LOWER(dispositivos.modelo) LIKE ? ESCAPE '!' THEN 0
-                    WHEN LOWER(marcas.nombre || ' ' || dispositivos.modelo) LIKE ? ESCAPE '!'
-                        OR LOWER(marcas.nombre || ' ' || COALESCE(dispositivos.clave, '')) LIKE ? ESCAPE '!' THEN 1
+                'CASE WHEN '.Normalizador::columna('dispositivos.modelo')." LIKE ? ESCAPE '!' THEN 0
+                    WHEN ".Normalizador::columna("marcas.nombre || ' ' || dispositivos.modelo")." LIKE ? ESCAPE '!'
+                        OR ".Normalizador::columna("marcas.nombre || ' ' || COALESCE(dispositivos.clave, '')")." LIKE ? ESCAPE '!' THEN 1
                     ELSE 2 END",
                 [$like, $like, $like]))
             ->tap(fn ($q) => match ($filtros['orden']) {

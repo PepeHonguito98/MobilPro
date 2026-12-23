@@ -107,13 +107,13 @@ class Cliente extends Model
         $digitos = preg_replace('/\D/', '', $texto);
 
         return $q->where(function (Builder $q) use ($like, $digitos) {
-            $q->whereRaw('LOWER(clientes.nombre) LIKE ? ESCAPE \'!\'', [$like])
-                ->orWhereRaw('LOWER(clientes.apellido) LIKE ? ESCAPE \'!\'', [$like])
-                ->orWhereRaw("LOWER(clientes.nombre || ' ' || clientes.apellido) LIKE ? ESCAPE '!'", [$like])
-                ->orWhereRaw("LOWER(clientes.apellido || ' ' || clientes.nombre) LIKE ? ESCAPE '!'", [$like])
-                ->orWhereHas('contactos', fn ($c) => $c->whereRaw('LOWER(valor) LIKE ? ESCAPE \'!\'', [$like]))
-                ->orWhereHas('datosFiscales', fn ($f) => $f->where(fn ($f) => $f->whereRaw('LOWER(numero_identificacion) LIKE ? ESCAPE \'!\'', [$like])
-                    ->orWhereRaw('LOWER(razon_social) LIKE ? ESCAPE \'!\'', [$like])));
+            $q->whereRaw(Normalizador::columna('clientes.nombre').' LIKE ? ESCAPE \'!\'', [$like])
+                ->orWhereRaw(Normalizador::columna('clientes.apellido').' LIKE ? ESCAPE \'!\'', [$like])
+                ->orWhereRaw(Normalizador::columna("clientes.nombre || ' ' || clientes.apellido")." LIKE ? ESCAPE '!'", [$like])
+                ->orWhereRaw(Normalizador::columna("clientes.apellido || ' ' || clientes.nombre")." LIKE ? ESCAPE '!'", [$like])
+                ->orWhereHas('contactos', fn ($c) => $c->whereRaw(Normalizador::columna('valor').' LIKE ? ESCAPE \'!\'', [$like]))
+                ->orWhereHas('datosFiscales', fn ($f) => $f->where(fn ($f) => $f->whereRaw(Normalizador::columna('numero_identificacion').' LIKE ? ESCAPE \'!\'', [$like])
+                    ->orWhereRaw(Normalizador::columna('razon_social').' LIKE ? ESCAPE \'!\'', [$like])));
 
             // "11 2345-6789", "1123456789" y "20-12345678-9" se encuentran escribiendo solo los números.
             if (strlen($digitos) >= 3) {

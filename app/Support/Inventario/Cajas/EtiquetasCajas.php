@@ -136,11 +136,11 @@ final class EtiquetasCajas
 
         return self::modulos()
             ->where(fn ($q) => $q
-                ->whereRaw('LOWER(codigo_caja) LIKE ? ESCAPE \'!\'', [$like])
-                ->orWhereHas('marcaCatalogo', fn ($m) => $m->whereRaw('LOWER(nombre) LIKE ? ESCAPE \'!\'', [$like]))
-                ->orWhereHas('dispositivos', fn ($d) => $d->whereRaw('LOWER(dispositivos.modelo) LIKE ? ESCAPE \'!\'', [$like]))
+                ->whereRaw(Normalizador::columna('codigo_caja').' LIKE ? ESCAPE \'!\'', [$like])
+                ->orWhereHas('marcaCatalogo', fn ($m) => $m->whereRaw(Normalizador::columna('nombre').' LIKE ? ESCAPE \'!\'', [$like]))
+                ->orWhereHas('dispositivos', fn ($d) => $d->whereRaw(Normalizador::columna('dispositivos.modelo').' LIKE ? ESCAPE \'!\'', [$like]))
                 ->orWhereHas('dispositivos', fn ($d) => $d->whereHas('marca', fn ($m) => $m
-                    ->whereRaw("LOWER(marcas.nombre || ' ' || dispositivos.modelo) LIKE ? ESCAPE '!'", [$like]))))
+                    ->whereRaw(Normalizador::columna("marcas.nombre || ' ' || dispositivos.modelo")." LIKE ? ESCAPE '!'", [$like]))))
             ->get()
             ->sortBy(fn ($a) => CodigoCaja::claveOrden((string) $a->codigo_caja))
             ->take(20)

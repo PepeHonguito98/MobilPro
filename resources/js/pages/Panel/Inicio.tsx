@@ -12,6 +12,8 @@ import { useState } from 'react';
 import { route } from 'ziggy-js';
 import { botonPrimario, botonSecundario, inputClase } from '@/components/clientes/ui';
 import { Cifra, Tabla } from '@/components/graficos/Graficos';
+import MisEstadisticas from '@/components/inicio/MisEstadisticas';
+import type { BloqueMisEstadisticas } from '@/components/inicio/MisEstadisticas';
 import TarjetaOrden from '@/components/ordenes/TarjetaOrden';
 import { AnotarAviso, ListaAvisos } from '@/components/clientes/AvisosIngreso';
 import type { AvisoIngreso } from '@/components/clientes/AvisosIngreso';
@@ -52,6 +54,8 @@ type Bloques = {
     hoy?: { recibidas: number; entregas: number; listas: number };
     /** Etapa 22: lo que está a cargo del usuario, antes de los paneles de su rol. */
     a_cargo?: BloqueACargo;
+    /** Estadísticas propias: hoy, semana y mes. */
+    mis_estadisticas?: BloqueMisEstadisticas;
 };
 
 type Props = {
@@ -152,6 +156,7 @@ export default function Inicio({
             )}
 
             {b.a_cargo && <ACargo bloque={b.a_cargo} />}
+            {b.mis_estadisticas && <MisEstadisticas bloque={b.mis_estadisticas} />}
             {b.alertas && b.alertas.length > 0 && <Alertas alertas={b.alertas} />}
             {(panel.tipo === 'vendedor' || panel.tipo === 'asistente') && <Busqueda />}
 

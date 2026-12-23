@@ -28,6 +28,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Attributes\Controllers\Middleware;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -113,6 +114,17 @@ class OrdenCompraController extends Controller
         return back()->with('success', "«{$item->descripcion}» quedó cargado en la orden.");
     }
 
+    /**
+     * Orden de compra cerrada: el proveedor de un artículo comprado pasa a ser su favorito (también cambia el inventario).
+     * Alcanza con registrar compras (decisión del propietario, enero de 2027).
+     */
+    public function favorito(Request $request, OrdenCompraItem $item): RedirectResponse
+    {
+        $nombre = OrdenesCompra::hacerFavorito($item, $request->user());
+
+        return back()->with('success', "«{$nombre}» es ahora el proveedor favorito de «{$item->descripcion}».");
+    }
+
     /** La lista abierta pasa a estar en curso. */
     public function store(Request $request): RedirectResponse
     {
@@ -135,11 +147,15 @@ class OrdenCompraController extends Controller
     public function show(Request $request, OrdenCompra $ordenCompra): Response
     {
         Esquema::exigir();
-        $ordenCompra->load(['items.orden:id,numero,estado', 'items.articulo', 'items.proveedor:id,nombre', 'tomadaPor:id,name', 'retiro',
+        $ordenCompra->load(['items.orden:id,numero,estado', 'items.articulo.dispositivos.marca', 'items.proveedor:id,nombre', 'tomadaPor:id,name', 'retiro',
             ...(Esquema::listaCompras() ? ['items.pedidoItem.pedido:id,numero'] : [])]);
         $u = $request->user();
         $retiro = $ordenCompra->retiro;
         $verPrecios = DatosEconomicos::mostrarPrecios($u);
+        // Proveedor favorito de cada artículo comprado («articulo:proveedor»).
+        $articulos = $ordenCompra->items->pluck('articulo_inventario_id')->filter()->unique()->values();
+        $favoritos = $articulos->isEmpty() ? collect() : DB::table('articulo_proveedor')->whereIn('articulo_inventario_id', $articulos)->where('preferido', true)
+            ->get(['articulo_inventario_id', 'proveedor_id'])->map(fn ($v) => $v->articulo_inventario_id.':'.$v->proveedor_id);
 
         return Inertia::render('Compras/OrdenCompra', [
             'orden_compra' => [
@@ -161,8 +177,12 @@ class OrdenCompraController extends Controller
                 'pedido' => Esquema::listaCompras() && $i->pedidoItem?->pedido ? ['id' => $i->pedidoItem->pedido->id, 'numero' => $i->pedidoItem->pedido->numero] : null,
                 'resultado' => $i->resultado, 'resultado_texto' => OrdenCompraItem::RESULTADOS[$i->resultado] ?? $i->resultado,
                 'articulo' => $i->articulo ? ['id' => $i->articulo->id, 'nombre' => Stock::nombre($i->articulo),
+                    // Para encontrarlo en el listado del inventario («Ver en el inventario»).
+                    'categoria' => $i->articulo->getAttribute('categoria'), 'buscar' => self::textoParaBuscar($i->articulo),
                     'precio' => $verPrecios && $i->articulo->getRawOriginal('precio_venta') !== null ? Dinero::normalizar((string) $i->articulo->getRawOriginal('precio_venta')) : null] : null,
                 'proveedor' => $i->proveedor ? ['id' => $i->proveedor->id, 'nombre' => $i->proveedor->nombre] : null,
+                // Si ese proveedor ya es el favorito (preferido) del artículo; null sin artículo o sin proveedor.
+                'favorito' => $i->articulo && $i->proveedor_id !== null ? $favoritos->contains($i->articulo->id.':'.$i->proveedor_id) : null,
                 'cantidad' => $i->cantidad, 'costo_unitario' => $i->costo_unitario !== null ? Dinero::normalizar((string) $i->costo_unitario) : null,
                 'precio_venta' => $verPrecios && $i->precio_venta !== null ? Dinero::normalizar((string) $i->precio_venta) : null, 'destino' => $i->destino,
             ])->values()->all(),
@@ -181,6 +201,14 @@ class OrdenCompraController extends Controller
             'marcas' => Marca::query()->orderBy('nombre')->get(['id', 'nombre']),
             'categorias' => P01Complemento::migrada() ? ArticuloInventario::CATEGORIAS : null,
         ]);
+    }
+
+    /** Lo que se escribe en el buscador del inventario para encontrar el artículo: su equipo principal o su marca y modelo. */
+    private static function textoParaBuscar(ArticuloInventario $articulo): string
+    {
+        $principal = $articulo->dispositivos->first(fn ($d) => (bool) $d->pivot->principal) ?? $articulo->dispositivos->first();
+
+        return trim($principal ? ($principal->marca?->nombre.' '.$principal->modelo) : ($articulo->marca.' '.$articulo->modelo));
     }
 
     public function cerrar(Request $request, OrdenCompra $ordenCompra): RedirectResponse

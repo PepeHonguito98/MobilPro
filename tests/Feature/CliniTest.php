@@ -18,6 +18,7 @@ use App\Models\User;
 use App\Support\Avatar\Intervencion;
 use App\Support\Avatar\ModoAvatar;
 use App\Support\Avatar\Proveedores;
+use App\Support\Clientes\Dinero;
 use App\Support\Clini\Lectura;
 use App\Support\Esquema\Clini;
 use App\Support\Finanzas\Contabilidad;
@@ -276,6 +277,49 @@ test('un artículo nuevo creado desde Clini nace con stock 0 y entra con la carg
     expect(ArticuloInventario::findOrFail($id)->stock)->toBe(0);
     clConfirmar($c, ['destino' => 'ingreso', 'renglones' => clFilas($c, ['articulo_id' => $id])])->assertSessionHasNoErrors();
     expect(ArticuloInventario::findOrFail($id)->stock)->toBe(10);
+});
+
+test('el artículo nuevo desde Clini queda con el proveedor de la carga y el costo leído, sin convertir monedas', function () {
+    $enPesos = Proveedor::create(['nombre' => 'PROV PESOS', 'activo' => true]);
+    $enDolares = Proveedor::create(['nombre' => 'PROV DOLARES', 'moneda' => 'USD', 'activo' => true]);
+    $alta = fn (string $nombre, array $extra) => clComo($this->socio)->postJson(route('panel.clini.articulos.store'), [
+        'categoria' => 'insumo', 'nombre' => $nombre, 'precio_venta' => '0', 'stock' => 0, 'stock_minimo' => 0, 'en_camino' => 0, 'activo' => true,
+    ] + $extra)->assertOk();
+    $pivote = fn (int $id) => DB::table('articulo_proveedor')->where('articulo_inventario_id', $id)->first();
+
+    // Costo en pesos con un proveedor en pesos: se guarda como su costo y queda preferido.
+    $r = $alta('Flux 10 ml', ['clini_proveedor_id' => $enPesos->id, 'clini_costo' => '1250.50', 'clini_moneda' => 'ARS']);
+    expect($r->json('costo_guardado'))->toBeTrue()
+        ->and((int) $pivote($r->json('id'))->proveedor_id)->toBe($enPesos->id)
+        ->and(Dinero::normalizar((string) $pivote($r->json('id'))->coste_usdt))->toBe('1250.50')
+        ->and((bool) $pivote($r->json('id'))->preferido)->toBeTrue();
+
+    // En dólares con un proveedor en dólares: se guarda tal cual (US$ 12).
+    $r = $alta('Estaño', ['clini_proveedor_id' => $enDolares->id, 'clini_costo' => '12', 'clini_moneda' => 'USD']);
+    expect($r->json('costo_guardado'))->toBeTrue()->and(Dinero::normalizar((string) $pivote($r->json('id'))->coste_usdt))->toBe('12.00');
+
+    // En dólares con un proveedor en pesos: queda el proveedor, sin costo (nunca se convierte).
+    $r = $alta('Malla', ['clini_proveedor_id' => $enPesos->id, 'clini_costo' => '12', 'clini_moneda' => 'USD']);
+    expect($r->json('costo_guardado'))->toBeFalse()
+        ->and((int) $pivote($r->json('id'))->proveedor_id)->toBe($enPesos->id)
+        ->and($pivote($r->json('id'))->coste_usdt)->toBeNull();
+
+    // Sin proveedor, como antes; un proveedor inactivo no se acepta.
+    $r = $alta('Alcohol', []);
+    expect($r->json('costo_guardado'))->toBeNull()->and($pivote($r->json('id')))->toBeNull();
+    $inactivo = Proveedor::create(['nombre' => 'PROV VIEJO', 'activo' => false]);
+    clComo($this->socio)->postJson(route('panel.clini.articulos.store'), ['categoria' => 'insumo', 'nombre' => 'Pinza', 'precio_venta' => '0', 'stock' => 0,
+        'stock_minimo' => 0, 'en_camino' => 0, 'activo' => true, 'clini_proveedor_id' => $inactivo->id])->assertJsonValidationErrors('clini_proveedor_id');
+});
+
+test('cada renglón trae lo leído para completar el alta rápida', function () {
+    $c = clCargar([clLeido(['marca' => 'SAMSUNG', 'modelo' => 'A13', 'calidad' => 'OLED', 'con_marco' => true, 'color' => 'Azul'])]);
+    clComo($this->socio)->get(route('panel.clini.show', $c))->assertInertia(fn ($p) => $p
+        ->where('carga.renglones.0.leido.marca', 'SAMSUNG')
+        ->where('carga.renglones.0.leido.modelo', 'A13')
+        ->where('carga.renglones.0.leido.calidad', 'OLED')
+        ->where('carga.renglones.0.leido.con_marco', true)
+        ->where('carga.renglones.0.leido.color', 'Azul'));
 });
 
 // ------------------------------------------------------------------ PDF, descartar y revertir

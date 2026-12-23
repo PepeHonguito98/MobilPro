@@ -5,11 +5,14 @@ namespace App\Support\Inventario;
 use App\Models\ArticuloFoto;
 use App\Models\ArticuloInventario;
 use App\Models\OrdenReparacion;
+use App\Models\PedidoImportador;
 use App\Models\User;
 use App\Support\Actividad\RegistroActividad;
 use App\Support\Clientes\Dinero;
 use App\Support\Esquema\ArticuloFotos;
 use App\Support\Esquema\Pedidos as EsquemaPedidos;
+use App\Support\Esquema\PedidosImportador;
+use App\Support\Esquema\PreciosCompetencia;
 use App\Support\Esquema\StockProveedores;
 use App\Support\Finanzas\Costos;
 use Illuminate\Support\Facades\DB;
@@ -83,6 +86,16 @@ final class UnirArticulos
             $anterior = self::precio($q);
             $q->update(['precio_venta' => $plan['precio'], 'en_camino' => $plan['en_camino'], 'stock_minimo' => $plan['stock_minimo']]);
             $c->update(['en_camino' => 0, 'activo' => false]);
+            // Las listas de la competencia comparan con el que queda.
+            if (PreciosCompetencia::migrada()) {
+                DB::table('precios_competencia')->where('articulo_inventario_id', $c->id)->update(['articulo_inventario_id' => $q->id]);
+            }
+            // Lo que la copia tenía pedido a importadores (su «En camino», que ya pasó al que queda) llega al que queda.
+            if (PedidosImportador::migrada()) {
+                DB::table('pedido_importador_items')->where('articulo_inventario_id', $c->id)
+                    ->whereIn('pedido_id', DB::table('pedidos_importador')->whereIn('estado', PedidoImportador::ABIERTOS)->select('id'))
+                    ->update(['articulo_inventario_id' => $q->id]);
+            }
             $q->proveedores()->sync(collect($plan['proveedores'])->map(fn (array $p, int $id) => [
                 'coste_usdt' => $p['coste_usdt'], 'referencia' => $p['referencia'], 'observaciones' => $p['observaciones'], 'preferido' => $id === $plan['elegido'],
             ])->all());

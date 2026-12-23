@@ -22,6 +22,7 @@ use App\Support\Esquema\MejorasOrdenes;
 use App\Support\Esquema\OrdenesCompra as Esquema;
 use App\Support\Finanzas\Tesoreria;
 use App\Support\Inventario\Faltantes;
+use App\Support\Inventario\ValoresArticulo;
 use App\Support\Notificaciones\Notificaciones;
 use App\Support\Numerador;
 use App\Support\Ordenes\Pausas;
@@ -526,6 +527,31 @@ final class OrdenesCompra
             Pausas::llego($i->orden, 'repuesto', $usuario);
             RegistroActividad::registrar('compras', 'orden_compra_a_la_orden', 'info',
                 "{$i->cantidad} × {$i->descripcion} (comprado en {$i->ordenCompra?->numero}) cargado a la orden {$i->orden->numero}", ['usuario' => $usuario, 'sujeto' => $i->orden]);
+        });
+    }
+
+    /**
+     * Desde una orden de compra cerrada: el proveedor al que se le compró un artículo pasa a ser su proveedor favorito
+     * (el preferido). Si todavía no estaba cargado en el artículo, se le agrega. Lo demás lo hace
+     * ValoresArticulo::elegirProveedor (el precio del artículo pasa al de ese proveedor si tiene uno, y queda registrado).
+     * Devuelve el nombre del proveedor.
+     */
+    public static function hacerFavorito(OrdenCompraItem $item, User $usuario): string
+    {
+        Esquema::exigir();
+
+        return DB::transaction(function () use ($item, $usuario) {
+            $i = OrdenCompraItem::query()->with('articulo')->lockForUpdate()->findOrFail($item->id);
+            if ($i->resultado !== 'comprado' || $i->articulo === null || $i->proveedor_id === null) {
+                throw ValidationException::withMessages(['item' => 'Ese renglón no es un artículo comprado a un proveedor.']);
+            }
+            ArticuloInventario::query()->lockForUpdate()->findOrFail($i->articulo->id);
+            if (! DB::table('articulo_proveedor')->where('articulo_inventario_id', $i->articulo->id)->where('proveedor_id', $i->proveedor_id)->exists()) {
+                DB::table('articulo_proveedor')->insert(['articulo_inventario_id' => $i->articulo->id, 'proveedor_id' => $i->proveedor_id,
+                    'preferido' => false, 'created_at' => now(), 'updated_at' => now()]);
+            }
+
+            return ValoresArticulo::elegirProveedor($i->articulo, (int) $i->proveedor_id, $usuario);
         });
     }
 

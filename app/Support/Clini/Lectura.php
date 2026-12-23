@@ -33,7 +33,7 @@ final class Lectura
     }
 
     /** @return array{proveedor: ?string, comprobante: ?string, aviso: ?string, renglones: list<array<string, mixed>>} */
-    public static function leer(?string $texto, ?UploadedFile $pdf, User $u): array
+    public static function leer(?string $texto, ?UploadedFile $pdf, User $u, string $consigna = 'Leé la mercadería recibida.'): array
     {
         $cupo = self::cupo($u);
         if ($cupo['hoy'] >= $cupo['limite']) {
@@ -44,7 +44,7 @@ final class Lectura
         @set_time_limit($espera + 30);
 
         try {
-            $r = self::preguntar($texto, $pdf === null ? null : Document::fromUpload($pdf, 'application/pdf')->as('mercaderia.pdf'), $modelo, $espera);
+            $r = self::preguntar($texto, $pdf === null ? null : Document::fromUpload($pdf, 'application/pdf')->as('mercaderia.pdf'), $modelo, $espera, $consigna);
         } catch (Throwable $e) {
             report($e);
             self::anotar($u, $modelo, 0, 0, false);
@@ -74,13 +74,13 @@ final class Lectura
     }
 
     /** La llamada a la IA: solo el texto escrito o el PDF, nada del sistema. */
-    public static function preguntar(?string $texto, ?Document $pdf, string $modelo, int $espera): AgentResponse
+    public static function preguntar(?string $texto, ?Document $pdf, string $modelo, int $espera, string $consigna = 'Leé la mercadería recibida.'): AgentResponse
     {
         // El PHP de Windows viene sin certificados: se usan los del sistema, solo en esta llamada. La validación sigue activa.
         Http::globalOptions(GoogleSheets::certificados());
         try {
             return (new LectorCargas)->prompt(
-                "Leé la mercadería recibida.\n\n".($pdf === null ? "Texto:\n{$texto}" : 'Está en el archivo adjunto.'),
+                "{$consigna}\n\n".($pdf === null ? "Texto:\n{$texto}" : 'Está en el archivo adjunto.'),
                 attachments: $pdf === null ? [] : [$pdf],
                 model: $modelo,
                 timeout: $espera,
