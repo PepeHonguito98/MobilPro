@@ -26,7 +26,8 @@ export default function Imprimir({ columnas, filas, totales, aplicados, generado
 
     return (
         <div className="min-h-screen bg-gray-100 py-6 print:bg-white print:py-0">
-            <style>{'@page { size: A4 landscape; margin: 10mm; }'}</style>
+            {/* Impresión en negro puro y nítido: sin grises ni suavizado de color. */}
+            <style>{'@page { size: A4 landscape; margin: 10mm; } @media print { .hoja-negra, .hoja-negra * { color: #000 !important; border-color: #000 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; -webkit-font-smoothing: auto; } }'}</style>
             <MarcaDemo />
             <Head title="Inventario para imprimir" />
             <div className="mx-auto mb-4 flex max-w-6xl justify-end gap-2 px-4 print:hidden">
@@ -47,23 +48,23 @@ export default function Imprimir({ columnas, filas, totales, aplicados, generado
                 </button>
             </div>
 
-            <article className="mx-auto max-w-6xl bg-white p-6 text-[11px] leading-snug text-gray-900 shadow print:max-w-none print:p-0 print:shadow-none">
-                <header className="mb-3 flex items-end justify-between gap-6 border-b-2 border-gray-800 pb-2">
+            <article className="hoja-negra mx-auto max-w-6xl bg-white p-6 text-[12px] leading-snug font-medium text-black shadow print:max-w-none print:p-0 print:shadow-none">
+                <header className="mb-3 flex items-end justify-between gap-6 border-b-2 border-black pb-2">
                     <div>
                         <p className="text-lg font-bold">Inventario</p>
-                        <p className="text-gray-600">{aplicados.join(' · ')}</p>
+                        <p>{aplicados.join(' · ')}</p>
                     </div>
-                    <p className="text-right text-gray-600">Generado el {generado}</p>
+                    <p className="text-right">Generado el {generado}</p>
                 </header>
 
                 {filas.length === 0 ? (
-                    <p className="py-8 text-center text-gray-500">No hay artículos que coincidan con los filtros.</p>
+                    <p className="py-8 text-center">No hay artículos que coincidan con los filtros.</p>
                 ) : (
                     <table className="w-full border-collapse">
                         <thead className="[display:table-header-group]">
-                            <tr className="border-b border-gray-800">
+                            <tr className="border-b-2 border-black">
                                 {columnas.map((c) => (
-                                    <th key={c.clave} className={`px-1.5 py-1 font-semibold ${c.numero ? 'text-right' : 'text-left'}`}>
+                                    <th key={c.clave} className={`px-1.5 py-1 font-bold ${c.numero ? 'text-right' : 'text-left'}`}>
                                         {c.titulo}
                                     </th>
                                 ))}
@@ -71,9 +72,9 @@ export default function Imprimir({ columnas, filas, totales, aplicados, generado
                         </thead>
                         <tbody>
                             {filas.map((f, i) => (
-                                <tr key={i} className="break-inside-avoid border-b border-gray-200">
+                                <tr key={i} className="break-inside-avoid border-b border-black">
                                     {columnas.map((c) => (
-                                        <td key={c.clave} className={`px-1.5 py-0.5 align-top ${c.numero ? 'text-right tabular-nums' : ''} ${c.clave === 'caja' ? 'font-mono' : ''}`}>
+                                        <td key={c.clave} className={`px-1.5 py-0.5 align-top ${c.numero ? 'text-right tabular-nums' : ''} ${c.clave === 'caja' ? 'font-mono whitespace-nowrap' : ''}`}>
                                             {valor(c, f[c.clave] ?? '')}
                                         </td>
                                     ))}
@@ -83,13 +84,13 @@ export default function Imprimir({ columnas, filas, totales, aplicados, generado
                     </table>
                 )}
 
-                <footer className="mt-3 flex flex-wrap gap-x-6 gap-y-1 border-t-2 border-gray-800 pt-2 font-medium">
+                <footer className="mt-3 flex flex-wrap gap-x-6 gap-y-1 border-t-2 border-black pt-2 font-bold">
                     <span>{totales.articulos} artículos</span>
                     <span>{totales.unidades} unidades en stock</span>
                     {totales.costo !== undefined && <span>Costo del stock: {moneda(totales.costo)}</span>}
                     {totales.venta !== undefined && <span>Venta del stock (con costo): {moneda(totales.venta)}</span>}
                     {totales.ganancia !== undefined && <span>Ganancia esperada: {moneda(totales.ganancia)}</span>}
-                    {!!totales.sin_costo && <span className="text-gray-600">{totales.sin_costo} sin costo cargado</span>}
+                    {!!totales.sin_costo && <span>{totales.sin_costo} sin costo cargado</span>}
                 </footer>
             </article>
         </div>
