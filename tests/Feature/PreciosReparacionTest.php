@@ -10,6 +10,7 @@ use App\Models\Marca;
 use App\Models\PrecioReparacion;
 use App\Models\TipoTrabajo;
 use App\Models\User;
+use App\Support\Ordenes\PreciosReparacion;
 
 beforeEach(function () {
     $this->sinRolImplicito();
@@ -66,4 +67,29 @@ test('el vendedor no edita la lista y el asistente (sin importes) no recibe suge
     prComo($this->vendedor)->get(route('panel.precios_reparacion.index'))->assertForbidden();
     prComo($this->asistente)->getJson(route('panel.precios_reparacion.sugerencia', ['tipos' => [$this->modulo->id], 'categoria' => 'minorista']))->assertForbidden();
     prComo($this->socio)->get(route('panel.precios_reparacion.index'))->assertOk();
+});
+
+test('la mano de obra se guarda aparte del total y no cambia lo que se propone al recibir', function () {
+    prGuardar($this->socio, ['tipo_trabajo_id' => $this->modulo->id, 'categoria' => 'mayorista', 'precio' => '40000'])->assertSessionHasNoErrors();
+    prGuardar($this->socio, ['tipo_trabajo_id' => $this->modulo->id, 'categoria' => 'mayorista', 'concepto' => 'mano_obra', 'precio' => '8000'])->assertSessionHasNoErrors();
+    prGuardar($this->socio, ['tipo_trabajo_id' => $this->modulo->id, 'dispositivo_id' => $this->a15->id, 'categoria' => 'mayorista', 'concepto' => 'mano_obra', 'precio' => '15000'])->assertSessionHasNoErrors();
+    prGuardar($this->socio, ['tipo_trabajo_id' => $this->modulo->id, 'categoria' => 'mayorista', 'concepto' => 'otro', 'precio' => '1'])->assertSessionHasErrors('concepto');
+
+    expect(PrecioReparacion::query()->count())->toBe(3)
+        ->and(PreciosReparacion::actual($this->modulo->id, null, 'mayorista'))->toBe('40000.00')
+        ->and(PreciosReparacion::actual($this->modulo->id, null, 'mayorista', 'mano_obra'))->toBe('8000.00');
+
+    // La recepción sigue proponiendo el total; la mano de obra del modelo manda sobre la general.
+    $sugerido = prComo($this->vendedor)->getJson(route('panel.precios_reparacion.sugerencia', ['tipos' => [$this->modulo->id], 'categoria' => 'mayorista', 'dispositivo_id' => $this->a15->id]))->json('sugerido');
+    expect($sugerido['total'])->toBe('40000.00')
+        ->and(PreciosReparacion::manoObra([$this->modulo->id], $this->a15->id, 'mayorista')['total'])->toBe('15000.00')
+        ->and(PreciosReparacion::manoObra([$this->modulo->id], null, 'mayorista')['total'])->toBe('8000.00');
+
+    $general = collect(PreciosReparacion::lista()['tipos'])->firstWhere('id', $this->modulo->id);
+    expect($general['mayorista'])->toBe('40000.00')->and($general['mano_mayorista'])->toBe('8000.00')->and($general['mano_minorista'])->toBeNull();
+
+    // Vaciar la mano de obra no toca el total.
+    prGuardar($this->socio, ['tipo_trabajo_id' => $this->modulo->id, 'categoria' => 'mayorista', 'concepto' => 'mano_obra', 'precio' => ''])->assertSessionHasNoErrors();
+    expect(PreciosReparacion::actual($this->modulo->id, null, 'mayorista', 'mano_obra'))->toBeNull()
+        ->and(PreciosReparacion::actual($this->modulo->id, null, 'mayorista'))->toBe('40000.00');
 });

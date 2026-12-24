@@ -6,11 +6,13 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\EquipoVentaRequest;
 use App\Models\EquipoVenta;
 use App\Models\Marca;
+use App\Models\Proveedor;
 use App\Support\Catalogo\Normalizador;
 use App\Support\Demo\FotosDemo;
 use App\Support\Equipos\MensajeDisponibles;
 use App\Support\Equipos\PreferenciasEquipos;
 use App\Support\Equipos\ValoresEquipo;
+use App\Support\Esquema\ProveedorEquipos;
 use App\Support\Finanzas\Costos;
 use App\Support\Inventario\ClasificacionInventario;
 use App\Support\Inventario\NombreArticulo;
@@ -59,6 +61,7 @@ class EquipoVentaController extends Controller
             'estado' => in_array($request->query('estado'), self::ESTADOS, true) ? $request->query('estado') : '',
             'condicion' => in_array($request->query('condicion'), [...EquipoVenta::CONDICIONES, 'sin_dato'], true) ? $request->query('condicion') : '',
             'revision' => $request->query('revision') === '1' ? '1' : '',
+            'proveedor' => ProveedorEquipos::migrada() && ctype_digit((string) $request->query('proveedor')) ? (string) $request->query('proveedor') : '',
             'orden' => in_array($request->query('orden'), self::ORDENES, true) && ($verPrecios || $request->query('orden') !== 'precio') ? $request->query('orden') : 'marca',
             'dir' => $request->query('dir') === 'desc' ? 'desc' : 'asc',
             'por_pagina' => in_array((int) $request->query('por_pagina'), self::POR_PAGINA, true) ? (int) $request->query('por_pagina') : 50,
@@ -67,7 +70,7 @@ class EquipoVentaController extends Controller
 
         $equipos = EquipoVenta::query()
             ->select('equipos_venta.*')
-            ->with(['dispositivo:id,marca_id,modelo', 'dispositivo.marca:id,nombre'])
+            ->with(['dispositivo:id,marca_id,modelo', 'dispositivo.marca:id,nombre', ...(ProveedorEquipos::migrada() ? ['proveedor:id,nombre'] : [])])
             // join solo para ordenar por marca y modelo (los datos vienen de with()).
             ->join('dispositivos', 'dispositivos.id', '=', 'equipos_venta.dispositivo_id')
             ->join('marcas', 'marcas.id', '=', 'dispositivos.marca_id')
@@ -79,6 +82,7 @@ class EquipoVentaController extends Controller
             ->when($filtros['condicion'] === 'sin_dato', fn ($q) => $q->whereNull('equipos_venta.condicion'))
             ->when(in_array($filtros['condicion'], EquipoVenta::CONDICIONES, true), fn ($q) => $q->where('equipos_venta.condicion', $filtros['condicion']))
             ->when($filtros['revision'] === '1', fn ($q) => $q->where('equipos_venta.requiere_revision', true))
+            ->when($filtros['proveedor'] !== '', fn ($q) => $q->where('equipos_venta.proveedor_id', (int) $filtros['proveedor']))
             // Con búsqueda: primero modelo comercial, después marca + modelo, al final solo código técnico.
             ->when($filtros['buscar'] !== '', fn ($q) => $q->orderByRaw(
                 'CASE WHEN '.Normalizador::columna('dispositivos.modelo')." LIKE ? ESCAPE '!' THEN 0
@@ -120,6 +124,9 @@ class EquipoVentaController extends Controller
                 ->map(fn ($m) => ['id' => $m->id, 'nombre' => $m->nombre, 'cantidad' => (int) $m->cantidad]),
             // Barra Repuestos · Equipos · Insumos · Accesorios · Otros, con cantidades.
             'clasificaciones' => ClasificacionInventario::resumen(),
+            // Proveedores con equipos cargados, para filtrar (vacío sin la migración).
+            'proveedores' => ProveedorEquipos::migrada() ? Proveedor::query()->whereIn('id', EquipoVenta::query()->whereNotNull('proveedor_id')->select('proveedor_id'))
+                ->orderBy('nombre')->get(['id', 'nombre']) : [],
             'pendientes' => [
                 'sin_stock_cargado' => EquipoVenta::whereNull('stock')->count(),
                 'a_revisar' => EquipoVenta::where('requiere_revision', true)->count(),
@@ -155,6 +162,7 @@ class EquipoVentaController extends Controller
             'equipo' => null,
             'volver' => RetornoInventario::seguro($request->query('volver'), 'panel.equipos.index'),
             'marcas' => Marca::orderBy('nombre')->get(['id', 'nombre']),
+            'con_proveedor' => ProveedorEquipos::migrada(),
         ]);
     }
 
@@ -169,7 +177,7 @@ class EquipoVentaController extends Controller
 
     public function edit(Request $request, EquipoVenta $equipo): Response
     {
-        $equipo->load('dispositivo.marca');
+        $equipo->load(['dispositivo.marca', ...(ProveedorEquipos::migrada() ? ['proveedor:id,nombre'] : [])]);
 
         return Inertia::render('Equipos/Form', [
             'equipo' => [
@@ -178,9 +186,11 @@ class EquipoVentaController extends Controller
                 'dispositivo' => ['id' => $equipo->dispositivo->id, 'marca' => $equipo->dispositivo->marca->nombre, 'modelo' => $equipo->dispositivo->modelo],
             ] + $equipo->only(['condicion', 'ram_gb', 'almacenamiento_gb', 'stock', 'stock_minimo', 'estado_fisico',
                 'bateria_porcentaje', 'accesorios', 'descripcion', 'observaciones', 'requiere_revision', 'motivo_revision', 'origen'])
-                + ['precio_venta' => $equipo->precio_venta === null ? null : (float) $equipo->precio_venta],
+                + ['precio_venta' => $equipo->precio_venta === null ? null : (float) $equipo->precio_venta]
+                + ['proveedor' => ProveedorEquipos::migrada() && $equipo->proveedor ? ['id' => $equipo->proveedor->id, 'nombre' => $equipo->proveedor->nombre] : null],
             'volver' => RetornoInventario::seguro($request->query('volver'), 'panel.equipos.index'),
             'marcas' => Marca::orderBy('nombre')->get(['id', 'nombre']),
+            'con_proveedor' => ProveedorEquipos::migrada(),
             'foto' => FotosDemo::para('equipo', $equipo->dispositivo->marca->nombre, $equipo->id),
         ]);
     }
@@ -197,6 +207,9 @@ class EquipoVentaController extends Controller
     private function datos(EquipoVentaRequest $request): array
     {
         $datos = $request->safe()->only((new EquipoVenta)->getFillable());
+        if (! ProveedorEquipos::migrada()) {
+            unset($datos['proveedor_id']); // la base todavía no tiene la columna
+        }
         if (! ($datos['requiere_revision'] ?? false)) {
             $datos['motivo_revision'] = null;
         }
@@ -242,6 +255,7 @@ class EquipoVentaController extends Controller
             'requiere_revision' => $e->requiere_revision,
             'motivo_revision' => $e->motivo_revision,
             'origen' => $e->origen,
+            'proveedor' => ProveedorEquipos::migrada() ? $e->proveedor?->nombre : null,
         ];
     }
 

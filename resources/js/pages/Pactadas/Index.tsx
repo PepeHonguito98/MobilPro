@@ -9,6 +9,7 @@ import { Link, router } from '@inertiajs/react';
 import { FlaskConical } from 'lucide-react';
 import { route } from 'ziggy-js';
 import { AvisoExito } from '@/components/clientes/ui';
+import { BotonEstrella, ListaEstrellas } from '@/components/ordenes/Estrellas';
 import { ListaSolicitudes } from '@/components/ordenes/PactoOrden';
 import AdminLayout from '@/layouts/AdminLayout';
 import type { EstadoPacto, OpcionesPacto, Solicitud } from '@/types/pactos';
@@ -65,8 +66,10 @@ export default function Index({ vista, vistas, ordenes, solicitudes, opciones, d
                                                 {o.responsable && ` · Responsable: ${o.responsable}`}
                                             </p>
                                             {o.observaciones && <p className="truncate text-xs text-gray-500">{o.observaciones}</p>}
+                                            {o.estrellas && o.estrellas.length > 0 && <ListaEstrellas estrellas={o.estrellas} />}
                                         </div>
-                                        <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+                                        <div className="relative z-10 flex flex-wrap items-center gap-2 sm:justify-end">
+                                            {o.estrellas && <BotonEstrella ordenId={o.id} numero={o.numero} estrellas={o.estrellas} compacto />}
                                             {o.prioridad !== 'normal' && (
                                                 <span className="rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-medium text-gray-700">{opciones.prioridades[o.prioridad]}</span>
                                             )}

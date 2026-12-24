@@ -9,9 +9,11 @@ use App\Models\User;
 use App\Models\Venta;
 use App\Support\Esquema\Correcciones;
 use App\Support\Esquema\Etapa22;
+use App\Support\Ordenes\Estrellas;
 use App\Support\Permisos\VistaPreviaRol;
 use App\Support\Ventas\Devoluciones;
 use App\Support\Ventas\HistorialVentas;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
@@ -34,19 +36,77 @@ final class HistorialCliente
         $compras = $ventas ? self::compras($cliente) : null;
         $pagos = ($ordenes || $ventas) ? self::pagos($cliente, $ordenes, $ventas) : null;
         $devoluciones = $ventas ? self::devoluciones($cliente) : null;
-        // Caja, etapa D: sin el historial completo, las ventas viejas se listan pero no se abren (darían 403).
+        // Decisión del propietario: desde el perfil se abre toda venta del cliente. Las que el usuario no abriría por el
+        // historial limitado (Caja, etapa D) llevan un enlace firmado que vale solo para esa venta de este cliente.
         $abribles = HistorialVentas::abribles(array_merge(array_column($compras ?? [], 'id'), array_column($devoluciones ?? [], 'venta_id'),
             array_column(array_filter($pagos ?? [], fn ($p) => $p['origen'] === 'venta'), 'origen_id')), $usuario);
+        $enlace = fn (int $ventaId) => HistorialVentas::enlaceDesdeCliente($ventaId, $cliente->id, isset($abribles[$ventaId]));
         $marcar = fn (?array $filas, string $col, ?string $soloOrigen = null) => $filas === null ? null : array_map(
-            fn ($f) => $f + ['abrible' => ($soloOrigen !== null && $f['origen'] !== $soloOrigen) || isset($abribles[$f[$col]])], $filas);
+            fn ($f) => $f + ['abrible' => true]
+                + (($soloOrigen === null || $f['origen'] === $soloOrigen) ? ['enlace' => $enlace((int) $f[$col])] : []), $filas);
+        $saldoAplicado = VistaPreviaRol::muestra($usuario, 'cuentas.ver') && Etapa22::migrada() ? Devoluciones::aplicaciones($cliente->id) : null;
+        if ($saldoAplicado !== null) {
+            $abriblesSaldo = HistorialVentas::abribles(array_column($saldoAplicado, 'venta_id'), $usuario);
+            $saldoAplicado = array_map(fn ($a) => $a + ['enlace' => $a['venta_id'] === null ? null
+                : HistorialVentas::enlaceDesdeCliente((int) $a['venta_id'], $cliente->id, isset($abriblesSaldo[$a['venta_id']]))], $saldoAplicado);
+        }
 
         return [
             'ordenes' => $ordenes ? self::ordenes($cliente) : null,
             'compras' => $marcar($compras, 'id'),
             'pagos' => $marcar($pagos, 'origen_id', 'venta'),
             'devoluciones' => $marcar($devoluciones, 'venta_id'),
-            'saldo_aplicado' => VistaPreviaRol::muestra($usuario, 'cuentas.ver') && Etapa22::migrada() ? Devoluciones::aplicaciones($cliente->id) : null,
+            'saldo_aplicado' => $saldoAplicado,
         ];
+    }
+
+    /**
+     * Origen de cada movimiento de cuenta corriente como texto y enlace a su orden, venta o pedido (con el permiso de cada
+     * uno). Un pago de orden o de venta lleva a esa orden o venta. Las ventas usan el enlace desde el perfil.
+     */
+    public static function enlazarOrigenes(LengthAwarePaginator $movimientos, Cliente $cliente, User $usuario): LengthAwarePaginator
+    {
+        $filas = collect($movimientos->items());
+        $ids = fn (string $tipo) => $filas->where('origen_tipo', $tipo)->pluck('origen_id')->filter()->unique()->values()->all();
+        // Pagos: a qué orden o venta pertenecen.
+        $deOrdenPago = $ids('orden_pago') === [] ? [] : DB::table('orden_pagos')->whereIn('id', $ids('orden_pago'))->pluck('orden_id', 'id')->all();
+        $deVentaPago = $ids('venta_pago') === [] ? [] : DB::table('venta_pagos')->whereIn('id', $ids('venta_pago'))->pluck('venta_id', 'id')->all();
+        $destino = fn (array $m): ?array => match ($m['origen_tipo'] ?? null) {
+            'orden' => ['orden', $m['origen_id']],
+            'orden_pago' => isset($deOrdenPago[$m['origen_id']]) ? ['orden', (int) $deOrdenPago[$m['origen_id']]] : null,
+            'venta' => ['venta', $m['origen_id']],
+            'venta_pago' => isset($deVentaPago[$m['origen_id']]) ? ['venta', (int) $deVentaPago[$m['origen_id']]] : null,
+            'pedido' => ['pedido', $m['origen_id']],
+            default => null,
+        };
+        $destinos = $filas->map(fn ($m) => $destino($m));
+        $de = fn (string $tipo) => $destinos->filter(fn ($d) => $d !== null && $d[0] === $tipo)->pluck(1)->unique()->values()->all();
+        $verOrdenes = VistaPreviaRol::muestra($usuario, 'ordenes.ver');
+        $verVentas = VistaPreviaRol::muestra($usuario, 'ventas.ver');
+        $numeros = [
+            'orden' => $verOrdenes && $de('orden') !== [] ? DB::table('ordenes_reparacion')->whereIn('id', $de('orden'))->pluck('numero', 'id')->all() : [],
+            'venta' => $verVentas && $de('venta') !== [] ? DB::table('ventas')->whereIn('id', $de('venta'))->pluck('numero', 'id')->all() : [],
+            'pedido' => $verVentas && $de('pedido') !== [] ? DB::table('pedidos')->whereIn('id', $de('pedido'))->pluck('numero', 'id')->all() : [],
+        ];
+        $abribles = HistorialVentas::abribles($de('venta'), $usuario);
+
+        return $movimientos->through(function (array $m) use ($destino, $numeros, $abribles, $cliente) {
+            $d = $destino($m);
+            $numero = $d === null ? null : ($numeros[$d[0]][$d[1]] ?? null);
+            if ($numero === null) {
+                return $m + ['origen_texto' => null, 'origen_enlace' => null];
+            }
+            [$tipo, $id] = $d;
+
+            return $m + [
+                'origen_texto' => ['orden' => 'Orden', 'venta' => 'Venta', 'pedido' => 'Pedido'][$tipo].' '.$numero,
+                'origen_enlace' => match ($tipo) {
+                    'orden' => route('panel.ordenes.show', $id, false),
+                    'venta' => HistorialVentas::enlaceDesdeCliente($id, $cliente->id, isset($abribles[$id])),
+                    'pedido' => route('panel.pedidos.show', $id, false),
+                },
+            ];
+        });
     }
 
     private static function fecha(mixed $v): ?string
@@ -56,12 +116,15 @@ final class HistorialCliente
 
     private static function ordenes(Cliente $cliente): array
     {
-        return OrdenReparacion::query()->where('cliente_id', $cliente->id)->with('dispositivo.marca:id,nombre')
-            ->orderByDesc('id')->limit(self::LIMITE)->get()
-            ->map(fn (OrdenReparacion $o) => [
-                'id' => $o->id, 'numero' => $o->numero, 'fecha' => self::fecha($o->created_at), 'equipo' => $o->nombreEquipo(),
-                'estado' => $o->estado, 'estado_texto' => OrdenReparacion::ESTADOS[$o->estado] ?? $o->estado,
-            ])->all();
+        $ordenes = OrdenReparacion::query()->where('cliente_id', $cliente->id)->with('dispositivo.marca:id,nombre')
+            ->orderByDesc('id')->limit(self::LIMITE)->get();
+        $estrellas = Estrellas::deOrdenes($ordenes->pluck('id')->all());
+
+        return $ordenes->map(fn (OrdenReparacion $o) => [
+            'id' => $o->id, 'numero' => $o->numero, 'fecha' => self::fecha($o->created_at), 'equipo' => $o->nombreEquipo(),
+            'estado' => $o->estado, 'estado_texto' => OrdenReparacion::ESTADOS[$o->estado] ?? $o->estado,
+            'estrellas' => Estrellas::paraMostrar($o, $estrellas),
+        ])->all();
     }
 
     private static function compras(Cliente $cliente): array

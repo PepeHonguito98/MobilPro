@@ -62,6 +62,37 @@ final class Rentabilidad
     }
 
     /**
+     * Margen de las ventas por quien las registró, con el criterio de {@see Informes::margenes}: total menos lo devuelto,
+     * menos el costo unitario de las líneas que siguen vendidas. Las ventas con alguna línea sin costo se informan.
+     *
+     * @return array{vendedores: list<array{id: int, nombre: string, ingreso: string, costo: string, margen: string, cantidad: int}>, sin_costo: int}
+     */
+    public static function ventasPorVendedor(string $ini, string $fin): array
+    {
+        $ventas = DB::table('ventas')->where('estado', '!=', 'anulada')->whereBetween('fecha', [$ini, $fin])->whereNotNull('user_id');
+        $ids = (clone $ventas)->select('id');
+        $totales = (clone $ventas)->selectRaw('user_id, COUNT(*) AS n, SUM(total) AS total')->groupBy('user_id')->get()->keyBy('user_id');
+        $devuelto = DB::table('venta_devoluciones as d')->join('ventas as v', 'v.id', '=', 'd.venta_id')->whereIn('d.venta_id', $ids)
+            ->selectRaw('v.user_id, SUM(d.importe) AS total')->groupBy('v.user_id')->pluck('total', 'user_id');
+        $lineas = DB::table('venta_detalles as l')->join('ventas as v', 'v.id', '=', 'l.venta_id')->whereIn('l.venta_id', $ids)
+            ->whereRaw('l.cantidad - l.cantidad_devuelta > 0')
+            ->selectRaw('v.user_id, COALESCE(SUM(CASE WHEN l.costo_unitario IS NOT NULL THEN l.costo_unitario * (l.cantidad - l.cantidad_devuelta) ELSE 0 END), 0) AS costo')
+            ->selectRaw('COUNT(DISTINCT CASE WHEN l.costo_unitario IS NULL THEN l.venta_id END) AS sin_costo')
+            ->groupBy('v.user_id')->get()->keyBy('user_id');
+        $nombres = DB::table('users')->whereIn('id', $totales->keys()->all())->pluck('name', 'id');
+
+        $filas = $totales->map(function ($t, $id) use ($devuelto, $lineas, $nombres) {
+            $ingreso = Dinero::restar(Dinero::normalizar((string) $t->total), Dinero::normalizar((string) ($devuelto[$id] ?? '0')));
+            $costo = Dinero::normalizar((string) ($lineas[$id]->costo ?? '0'));
+
+            return ['id' => (int) $id, 'nombre' => $nombres[$id] ?? "Usuario #{$id}", 'ingreso' => $ingreso, 'costo' => $costo,
+                'margen' => Dinero::restar($ingreso, $costo), 'cantidad' => (int) $t->n];
+        })->sortByDesc(fn ($f) => (float) $f['margen'])->values()->all();
+
+        return ['vendedores' => $filas, 'sin_costo' => (int) $lineas->sum('sin_costo')];
+    }
+
+    /**
      * Panel de situación económica: lo que el negocio tiene, debe y gana, con las alertas de control.
      *
      * @return array<string, mixed>

@@ -220,6 +220,7 @@ class JornadaController extends Controller
         $d = $request->validate([
             'lineas' => ['present', 'array', 'max:20'],
             'vuelto' => ['nullable', 'string', 'max:20'],
+            'sobrante' => ['nullable', 'boolean'],
             'lineas.*.articulo_inventario_id' => ['required', 'integer'],
             'lineas.*.cantidad' => ['required', 'integer'],
             'lineas.*.importe' => ['required', 'string', 'max:20'],
@@ -228,7 +229,7 @@ class JornadaController extends Controller
             'lineas.*.proveedor_id' => ['nullable', 'integer'],
             'lineas.*.precio_venta' => ['nullable', 'string', 'max:20'],
         ], ['lineas.*.articulo_inventario_id.required' => 'Elegí el artículo comprado.', 'lineas.*.importe.required' => 'Escribí cuánto se pagó.']);
-        Retiros::registrarCompra($retiro, $d['lineas'], $request->user(), $d['vuelto'] ?? null);
+        Retiros::registrarCompra($retiro, $d['lineas'], $request->user(), $d['vuelto'] ?? null, false, (bool) ($d['sobrante'] ?? false));
         $rendido = $retiro->fresh()->estado() === 'rendido';
 
         return back()->with('success', ($d['lineas'] === [] ? 'Vuelto registrado: volvió a la caja.' : 'Compra cargada: entró al inventario.')

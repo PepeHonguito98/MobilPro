@@ -83,6 +83,9 @@ export type Movimiento = {
     revierte_a: number | null;
     revertido_por: number | null;
     origen: string | null;
+    /** Orden, venta o pedido de origen, con su enlace (null si no tiene o no se puede ver). */
+    origen_texto?: string | null;
+    origen_enlace?: string | null;
     puede_revertir: boolean;
 };
 

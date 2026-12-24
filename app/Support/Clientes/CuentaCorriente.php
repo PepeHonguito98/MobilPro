@@ -308,6 +308,9 @@ final class CuentaCorriente
                 'revierte_a' => $m->movimiento_revertido_id,
                 'revertido_por' => $m->revertido_por,
                 'origen' => $m->origen_type ? class_basename($m->origen_type)." #{$m->origen_id}" : null,
+                // Para enlazar el origen en la ficha (HistorialCliente::enlazarOrigenes).
+                'origen_tipo' => $m->origen_type,
+                'origen_id' => $m->origen_id === null ? null : (int) $m->origen_id,
                 'puede_revertir' => $m->tipo !== 'reversion' && $m->revertido_por === null,
             ]);
     }

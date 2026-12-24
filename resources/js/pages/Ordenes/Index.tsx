@@ -20,6 +20,7 @@ import BuscadorOrdenes, { CAMPOS_BUSQUEDA } from '@/components/ordenes/BuscadorO
 import type { CampoBusqueda } from '@/components/ordenes/BuscadorOrdenes';
 import FiltroFallas, { fallasMarcadas } from '@/components/ordenes/FiltroFallas';
 import type { OpcionesFallas } from '@/components/ordenes/FiltroFallas';
+import { BotonEstrella, ListaEstrellas } from '@/components/ordenes/Estrellas';
 import { AvisoPausa, BotonLiberar, ClienteInformadoControl } from '@/components/ordenes/Seguimiento';
 import FiltrosPanel from '@/components/ui/Filtros';
 import Paginacion from '@/components/ui/Paginacion';
@@ -117,7 +118,10 @@ export default function Index({
         subtitulo: o.equipo,
         icono: <Wrench />,
         punto: o.atrasada ? { clase: 'bg-red-500', texto: 'Atrasada' } : null,
-        etiquetas: [{ texto: o.estado_texto, clase: CLASE_ESTADO[o.estado] ?? 'bg-gray-100 text-gray-700' }],
+        etiquetas: [
+            { texto: o.estado_texto, clase: CLASE_ESTADO[o.estado] ?? 'bg-gray-100 text-gray-700' },
+            ...(o.estrellas ?? []).map((e) => ({ texto: `★ ${e.nombre}${e.fecha ? ` · ${e.fecha}` : ''}`, clase: 'bg-amber-100 text-amber-900' })),
+        ],
         destacado: o.pendiente !== null ? (o.cotizacion?.total ? moneda(o.cotizacion.total) : (o.precio ?? undefined)) : undefined,
         descripcion: o.falla,
         datos: [{ etiqueta: 'Antigüedad', valor: o.antiguedad }],
@@ -427,9 +431,13 @@ function TablaOrdenes({ ordenes }: { ordenes: OrdenFila[] }) {
                                     {o.pendiente !== null ? (precio ?? '—') : ''}
                                 </td>
                                 <td className="px-4 py-2.5 text-right whitespace-nowrap text-gray-500">{o.antiguedad}</td>
-                                <td className="px-4 py-2.5">
-                                    {o.puede_liberar && <BotonLiberar orden={o} compacto />}
-                                    <ClienteInformadoControl orden={o} dato={o.cliente_informado} compacto />
+                                <td className="relative z-10 px-4 py-2.5">
+                                    <span className="flex flex-wrap items-center gap-2">
+                                        {o.estrellas && <BotonEstrella ordenId={o.id} numero={o.numero} estrellas={o.estrellas} compacto />}
+                                        {o.puede_liberar && <BotonLiberar orden={o} compacto />}
+                                        <ClienteInformadoControl orden={o} dato={o.cliente_informado} compacto />
+                                    </span>
+                                    {o.estrellas && o.estrellas.length > 0 && <ListaEstrellas estrellas={o.estrellas} />}
                                 </td>
                             </tr>
                         );
@@ -479,7 +487,9 @@ function TarjetaOrden({ o }: { o: OrdenFila }) {
             ? 'border-red-200 bg-red-50/40'
             : 'border-gray-200 bg-white';
     // Los botones van fuera del enlace que abre la orden.
-    const acciones = o.puede_liberar || o.cliente_informado;
+    const puede = usePuede();
+    const conEstrella = !!o.estrellas && (puede('ordenes.pactar') || o.estrellas.length > 0);
+    const acciones = o.puede_liberar || o.cliente_informado || conEstrella;
     return (
         <div className={`flex h-full flex-col rounded-xl border transition-shadow hover:shadow-theme-md ${fondo}`}>
         <Link href={route('panel.ordenes.show', o.id)} className="flex grow flex-col gap-2 p-4">
@@ -571,8 +581,14 @@ function TarjetaOrden({ o }: { o: OrdenFila }) {
         </Link>
             {acciones && (
                 <div className="flex flex-wrap items-center gap-2 px-4 pb-4">
+                    {o.estrellas && <BotonEstrella ordenId={o.id} numero={o.numero} estrellas={o.estrellas} compacto />}
                     {o.puede_liberar && <BotonLiberar orden={o} compacto />}
                     <ClienteInformadoControl orden={o} dato={o.cliente_informado} compacto />
+                    {o.estrellas && o.estrellas.length > 0 && (
+                        <div className="w-full">
+                            <ListaEstrellas estrellas={o.estrellas} />
+                        </div>
+                    )}
                 </div>
             )}
         </div>

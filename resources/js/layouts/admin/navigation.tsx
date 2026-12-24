@@ -77,21 +77,28 @@ export type NavItem = {
 };
 
 export type NavGrupo = {
-    /** Clave interna del bloque (no se muestra). */
+    /** Clave interna del bloque (no se muestra; también guarda si quedó abierto). */
     titulo: string;
+    /** Nombre visible del grupo desplegable (los fijos no lo tienen). */
+    nombre?: string;
+    /** Ícono del encabezado del grupo. */
+    icono?: ReactNode;
     items: NavItem[];
     /** Acciones rápidas: se dibujan más compactas. */
     rapido?: boolean;
+    /** Siempre a la vista, sin encabezado (Inicio y accesos rápidos). */
+    fijo?: boolean;
 };
 
 /**
- * Menú principal, con este orden exacto (pedido del negocio). Los bloques se separan
- * con una línea, sin títulos. Gastos, Centro de simulación y Reseteo de datos no están
- * en el menú: sus páginas y rutas siguen existiendo.
+ * Menú principal. Arriba, siempre a la vista, Inicio y los accesos rápidos; el resto en grupos con título que se
+ * abren y cierran (pedido del negocio para simplificar el menú). Gastos, Centro de simulación y Reseteo de datos no
+ * están en el menú: sus páginas y rutas siguen existiendo.
  */
 export const navGrupos: NavGrupo[] = [
     {
         titulo: "inicio",
+        fijo: true,
         items: [
             {
                 label: "Inicio",
@@ -121,6 +128,7 @@ export const navGrupos: NavGrupo[] = [
     {
         titulo: "acciones",
         rapido: true,
+        fijo: true,
         items: [
             {
                 label: "Nueva venta",
@@ -155,6 +163,8 @@ export const navGrupos: NavGrupo[] = [
     },
     {
         titulo: "taller",
+        nombre: "Taller y órdenes",
+        icono: <Kanban className="size-6" />,
         items: [
             {
                 label: "Taller",
@@ -165,13 +175,6 @@ export const navGrupos: NavGrupo[] = [
                 activoEn: ["panel.pactadas"],
             },
             {
-                label: "Clientes",
-                route: "panel.clientes.index",
-                icon: <Users className="size-6" />,
-                inertia: true,
-                capacidad: "clientes.ver",
-            },
-            {
                 label: "Órdenes",
                 route: "panel.ordenes.index",
                 icon: <ClipboardList className="size-6" />,
@@ -180,10 +183,51 @@ export const navGrupos: NavGrupo[] = [
                 consulta: { vista: "todas" },
                 activoConsulta: {},
             },
+            {
+                label: "Historial de órdenes",
+                route: "panel.ordenes.index",
+                icon: <History className="size-6" />,
+                inertia: true,
+                capacidad: "ordenes.ver",
+                consulta: { vista: "todas", estado: "entregado" },
+                activoConsulta: { estado: ["entregado"] },
+            },
+            {
+                // Solicitudes de cambio: para quien ve y resuelve las de todos (igual que SolicitudesController).
+                label: "Peticiones a aprobar",
+                route: "panel.solicitudes",
+                icon: <ClipboardCheck className="size-6" />,
+                inertia: true,
+                capacidad: ["ordenes.pactar", "solicitudes.resolver", "ordenes.supervisar"],
+            },
+        ],
+    },
+    {
+        titulo: "ventas",
+        nombre: "Ventas y clientes",
+        icono: <ShoppingCart className="size-6" />,
+        items: [
+            {
+                label: "Clientes",
+                route: "panel.clientes.index",
+                icon: <Users className="size-6" />,
+                inertia: true,
+                capacidad: "clientes.ver",
+            },
+            {
+                label: "Historial de ventas",
+                route: "panel.ventas.index",
+                icon: <ShoppingCart className="size-6" />,
+                inertia: true,
+                capacidad: "ventas.ver",
+                activoEn: ["panel.pedidos.index"],
+            },
         ],
     },
     {
         titulo: "inventario",
+        nombre: "Inventario",
+        icono: <Package className="size-6" />,
         items: [
             {
                 label: "Repuestos",
@@ -191,13 +235,6 @@ export const navGrupos: NavGrupo[] = [
                 icon: <Package className="size-6" />,
                 inertia: true,
                 capacidad: "inventario.ver",
-            },
-            {
-                label: "Equipos",
-                route: "panel.equipos.index",
-                icon: <Store className="size-6" />,
-                inertia: true,
-                capacidad: "equipos.ver",
             },
             {
                 label: "Productos",
@@ -209,12 +246,11 @@ export const navGrupos: NavGrupo[] = [
                 activoConsulta: { clasificacion: ["insumos", "accesorios", "otros"] },
             },
             {
-                // O4: lista de precios estándar de reparaciones (Programador y socios), en el lugar de «Servicios».
-                label: "Precios de reparación",
-                route: "panel.precios_reparacion.index",
-                icon: <Wrench className="size-6" />,
+                label: "Equipos",
+                route: "panel.equipos.index",
+                icon: <Store className="size-6" />,
                 inertia: true,
-                capacidad: "inventario.valores",
+                capacidad: "equipos.ver",
             },
             {
                 // Lo que hay que pedirle a cada proveedor.
@@ -224,39 +260,67 @@ export const navGrupos: NavGrupo[] = [
                 inertia: true,
                 capacidad: "inventario.ver",
             },
+            {
+                // O4: lista de precios estándar de reparaciones (Programador y socios), en el lugar de «Servicios».
+                label: "Precios de reparación",
+                route: "panel.precios_reparacion.index",
+                icon: <Wrench className="size-6" />,
+                inertia: true,
+                capacidad: "inventario.valores",
+            },
+            {
+                // Listas de precios de la competencia, comparadas con las nuestras.
+                label: "Precios de la competencia",
+                route: "panel.competencia.index",
+                icon: <Scale className="size-6" />,
+                inertia: true,
+                capacidad: "inventario.precios",
+            },
         ],
     },
     {
-        titulo: "analisis",
+        titulo: "compras",
+        nombre: "Compras y proveedores",
+        icono: <Truck className="size-6" />,
         items: [
             {
-                label: "Análisis e informes",
-                route: "panel.analisis",
-                icon: <BarChart3 className="size-6" />,
+                // Todas las compras de mercadería, de todos los proveedores.
+                label: "Compras",
+                route: "panel.compras.index",
+                icon: <ReceiptText className="size-6" />,
                 inertia: true,
-                capacidad: "analisis.ver",
-                activoEn: ["panel.finanzas.informes"],
+                capacidad: "compras.registrar",
             },
             {
-                label: "Rendimiento",
-                route: "panel.rendimiento",
-                icon: <TrendingUp className="size-6" />,
+                // Lo pedido a importadores: llega días después, a veces en partes.
+                label: "Pedidos a importadores",
+                route: "panel.compras.importadores.index",
+                icon: <Ship className="size-6" />,
                 inertia: true,
-                capacidad: "analisis.ver",
-                activoEn: ["panel.finanzas.rentabilidad"],
+                capacidad: "compras.registrar",
             },
             {
-                // Compara lo que hizo cada empleado (la ve todo el personal; importes solo con analisis.ver).
-                label: "Estadísticas del equipo",
-                route: "panel.estadisticas.equipo",
-                icon: <Users className="size-6" />,
+                label: "Proveedores",
+                route: "panel.proveedores.index",
+                icon: <Truck className="size-6" />,
                 inertia: true,
-                capacidad: ["ordenes.ver", "ventas.ver"],
+                capacidad: "proveedores.ver",
+                activoEn: ["panel.finanzas.proveedores"],
+            },
+            {
+                // Plata que se aparta por cada módulo usado en una orden, para reponerlo.
+                label: "Repuestos por reponer",
+                route: "panel.modulos",
+                icon: <PiggyBank className="size-6" />,
+                inertia: true,
+                capacidad: "modulos.apartar",
             },
         ],
     },
     {
         titulo: "finanzas",
+        nombre: "Finanzas",
+        icono: <Wallet className="size-6" />,
         items: [
             {
                 // Caja del día: apertura, cierre y retiros (vendedor, socio y Programador).
@@ -286,30 +350,6 @@ export const navGrupos: NavGrupo[] = [
                 ],
             },
             {
-                // Todas las compras de mercadería, de todos los proveedores.
-                label: "Compras",
-                route: "panel.compras.index",
-                icon: <ReceiptText className="size-6" />,
-                inertia: true,
-                capacidad: "compras.registrar",
-            },
-            {
-                // Lo pedido a importadores: llega días después, a veces en partes.
-                label: "Pedidos a importadores",
-                route: "panel.compras.importadores.index",
-                icon: <Ship className="size-6" />,
-                inertia: true,
-                capacidad: "compras.registrar",
-            },
-            {
-                // Listas de precios de la competencia, comparadas con las nuestras.
-                label: "Precios de la competencia",
-                route: "panel.competencia.index",
-                icon: <Scale className="size-6" />,
-                inertia: true,
-                capacidad: "inventario.precios",
-            },
-            {
                 // Pagos (compras y mensuales), personal, gastos y costos.
                 label: "Por pagar",
                 route: "panel.finanzas.por_pagar",
@@ -323,22 +363,6 @@ export const navGrupos: NavGrupo[] = [
                 ],
             },
             {
-                // Plata que se aparta por cada módulo usado en una orden, para reponerlo.
-                label: "Repuestos por reponer",
-                route: "panel.modulos",
-                icon: <PiggyBank className="size-6" />,
-                inertia: true,
-                capacidad: "modulos.apartar",
-            },
-            {
-                label: "Proveedores",
-                route: "panel.proveedores.index",
-                icon: <Truck className="size-6" />,
-                inertia: true,
-                capacidad: "proveedores.ver",
-                activoEn: ["panel.finanzas.proveedores"],
-            },
-            {
                 label: "Divisas",
                 route: "panel.divisas.index",
                 icon: <Coins className="size-6" />,
@@ -348,38 +372,41 @@ export const navGrupos: NavGrupo[] = [
         ],
     },
     {
-        titulo: "historial",
+        titulo: "analisis",
+        nombre: "Análisis",
+        icono: <BarChart3 className="size-6" />,
         items: [
             {
-                label: "Historial de ventas",
-                route: "panel.ventas.index",
-                icon: <ShoppingCart className="size-6" />,
+                label: "Análisis e informes",
+                route: "panel.analisis",
+                icon: <BarChart3 className="size-6" />,
                 inertia: true,
-                capacidad: "ventas.ver",
-                activoEn: ["panel.pedidos.index"],
+                capacidad: "analisis.ver",
+                activoEn: ["panel.finanzas.informes"],
             },
             {
-                label: "Historial de órdenes",
-                route: "panel.ordenes.index",
-                icon: <History className="size-6" />,
+                label: "Rendimiento",
+                route: "panel.rendimiento",
+                icon: <TrendingUp className="size-6" />,
                 inertia: true,
-                capacidad: "ordenes.ver",
-                consulta: { vista: "todas", estado: "entregado" },
-                activoConsulta: { estado: ["entregado"] },
+                capacidad: "analisis.ver",
+                activoEn: ["panel.finanzas.rentabilidad"],
+            },
+            {
+                // Compara lo que hizo cada empleado (la ve todo el personal; importes solo con analisis.ver).
+                label: "Estadísticas del equipo",
+                route: "panel.estadisticas.equipo",
+                icon: <Users className="size-6" />,
+                inertia: true,
+                capacidad: ["ordenes.ver", "ventas.ver"],
             },
         ],
     },
     {
         titulo: "administracion",
+        nombre: "Administración",
+        icono: <UserCog className="size-6" />,
         items: [
-            {
-                // Solicitudes de cambio: para quien ve y resuelve las de todos (igual que SolicitudesController).
-                label: "Peticiones a aprobar",
-                route: "panel.solicitudes",
-                icon: <ClipboardCheck className="size-6" />,
-                inertia: true,
-                capacidad: ["ordenes.pactar", "solicitudes.resolver", "ordenes.supervisar"],
-            },
             {
                 label: "Base de datos",
                 route: "panel.dispositivos.index",

@@ -5,7 +5,7 @@
  * los importes llegan solo a quien tiene «analisis.ver» (el servidor los quita).
  */
 import { router } from '@inertiajs/react';
-import { ArrowDown, ArrowUp } from 'lucide-react';
+import { ArrowDown, ArrowUp, Eye, EyeOff } from 'lucide-react';
 import { useState } from 'react';
 import {
     Bar,
@@ -29,29 +29,48 @@ import {
 } from 'recharts';
 import { route } from 'ziggy-js';
 import { inputClase } from '@/components/clientes/ui';
-import { color, ejeEstilo, formato, IMPORTES, NOMBRES, numero, tooltipEstilo, variacion } from '@/components/estadisticas/comun';
-import type { Indicador, PuntoSerie, Totales } from '@/components/estadisticas/comun';
+import { color, ejeEstilo, formato, IMPORTES, NOMBRES, NOMBRES_ESTADO, numero, tooltipEstilo, variacion } from '@/components/estadisticas/comun';
+import type { Indicador, IndicadorEstado, PuntoSerie, Totales } from '@/components/estadisticas/comun';
+import DetalleNumero from '@/components/estadisticas/DetalleNumero';
+import type { PedidoDetalle } from '@/components/estadisticas/DetalleNumero';
+import { moneda } from '@/types/clientes';
 import { Cifra, Panel } from '@/components/graficos/Graficos';
 import AdminLayout from '@/layouts/AdminLayout';
 
-type Persona = Totales & {
-    id: number;
-    nombre: string;
-    rol: string | null;
-    anterior: Totales;
-    por_tipo: Record<string, number> | [];
-    por_modulo: Record<string, number> | [];
-};
+type Sector = 'todos' | 'vendedores' | 'tecnicos';
+
+type Persona = Totales &
+    Record<IndicadorEstado, number> & {
+        id: number;
+        nombre: string;
+        rol: string | null;
+        anterior: Totales;
+        por_tipo: Record<string, number> | [];
+        por_modulo: Record<string, number> | [];
+        sectores: Sector[];
+    };
+
+type Margen = { ingreso: string; costo: string; margen: string; cantidad: number };
+type Margenes = { ordenes: Record<string, Margen> | []; ventas: Record<string, Margen> | []; sin_costo: number };
 
 type Props = {
-    filtros: { desde: string; hasta: string; agrupar: string };
+    filtros: { desde: string; hasta: string; agrupar: string; sector: Sector };
+    sectores: Record<Sector, string>;
+    como: Record<string, string>;
     anterior: { desde: string; hasta: string };
     agrupaciones: Record<string, string>;
     indicadores: Partial<Record<Indicador, { nombre: string; grupo: string; importe: boolean }>>;
     importes: boolean;
     yo: number;
     tipos_trabajo: string[];
-    datos: { personas: Persona[]; serie: PuntoSerie[]; tipos: Record<string, number> | []; calor: { dia: number; hora: number; n: number }[]; modulos: Record<string, string> };
+    datos: {
+        personas: Persona[];
+        serie: PuntoSerie[];
+        tipos: Record<string, number> | [];
+        calor: { dia: number; hora: number; n: number }[];
+        modulos: Record<string, string>;
+        margenes: Margenes | null;
+    };
     demo: boolean;
 };
 
@@ -59,6 +78,26 @@ const MAX_VISIBLES = 8;
 const MAX_RADAR = 4;
 const DIAS = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
 const PERFIL: Indicador[] = ['reparadas', 'cotizadas', 'entregadas', 'recibidas', 'ventas', 'segundos', 'acciones'];
+
+/** Grupo de indicadores de cada sector (Todos: todos). */
+const GRUPO: Record<Sector, string | null> = { todos: null, vendedores: 'ventas', tecnicos: 'taller' };
+
+/** Tarjetas de arriba según el sector: suman a todas las personas del sector en el período. */
+function tarjetasDe(sector: Sector, importes: boolean): (Indicador | IndicadorEstado)[] {
+    const plata: Indicador[] = importes ? ['vendido', 'cobrado'] : [];
+    if (sector === 'tecnicos') {
+        return ['pendientes', 'pendientes_periodo', 'listas_hoy', 'reparadas', 'no_reparadas', 'cotizadas', 'tomadas', 'segundos', ...(importes ? (['facturado_ordenes'] as Indicador[]) : [])];
+    }
+    if (sector === 'vendedores') {
+        return ['ventas', 'unidades', 'recibidas', 'aceptados', 'entregadas', 'devoluciones', ...plata];
+    }
+    return ['reparadas', 'cotizadas', 'entregadas', 'recibidas', 'ventas', 'unidades', 'acciones', 'segundos', ...plata];
+}
+
+const esEstado = (k: string): k is IndicadorEstado => k in NOMBRES_ESTADO;
+const nombreDe = (k: Indicador | IndicadorEstado) => (esEstado(k) ? NOMBRES_ESTADO[k] : NOMBRES[k]);
+
+const lista = (m: Record<string, Margen> | [] | undefined): Record<string, Margen> => (!m || Array.isArray(m) ? {} : m);
 
 /** Nombre en una línea para los ejes (el detalle muestra el completo). */
 const corto = (n: string) => (n.length > 22 ? `${n.slice(0, 21)}…` : n);
@@ -89,8 +128,10 @@ function agrupados(totales: Record<string, number>): string[] {
         .map(([k]) => k);
 }
 
-export default function Equipo({ filtros, anterior, agrupaciones, indicadores, importes, yo, tipos_trabajo, datos }: Props) {
-    const personas = datos.personas;
+export default function Equipo({ filtros, sectores, como, anterior, agrupaciones, indicadores, importes, yo, tipos_trabajo, datos }: Props) {
+    const sector = filtros.sector;
+    // Las personas del sector elegido (Todos: todas). Las tarjetas suman a todas ellas; los gráficos, a las elegidas.
+    const personas = sector === 'todos' ? datos.personas : datos.personas.filter((p) => p.sectores.includes(sector));
     // Cada persona elegida ocupa uno de los 8 colores y lo conserva mientras siga elegida: el color sigue a la persona,
     // nunca a su puesto en un ranking, y sacar a otra no repinta a las demás.
     const activos = personas.filter((p) => p.reparadas + p.ventas + p.acciones + p.recibidas + p.cotizadas + p.entregadas > 0);
@@ -101,11 +142,20 @@ export default function Equipo({ filtros, anterior, agrupaciones, indicadores, i
     const elegidos = lugares.filter((id): id is number => id !== null);
     const colorDe = (id: number) => color(lugares.indexOf(id));
     const visibles = personas.filter((p) => elegidos.includes(p.id));
-    const disponibles = Object.keys(indicadores) as Indicador[];
-    const [indicador, setIndicador] = useState<Indicador>('reparadas');
+    const disponibles = (Object.keys(indicadores) as Indicador[]).filter(
+        (i) => GRUPO[sector] === null || indicadores[i]?.grupo === GRUPO[sector] || i === 'acciones',
+    );
+    const [indicador, setIndicador] = useState<Indicador>(sector === 'vendedores' ? 'ventas' : 'reparadas');
+    const [detalle, setDetalle] = useState<PedidoDetalle | null>(null);
+    const [revelar, setRevelar] = useState(false);
+    const [contarOrdenes, setContarOrdenes] = useState(true);
+    /** Abre el detalle auditable de un número (de una persona o de todo el sector). */
+    const auditar = (k: Indicador | IndicadorEstado, quienes: Persona[] | null, titulo: string) =>
+        setDetalle({ indicador: k, titulo, personas: quienes ? quienes.map((p) => p.id) : null });
+    const delSector = sector === 'todos' ? null : personas;
     const [tipo, setTipo] = useState(tipos_trabajo.includes('ISP') ? 'ISP' : (tipos_trabajo[0] ?? ''));
     const [radar, setRadar] = useState<number[]>(() => visibles.slice(0, 3).map((p) => p.id));
-    const [orden, setOrden] = useState<{ col: Indicador | 'nombre'; desc: boolean }>({ col: 'reparadas', desc: true });
+    const [orden, setOrden] = useState<{ col: Indicador | IndicadorEstado | 'nombre'; desc: boolean }>({ col: sector === 'vendedores' ? 'ventas' : 'reparadas', desc: true });
 
     const ir = (cambios: Partial<Props['filtros']>) =>
         router.get(route('panel.estadisticas.equipo'), { ...filtros, ...cambios }, { preserveState: false, preserveScroll: true });
@@ -118,7 +168,7 @@ export default function Equipo({ filtros, anterior, agrupaciones, indicadores, i
             return libre === -1 ? l : l.map((x, i) => (i === libre ? id : x));
         });
 
-    const suma = (ind: Indicador, de: 'actual' | 'anterior') => visibles.reduce((a, p) => a + numero(de === 'actual' ? p[ind] : p.anterior[ind]), 0);
+    const sumaSector = (ind: Indicador, de: 'actual' | 'anterior') => personas.reduce((a, p) => a + numero(de === 'actual' ? p[ind] : p.anterior[ind]), 0);
     const tiposDe = (p: Persona) => (Array.isArray(p.por_tipo) ? {} : p.por_tipo);
     const modulosDe = (p: Persona) => (Array.isArray(p.por_modulo) ? {} : p.por_modulo);
 
@@ -188,7 +238,7 @@ export default function Equipo({ filtros, anterior, agrupaciones, indicadores, i
     const nombresModulos = [...modulos.map((k) => datos.modulos[k] ?? k), ...(modulosOtros ? ['Otros'] : [])];
 
     // Tabla.
-    const columnas = disponibles;
+    const columnas: (Indicador | IndicadorEstado)[] = [...(sector === 'vendedores' ? [] : (Object.keys(NOMBRES_ESTADO) as IndicadorEstado[])), ...disponibles];
     const filas = [...visibles].sort((a, b) => {
         const d = orden.col === 'nombre' ? a.nombre.localeCompare(b.nombre) : numero(a[orden.col]) - numero(b[orden.col]);
         return orden.desc ? -d : d;
@@ -206,6 +256,19 @@ export default function Equipo({ filtros, anterior, agrupaciones, indicadores, i
                             Lo que hizo cada persona en el período, comparado con el período anterior ({anterior.desde} al {anterior.hasta}).
                             {!importes && ' Se muestran solo cantidades.'}
                         </p>
+                    </div>
+                    <div role="group" aria-label="Sector" className="flex flex-wrap gap-2">
+                        {(Object.keys(sectores) as Sector[]).map((k) => (
+                            <button
+                                key={k}
+                                type="button"
+                                onClick={() => ir({ sector: k })}
+                                aria-pressed={sector === k}
+                                className={`rounded-xl border px-3 py-1.5 text-sm font-medium ${sector === k ? 'border-brand-500 bg-brand-50 text-brand-700' : 'border-gray-200 bg-white text-gray-700 hover:bg-gray-50'}`}
+                            >
+                                {sectores[k]}
+                            </button>
+                        ))}
                     </div>
                     <div className="flex flex-wrap items-end gap-2">
                         {rapidos().map((r) => (
@@ -262,9 +325,25 @@ export default function Equipo({ filtros, anterior, agrupaciones, indicadores, i
                 </section>
 
                 <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-                    {(['reparadas', 'cotizadas', 'entregadas', 'recibidas', 'ventas', 'acciones', 'segundos', ...(importes ? IMPORTES : [])] as Indicador[]).map((i) => (
-                        <Cifra key={i} titulo={NOMBRES[i]} valor={formato(i, suma(i, 'actual'))} actual={suma(i, 'actual')} anterior={suma(i, 'anterior')} detalle="Las personas elegidas" />
-                    ))}
+                    {tarjetasDe(sector, importes).map((i) => {
+                        const total = esEstado(i) ? personas.reduce((a, p) => a + p[i], 0) : sumaSector(i, 'actual');
+                        return (
+                            <button
+                                key={i}
+                                type="button"
+                                title={como[i]}
+                                onClick={() => auditar(i, delSector, `${nombreDe(i)} · ${sectores[sector]}`)}
+                                className="rounded-2xl text-left focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:outline-none"
+                            >
+                                <Cifra
+                                    titulo={nombreDe(i)}
+                                    valor={esEstado(i) ? String(total) : formato(i, total)}
+                                    {...(esEstado(i) ? {} : { actual: total, anterior: sumaSector(i, 'anterior') })}
+                                    detalle={`${sector === 'todos' ? 'Todo el equipo' : sectores[sector]} · tocá para ver qué se cuenta`}
+                                />
+                            </button>
+                        );
+                    })}
                 </div>
 
                 <Panel titulo="Ranking y evolución" ayuda="Elegí qué comparar.">
@@ -519,19 +598,36 @@ export default function Equipo({ filtros, anterior, agrupaciones, indicadores, i
                     </Panel>
                 </div>
 
-                <Panel titulo="Tabla completa" ayuda="Tocá una columna para ordenar. Debajo de cada número, la variación contra el período anterior.">
+                {importes && (
+                    <Importes
+                        visibles={visibles}
+                        margenes={datos.margenes}
+                        colorDe={colorDe}
+                        revelar={revelar}
+                        onRevelar={() => setRevelar((r) => !r)}
+                        contarOrdenes={contarOrdenes}
+                        onContarOrdenes={setContarOrdenes}
+                        auditar={auditar}
+                        alto={alto}
+                    />
+                )}
+
+                <Panel
+                    titulo="Tabla completa"
+                    ayuda="Tocá una columna para ordenar y un número para ver los registros que cuenta. Debajo de cada número, la variación contra el período anterior."
+                >
                     <div className="overflow-x-auto">
                         <table className="w-full text-sm">
                             <thead className="text-left text-xs text-gray-500">
                                 <tr>
-                                    {(['nombre', ...columnas] as (Indicador | 'nombre')[]).map((c) => (
+                                    {(['nombre', ...columnas] as (Indicador | IndicadorEstado | 'nombre')[]).map((c) => (
                                         <th key={c} className={`px-2 py-2 align-bottom ${c === 'nombre' ? '' : 'text-right'}`}>
                                             <button
                                                 type="button"
                                                 onClick={() => setOrden((o) => ({ col: c, desc: o.col === c ? !o.desc : c !== 'nombre' }))}
                                                 className="inline-flex items-center gap-1 hover:text-gray-800"
                                             >
-                                                {c === 'nombre' ? 'Persona' : NOMBRES[c]}
+                                                {c === 'nombre' ? 'Persona' : nombreDe(c)}
                                                 {orden.col === c && (orden.desc ? <ArrowDown className="size-3" aria-hidden="true" /> : <ArrowUp className="size-3" aria-hidden="true" />)}
                                             </button>
                                         </th>
@@ -549,10 +645,17 @@ export default function Equipo({ filtros, anterior, agrupaciones, indicadores, i
                                             {p.rol && <span className="ml-4.5 text-xs text-gray-500">{p.rol}</span>}
                                         </td>
                                         {columnas.map((c) => {
-                                            const v = variacion(numero(p[c]), numero(p.anterior[c]));
+                                            const v = esEstado(c) ? null : variacion(numero(p[c]), numero(p.anterior[c]));
                                             return (
                                                 <td key={c} className="px-2 py-2 text-right whitespace-nowrap tabular-nums">
-                                                    <span className="text-gray-800">{formato(c, p[c])}</span>
+                                                    <button
+                                                        type="button"
+                                                        title={`Ver qué se cuenta: ${como[c] ?? ''}`}
+                                                        onClick={() => auditar(c, [p], `${nombreDe(c)} · ${p.nombre}`)}
+                                                        className="text-gray-800 underline decoration-gray-300 decoration-dotted underline-offset-4 hover:text-brand-600"
+                                                    >
+                                                        {esEstado(c) ? p[c] : formato(c, p[c])}
+                                                    </button>
                                                     {v !== null && v !== 0 && (
                                                         <span className={`block text-[11px] ${v > 0 ? 'text-emerald-700' : 'text-red-600'}`}>
                                                             {v > 0 ? '+' : ''}
@@ -569,6 +672,149 @@ export default function Equipo({ filtros, anterior, agrupaciones, indicadores, i
                     </div>
                 </Panel>
             </div>
+            <DetalleNumero pedido={detalle} desde={filtros.desde} hasta={filtros.hasta} onClose={() => setDetalle(null)} />
         </AdminLayout>
+    );
+}
+
+/**
+ * Lo facturado y el margen de contribución de las personas elegidas (solo con «analisis.ver»). Las cifras quedan borrosas
+ * hasta tocar «Mostrar importes» (es solo visual: el permiso lo controla el servidor).
+ */
+function Importes({
+    visibles,
+    margenes,
+    colorDe,
+    revelar,
+    onRevelar,
+    contarOrdenes,
+    onContarOrdenes,
+    auditar,
+    alto,
+}: {
+    visibles: Persona[];
+    margenes: Margenes | null;
+    colorDe: (id: number) => string;
+    revelar: boolean;
+    onRevelar: () => void;
+    contarOrdenes: boolean;
+    onContarOrdenes: (v: boolean) => void;
+    auditar: (k: Indicador, quienes: Persona[] | null, titulo: string) => void;
+    alto: (n: number) => number;
+}) {
+    const borroso = revelar ? '' : 'pointer-events-none blur-sm select-none';
+    const facturado = visibles
+        .map((p) => ({ id: p.id, nombre: p.nombre, ventas: numero(p.vendido), ordenes: contarOrdenes ? numero(p.facturado_ordenes) : 0 }))
+        .map((f) => ({ ...f, total: f.ventas + f.ordenes }))
+        .filter((f) => f.total !== 0)
+        .sort((a, b) => b.total - a.total);
+    const total = facturado.reduce((a, f) => a + f.total, 0);
+    const ordenes = lista(margenes?.ordenes);
+    const ventas = lista(margenes?.ventas);
+    const filasMargen = (m: Record<string, Margen>) =>
+        visibles
+            .filter((p) => m[String(p.id)])
+            .map((p) => ({ id: p.id, nombre: p.nombre, Ingreso: numero(m[String(p.id)].ingreso), Costo: numero(m[String(p.id)].costo), Margen: numero(m[String(p.id)].margen) }))
+            .sort((a, b) => b.Margen - a.Margen);
+    const margenOrdenes = filasMargen(ordenes);
+    const margenVentas = filasMargen(ventas);
+    const plata = (v: unknown) => moneda(String(v));
+    const grafico = (filas: ReturnType<typeof filasMargen>, vacio: string) =>
+        filas.length === 0 ? (
+            <p className="py-10 text-center text-sm text-gray-500">{vacio}</p>
+        ) : (
+            <ResponsiveContainer width="100%" height={Math.max(180, filas.length * 70 + 40)}>
+                <BarChart data={filas} layout="vertical" margin={{ left: 8, right: 24 }}>
+                    <CartesianGrid stroke="var(--color-gray-100)" horizontal={false} />
+                    <XAxis type="number" tickFormatter={(v) => `${Math.round(Number(v) / 1000)}k`} {...ejeEstilo} />
+                    <YAxis type="category" dataKey="nombre" width={130} tickFormatter={corto} {...ejeEstilo} />
+                    <Tooltip {...tooltipEstilo} cursor={{ fill: 'var(--color-gray-100)' }} formatter={(v, n) => [plata(v), String(n)]} />
+                    <Legend wrapperStyle={{ fontSize: 12 }} />
+                    <Bar dataKey="Ingreso" fill={color(0)} barSize={12} radius={[0, 3, 3, 0]} />
+                    <Bar dataKey="Costo" fill={color(1)} barSize={12} radius={[0, 3, 3, 0]} />
+                    <Bar dataKey="Margen" fill={color(2)} barSize={12} radius={[0, 3, 3, 0]} />
+                </BarChart>
+            </ResponsiveContainer>
+        );
+
+    return (
+        <Panel
+            titulo="Facturado y margen de contribución"
+            ayuda="De las personas elegidas, en el período. Las órdenes cuentan para el técnico que las reparó; las ventas, para quien las registró."
+            acciones={
+                <button
+                    type="button"
+                    onClick={onRevelar}
+                    aria-pressed={revelar}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-gray-200 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50"
+                >
+                    {revelar ? <EyeOff className="size-4" aria-hidden="true" /> : <Eye className="size-4" aria-hidden="true" />}
+                    {revelar ? 'Ocultar importes' : 'Mostrar importes'}
+                </button>
+            }
+        >
+            <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+                <label className="inline-flex items-center gap-2 text-gray-700">
+                    <input type="checkbox" checked={contarOrdenes} onChange={(e) => onContarOrdenes(e.target.checked)} className="rounded border-gray-300" />
+                    Contar las órdenes a nombre de cada técnico
+                </label>
+                <button type="button" onClick={() => auditar('vendido', visibles, 'Ventas facturadas')} className="text-brand-600 hover:underline">
+                    Ver las ventas que se cuentan
+                </button>
+                {contarOrdenes && (
+                    <button type="button" onClick={() => auditar('facturado_ordenes', visibles, 'Órdenes facturadas')} className="text-brand-600 hover:underline">
+                        Ver las órdenes que se cuentan
+                    </button>
+                )}
+            </div>
+            <div className={`grid gap-4 lg:grid-cols-3 ${borroso}`} aria-hidden={!revelar}>
+                <div className="space-y-2">
+                    <p className="text-xs font-medium text-gray-600">Facturado total</p>
+                    <p className="text-2xl font-semibold text-gray-800 tabular-nums">{plata(total.toFixed(2))}</p>
+                    <ul className="space-y-1 text-sm">
+                        {facturado.map((f) => (
+                            <li key={f.id} className="flex items-center justify-between gap-2">
+                                <span className="flex min-w-0 items-center gap-2 text-gray-700">
+                                    <span className="size-2.5 shrink-0 rounded-full" style={{ background: colorDe(f.id) }} aria-hidden="true" />
+                                    <span className="truncate">{f.nombre}</span>
+                                </span>
+                                <span className="font-medium text-gray-800 tabular-nums">{plata(f.total.toFixed(2))}</span>
+                            </li>
+                        ))}
+                    </ul>
+                </div>
+                <div className="lg:col-span-2">
+                    {facturado.length === 0 ? (
+                        <p className="py-10 text-center text-sm text-gray-500">No hay nada facturado en el período.</p>
+                    ) : (
+                        <ResponsiveContainer width="100%" height={alto(facturado.length)}>
+                            <BarChart data={facturado} layout="vertical" margin={{ left: 8, right: 24 }}>
+                                <XAxis type="number" tickFormatter={(v) => `${Math.round(Number(v) / 1000)}k`} {...ejeEstilo} />
+                                <YAxis type="category" dataKey="nombre" width={150} tickFormatter={corto} {...ejeEstilo} />
+                                <Tooltip {...tooltipEstilo} cursor={{ fill: 'var(--color-gray-100)' }} formatter={(v, n) => [plata(v), String(n)]} />
+                                <Legend wrapperStyle={{ fontSize: 12 }} />
+                                <Bar dataKey="ventas" name="Ventas" stackId="f" fill={color(0)} stroke="var(--color-gray-50)" strokeWidth={2} barSize={18} />
+                                {contarOrdenes && <Bar dataKey="ordenes" name="Órdenes" stackId="f" fill={color(1)} stroke="var(--color-gray-50)" strokeWidth={2} barSize={18} />}
+                            </BarChart>
+                        </ResponsiveContainer>
+                    )}
+                </div>
+            </div>
+            <div className={`mt-6 grid gap-4 lg:grid-cols-2 ${borroso}`} aria-hidden={!revelar}>
+                <div>
+                    <p className="mb-1 text-xs font-medium text-gray-600">Órdenes reparadas y entregadas: margen por técnico</p>
+                    {grafico(margenOrdenes, 'No hay órdenes entregadas de las personas elegidas.')}
+                </div>
+                <div>
+                    <p className="mb-1 text-xs font-medium text-gray-600">Ventas: margen por vendedor</p>
+                    {grafico(margenVentas, 'No hay ventas de las personas elegidas.')}
+                </div>
+            </div>
+            <p className="mt-3 text-xs text-gray-500">
+                Margen = ingreso menos los repuestos usados (por su precio de venta) y los costos de la orden; en ventas, el total vendido menos lo devuelto y el costo
+                de lo vendido. No incluye gastos generales ni sueldos.
+                {margenes && margenes.sin_costo > 0 && ` ${margenes.sin_costo} operaciones tienen algún costo sin registrar: no se estima.`}
+            </p>
+        </Panel>
     );
 }

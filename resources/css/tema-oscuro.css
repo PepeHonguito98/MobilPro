@@ -251,6 +251,7 @@
     background-color: color-mix(in oklab, var(--color-brand-500) 18%, black);
 }
 .dark .bg-gray-700.text-white,
+.dark .bg-gray-800.text-white,
 .dark .bg-gray-900.text-white {
     background-color: var(--color-gray-200); /* en oscuro, gray-200 vale el gray-700 original */
 }

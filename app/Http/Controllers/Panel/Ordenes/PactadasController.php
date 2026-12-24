@@ -61,7 +61,7 @@ class PactadasController extends Controller
         return Inertia::render('Pactadas/Index', [
             'vista' => $vista,
             'vistas' => self::VISTAS,
-            'ordenes' => $ordenes->values(),
+            'ordenes' => TableroTaller::conEstrellas($ordenes->values()->all()),
             'solicitudes' => $solicitudes->values(),
             'opciones' => self::opciones($pactar),
             'demo' => Entorno::dePrueba(),

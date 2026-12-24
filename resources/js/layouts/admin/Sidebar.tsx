@@ -21,6 +21,7 @@
  * coincide también en los parámetros de la URL (Órdenes / Historial de órdenes).
  */
 import { Link, usePage } from "@inertiajs/react";
+import { ChevronDown } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { route } from "ziggy-js";
@@ -35,6 +36,9 @@ type Props = {
     mobileOpen: boolean; // móvil: menú visible
     onNavigate: () => void; // cierra el menú en móvil al elegir una opción
 };
+
+/** Dónde se recuerda qué grupos del menú dejó abiertos cada uno. */
+const CLAVE_GRUPOS = "mobilpro.menu.grupos";
 
 export default function Sidebar({ collapsed, mobileOpen, onNavigate }: Props) {
     // URL actual que conoce Inertia, por ejemplo "/dashboard/settings/profile".
@@ -91,6 +95,40 @@ export default function Sidebar({ collapsed, mobileOpen, onNavigate }: Props) {
         .sort((a, b) => coincide(b) - coincide(a))[0];
     const esActivo = (item: NavItem) => activa === item;
 
+    // Grupos desplegables: el de la página actual empieza abierto (se puede cerrar mientras se está en ella); lo que
+    // cada uno abre o cierra en los demás grupos se recuerda.
+    const [abiertos, setAbiertos] = useState<Record<string, boolean>>(() => {
+        if (typeof window === "undefined") {
+            return {};
+        }
+        try {
+            return JSON.parse(window.localStorage.getItem(CLAVE_GRUPOS) ?? "{}") as Record<string, boolean>;
+        } catch {
+            return {};
+        }
+    });
+    const [cerradoActual, setCerradoActual] = useState<{ ruta: string; titulo: string } | null>(null);
+    const contieneActiva = (items: NavItem[]) => items.some((item) => item === activa);
+    const estaAbierto = (titulo: string, items: NavItem[]) =>
+        contieneActiva(items)
+            ? !(cerradoActual?.titulo === titulo && cerradoActual.ruta === currentPath)
+            : (abiertos[titulo] ?? false);
+    const alternar = (titulo: string, items: NavItem[], abierto: boolean) => {
+        if (contieneActiva(items)) {
+            setCerradoActual(abierto ? { ruta: currentPath, titulo } : null);
+            return;
+        }
+        setAbiertos((a) => {
+            const nuevo = { ...a, [titulo]: !abierto };
+            try {
+                window.localStorage.setItem(CLAVE_GRUPOS, JSON.stringify(nuevo));
+            } catch {
+                // sin almacenamiento local: solo dura hasta recargar
+            }
+            return nuevo;
+        });
+    };
+
     return (
         <aside
             className={[
@@ -134,16 +172,45 @@ export default function Sidebar({ collapsed, mobileOpen, onNavigate }: Props) {
 
             {/* Opciones */}
             <nav className="custom-scrollbar flex-1 overflow-y-auto pb-6">
-                {navGrupos.map((grupo, indice) => (
+                {navGrupos.map((grupo, indice) => {
+                    // Un grupo con una sola opción visible se muestra como esa opción, sin encabezado.
+                    const desplegable = !grupo.fijo && grupo.nombre !== undefined && grupo.items.length > 1;
+                    const abierto = !desplegable || estaAbierto(grupo.titulo, grupo.items);
+                    const listaId = `menu-grupo-${grupo.titulo}`;
+                    return (
                     <div
                         key={grupo.titulo}
                         className={
-                            indice > 0
-                                ? "mt-3 border-t border-gray-100 pt-3"
-                                : "mt-2"
+                            indice === 0
+                                ? "mt-2"
+                                : grupo.fijo
+                                  ? "mt-3 border-t border-gray-100 pt-3"
+                                  : indice > 0 && navGrupos[indice - 1].fijo
+                                    ? "mt-3 border-t border-gray-100 pt-3"
+                                    : `mt-0.5 ${collapsed ? "lg:mt-3 lg:border-t lg:border-gray-100 lg:pt-3" : ""}`
                         }
                     >
-                        <ul className="flex flex-col gap-0.5">
+                        {desplegable && (
+                            // Con el menú contraído (escritorio) se ven todos los íconos, sin encabezados.
+                            <button
+                                type="button"
+                                onClick={() => alternar(grupo.titulo, grupo.items, abierto)}
+                                aria-expanded={abierto}
+                                aria-controls={listaId}
+                                className={`menu-item menu-item-inactive w-full ${collapsed ? "lg:hidden" : ""}`}
+                            >
+                                <span className="menu-item-icon-inactive">{grupo.icono}</span>
+                                <span className="flex-1 text-left font-medium">{grupo.nombre}</span>
+                                <ChevronDown
+                                    className={`size-4 shrink-0 text-gray-400 transition-transform ${abierto ? "rotate-180" : ""}`}
+                                    aria-hidden="true"
+                                />
+                            </button>
+                        )}
+                        <ul
+                            id={listaId}
+                            className={`flex-col gap-0.5 ${abierto ? "flex" : collapsed ? "hidden lg:flex" : "hidden"} ${desplegable ? `${collapsed ? "lg:ml-0 lg:border-l-0 lg:pl-0" : ""} ml-3 border-l border-gray-100 pl-2` : ""}`}
+                        >
                             {grupo.items.map((item) => (
                                 <li key={item.label}>
                                     <Opcion
@@ -159,7 +226,8 @@ export default function Sidebar({ collapsed, mobileOpen, onNavigate }: Props) {
                             ))}
                         </ul>
                     </div>
-                ))}
+                    );
+                })}
 
             </nav>
         </aside>

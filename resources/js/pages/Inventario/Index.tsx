@@ -30,7 +30,7 @@
  * con el botón "Editar" que lleva al formulario de edición existente.
  */
 import { Link, router, useForm, usePage } from '@inertiajs/react';
-import { ClipboardCheck, FileSpreadsheet, PackageX, Pencil, Printer } from 'lucide-react';
+import { Pencil } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { route } from 'ziggy-js';
 import { botonPrimario, botonSecundario, Campo, inputClase, inputFiltro, Modal } from '@/components/clientes/ui';
@@ -546,26 +546,15 @@ export default function Index({ articulos, marcas, proveedores = [], filtros, co
                                     <Pencil className="size-4" aria-hidden="true" /> {edicion ? 'Salir de edición' : 'Modo edición'}
                                 </button>
                             )}
-                            {recuentos && puedeRecontar && abiertos.length === 0 && (
-                                <button type="button" onClick={() => setNuevoRecuento(true)} className={botonSecundario}>
-                                    <ClipboardCheck className="size-4" aria-hidden="true" /> Recuento
-                                </button>
-                            )}
-                            {puede('faltantes.gestionar') && (
-                                <button type="button" onClick={() => setApartandoGarantia(true)} className={botonSecundario}>
-                                    <PackageX className="size-4" aria-hidden="true" /> Garantía al proveedor
-                                </button>
-                            )}
                             {apartandoGarantia && <ModalApartar proveedores={[]} onClose={() => setApartandoGarantia(false)} />}
-                            <a href={exportar('imprimir')} target="_blank" rel="noopener" className={botonSecundario} title="Todo lo filtrado, para imprimir o guardar como PDF">
-                                <Printer className="size-4" aria-hidden="true" /> Imprimir / PDF
-                            </a>
-                            <a href={exportar('csv')} className={botonSecundario} title="Todo lo filtrado, para abrir en Excel">
-                                <FileSpreadsheet className="size-4" aria-hidden="true" /> Excel
-                            </a>
                             <SelectorVista modo={modo} onCambiar={setModo} />
                             {planilla && <PlanillaClientes planilla={planilla} />}
+                            {/* Recuento, garantía y exportar van en el engranaje: la fila queda corta. */}
                             <MenuInventario
+                                onRecuento={recuentos && puedeRecontar && abiertos.length === 0 ? () => setNuevoRecuento(true) : null}
+                                onGarantia={puede('faltantes.gestionar') ? () => setApartandoGarantia(true) : null}
+                                urlImprimir={exportar('imprimir')}
+                                urlExcel={exportar('csv')}
                                 urlImportarHerramientas={puedeEditar ? route('panel.inventario.importar-herramientas') : null}
                                 urlEtiquetas={cajas?.etiquetas ?? null}
                                 urlNuevo={

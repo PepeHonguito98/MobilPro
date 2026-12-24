@@ -252,3 +252,31 @@ test('si el aviso o el chat fallan, la aprobación y el cargo se guardan igual',
         ->and(ChatMensaje::query()->count())->toBe($mensajes);
     Exceptions::assertReportedCount(1);
 })->with(['las notificaciones' => ['notificaciones', 0, 1], 'el chat' => ['chat_mensajes', 2, 0]]);
+
+test('«Para avisar al cliente» en el Panel de inicio: listas y presupuestos sin avisar; al marcarlas salen de la lista', function () {
+    $lista = e17Orden($this->admin);
+    $lista->forceFill(['estado' => 'listo_para_retirar'])->save();
+    $presupuesto = respCotizada();
+    $enTaller = e17Orden($this->admin);
+
+    $avisar = function () {
+        $b = null;
+        respComo($this->vendedor)->get(route('panel'))->assertOk()->assertInertia(function (Assert $p) use (&$b) {
+            $b = $p->toArray()['props']['panel']['bloques']['para_avisar'] ?? null;
+        });
+
+        return $b;
+    };
+
+    $b = $avisar();
+    expect(array_column($b['retiro'], 'id'))->toBe([$lista->id])
+        ->and(array_column($b['presupuesto'], 'id'))->toBe([$presupuesto->id])
+        ->and($b['cantidad'])->toBe(2)
+        ->and($b['retiro'][0]['mensaje'])->toContain($lista->numero)
+        ->and($b['presupuesto'][0]['mensaje'])->toBeNull()
+        ->and(collect([...$b['retiro'], ...$b['presupuesto']])->pluck('id'))->not->toContain($enTaller->id);
+
+    respInformar($lista)->assertSessionHasNoErrors();
+    respInformar($presupuesto)->assertSessionHasNoErrors();
+    expect($avisar())->toMatchArray(['retiro' => [], 'presupuesto' => [], 'cantidad' => 0]);
+});

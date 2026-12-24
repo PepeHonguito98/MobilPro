@@ -26,6 +26,7 @@ class PrecioReparacionController extends Controller
     {
         return Inertia::render('Ordenes/PreciosReparacion', [
             'migrada' => Esquema::migrada(),
+            'mano_obra' => Esquema::conManoObra(),
             'lista' => Esquema::migrada() ? PreciosReparacion::lista() : ['tipos' => [], 'modelos' => []],
         ]);
     }
@@ -37,13 +38,14 @@ class PrecioReparacionController extends Controller
             'dispositivo_id' => ['nullable', 'integer', 'exists:dispositivos,id'],
             'categoria' => ['required', Rule::in(array_keys(Cliente::CATEGORIAS))],
             'precio' => ['nullable', 'string', 'max:20'],
+            'concepto' => ['nullable', Rule::in(array_keys(PreciosReparacion::CONCEPTOS))],
         ]);
         $texto = trim((string) ($d['precio'] ?? ''));
         $precio = $texto === '' ? null : Dinero::desdeEntrada($texto);
         if ($texto !== '' && $precio === null) {
             throw ValidationException::withMessages(['precio' => 'Escribí un importe válido (ej.: 45000 o 45000,50).']);
         }
-        PreciosReparacion::guardar((int) $d['tipo_trabajo_id'], isset($d['dispositivo_id']) ? (int) $d['dispositivo_id'] : null, $d['categoria'], $precio, $request->user());
+        PreciosReparacion::guardar((int) $d['tipo_trabajo_id'], isset($d['dispositivo_id']) ? (int) $d['dispositivo_id'] : null, $d['categoria'], $precio, $request->user(), $d['concepto'] ?? 'total');
 
         return back()->with('success', 'Precio de lista guardado.');
     }

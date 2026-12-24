@@ -25,7 +25,7 @@ class EquipoVentaRequest extends FormRequest
     protected function prepareForValidation(): void
     {
         $nulos = ['condicion', 'ram_gb', 'almacenamiento_gb', 'precio_venta', 'stock', 'stock_minimo', 'estado_fisico',
-            'bateria_porcentaje', 'accesorios', 'descripcion', 'observaciones', 'motivo_revision'];
+            'bateria_porcentaje', 'accesorios', 'descripcion', 'observaciones', 'motivo_revision', 'proveedor_id'];
         $limpio = [];
         foreach ($nulos as $campo) {
             $valor = $this->input($campo);
@@ -51,6 +51,7 @@ class EquipoVentaRequest extends FormRequest
             'observaciones' => ['nullable', 'string', 'max:5000'],
             'requiere_revision' => ['boolean'],
             'motivo_revision' => ['nullable', 'string', 'max:255'],
+            'proveedor_id' => ['nullable', 'integer', 'exists:proveedores,id'],
         ];
     }
 

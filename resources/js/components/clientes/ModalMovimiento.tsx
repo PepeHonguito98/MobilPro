@@ -12,6 +12,8 @@ import { moneda } from '@/types/clientes';
 import type { Cuenta } from '@/types/clientes';
 import { Campo, Modal, botonPrimario, botonSecundario, inputClase } from './ui';
 import { soloImporte } from '@/lib/importe';
+import { opcionesCuenta } from '@/components/finanzas/LineasPago';
+import type { CuentaCobro } from '@/types/finanzas';
 
 export type TipoManual = 'credito' | 'cargo' | 'pago' | 'devolucion' | 'ajuste';
 
@@ -56,11 +58,14 @@ type Props = {
     cuenta: Cuenta;
     /** Etapa 17A: medios de pago (un pago o una devolución mueven dinero de la caja). */
     medios: { valor: string; texto: string }[];
+    /** Cuentas en las que puede entrar un pago o de las que sale una devolución (vacío = la por defecto del medio). */
+    cuentas?: CuentaCobro[];
     onClose: () => void;
 };
 
 const inicial = (tipo: TipoManual, ahora: string, medio: string) => ({
     medio,
+    cuenta_financiera_id: '',
     tipo,
     importe: '',
     fecha: ahora,
@@ -69,12 +74,14 @@ const inicial = (tipo: TipoManual, ahora: string, medio: string) => ({
     sentido: '' as '' | 'a_favor' | 'en_contra',
 });
 
-export default function ModalMovimiento({ abierto, clienteId, tipo, ahora, cuenta, medios, onClose }: Props) {
+export default function ModalMovimiento({ abierto, clienteId, tipo, ahora, cuenta, medios, cuentas = [], onClose }: Props) {
     const [paso, setPaso] = useState<'editar' | 'confirmar'>('editar');
     const medioInicial = medios[0]?.valor ?? 'efectivo';
     const mueveDinero = tipo === 'pago' || tipo === 'devolucion';
     const { data, setData, post, processing, errors, clearErrors } = useForm(inicial(tipo, ahora, medioInicial));
     const textos = TEXTOS[tipo];
+    const cuentasDelMedio = mueveDinero ? opcionesCuenta(cuentas, data.medio) : [];
+    const cuentaTexto = cuentasDelMedio.find((o) => o.valor === data.cuenta_financiera_id)?.texto;
 
     useEffect(() => {
         if (abierto) {
@@ -117,7 +124,7 @@ export default function ModalMovimiento({ abierto, clienteId, tipo, ahora, cuent
                     {mueveDinero && (
                         <label className="block text-sm">
                             <span className="mb-1 block font-medium text-gray-700">{tipo === 'pago' ? 'Medio de pago' : 'Se devuelve por'}</span>
-                            <select value={data.medio} onChange={(e) => setData('medio', e.target.value)} className={inputClase}>
+                            <select value={data.medio} onChange={(e) => setData((d) => ({ ...d, medio: e.target.value, cuenta_financiera_id: '' }))} className={inputClase}>
                                 {medios.map((m) => (
                                     <option key={m.valor} value={m.valor}>
                                         {m.texto}
@@ -125,6 +132,19 @@ export default function ModalMovimiento({ abierto, clienteId, tipo, ahora, cuent
                                 ))}
                             </select>
                             {err.medio && <span className="text-xs text-red-500">{err.medio}</span>}
+                        </label>
+                    )}
+                    {cuentasDelMedio.length > 0 && (
+                        <label className="block text-sm">
+                            <span className="mb-1 block font-medium text-gray-700">{tipo === 'pago' ? 'Cuenta donde entra' : 'Cuenta de la que sale'}</span>
+                            <select value={data.cuenta_financiera_id} onChange={(e) => setData('cuenta_financiera_id', e.target.value)} className={inputClase}>
+                                {cuentasDelMedio.map((o) => (
+                                    <option key={o.valor} value={o.valor}>
+                                        {o.texto}
+                                    </option>
+                                ))}
+                            </select>
+                            {err.cuenta_financiera_id && <span className="text-xs text-red-500">{err.cuenta_financiera_id}</span>}
                         </label>
                     )}
                     {tipo === 'ajuste' && (
@@ -214,6 +234,15 @@ export default function ModalMovimiento({ abierto, clienteId, tipo, ahora, cuent
                         </dd>
                         <dt className="text-gray-500">Importe</dt>
                         <dd className="font-semibold text-gray-800 tabular-nums">{importeTexto}</dd>
+                        {mueveDinero && (
+                            <>
+                                <dt className="text-gray-500">Medio</dt>
+                                <dd className="text-gray-800">
+                                    {medios.find((m) => m.valor === data.medio)?.texto ?? data.medio}
+                                    {cuentaTexto && ` → ${cuentaTexto}`}
+                                </dd>
+                            </>
+                        )}
                         <dt className="text-gray-500">Fecha</dt>
                         <dd className="text-gray-800">{fechaTexto}</dd>
                         <dt className="text-gray-500">Concepto</dt>

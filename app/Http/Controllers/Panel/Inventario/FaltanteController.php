@@ -7,10 +7,13 @@ use App\Models\Faltante;
 use App\Support\Demo\Entorno;
 use App\Support\Esquema\GarantiasProveedor as GarantiasEsquema;
 use App\Support\Esquema\MejorasOrdenes;
+use App\Support\Inventario\ExportacionFaltantes;
+use App\Support\Inventario\ExportacionInventario;
 use App\Support\Inventario\Faltantes;
 use App\Support\Inventario\GarantiasProveedor;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response as HttpResponse;
 use Illuminate\Routing\Attributes\Controllers\Middleware;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
@@ -31,6 +34,25 @@ class FaltanteController extends Controller
             'garantias' => GarantiasProveedor::paraMostrar(),
             'garantias_disponible' => GarantiasEsquema::migrada(),
         ]);
+    }
+
+    /** El pedido a los proveedores (los faltantes abiertos, con el filtro de la pantalla) para imprimir, PDF o Excel. */
+    public function exportar(Request $request): Response|HttpResponse|RedirectResponse
+    {
+        if (! MejorasOrdenes::migrada()) {
+            return back()->with('error', 'Esta base todavía no tiene la lista de faltantes.');
+        }
+        $proveedor = (string) $request->query('proveedor', '');
+        $datos = ExportacionFaltantes::armar($proveedor === 'sin' || ctype_digit($proveedor) ? $proveedor : '');
+
+        if ($request->query('formato') === 'csv') {
+            return response(ExportacionInventario::csv($datos), 200, [
+                'Content-Type' => 'text/csv; charset=UTF-8',
+                'Content-Disposition' => 'attachment; filename="faltantes-'.now()->format('Ymd').'.csv"',
+            ]);
+        }
+
+        return Inertia::render('Inventario/ImprimirFaltantes', $datos);
     }
 
     public function store(Request $request): RedirectResponse

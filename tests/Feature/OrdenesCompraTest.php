@@ -630,3 +630,67 @@ test('en la orden de compra cerrada, el proveedor de lo comprado pasa a ser el f
     expect($preferido())->toBe([$this->otroProveedor->id])
         ->and($favorito())->toBeTrue();
 });
+
+test('volvió más vuelto del esperado: sin confirmar se rechaza; confirmado, el retiro queda rendido y la diferencia entra como sobrante', function () {
+    ocPedidos();
+    ocComo($this->socio)->post(route('panel.compras.ordenes.store'), ['tomada_por' => $this->tecnico->id, 'efectivo' => '30000'])->assertSessionHasNoErrors();
+    $oc = OrdenCompra::query()->sole();
+    [$bateria, $flex] = $oc->items()->get()->all();
+    $items = [
+        $bateria->id => ['resultado' => 'comprado', 'articulo_inventario_id' => $this->bateria->id, 'cantidad' => 1, 'costo_unitario' => '12000',
+            'precio_venta' => '22000', 'proveedor_id' => $this->proveedor->id, 'destino' => 'orden'],
+        $flex->id => ['resultado' => 'no_comprado'],
+    ];
+
+    // Esperado: 30.000 − 12.000 = 18.000; volvieron 18.500.
+    ocComo($this->socio)->post(route('panel.compras.ordenes.cerrar', $oc), ['pago' => 'retiro', 'vuelto' => '18500', 'items' => $items])
+        ->assertSessionHasErrors('lineas');
+    expect($oc->fresh()->estado)->toBe('en_curso');
+
+    ocComo($this->socio)->post(route('panel.compras.ordenes.cerrar', $oc), ['pago' => 'retiro', 'vuelto' => '18500', 'sobrante' => true, 'items' => $items])
+        ->assertSessionHasNoErrors();
+
+    $sobrante = CajaMovimiento::query()->where('tipo', 'ajuste')->sole();
+    expect($oc->fresh()->estado)->toBe('cerrada')
+        ->and(RetiroCaja::query()->sole()->estado())->toBe('rendido')
+        ->and((float) $sobrante->importe)->toBe(500.0)
+        ->and($sobrante->sentido)->toBe(1)
+        ->and($sobrante->medio)->toBe('efectivo')
+        ->and((float) CajaMovimiento::query()->where('tipo', 'rendicion_fondos')->sum('importe'))->toBe(18000.0);
+    ocConsistente();
+});
+
+test('el sobrante no tapa una compra mayor que lo que se llevó', function () {
+    ocPedidos();
+    ocComo($this->socio)->post(route('panel.compras.ordenes.store'), ['tomada_por' => $this->tecnico->id, 'efectivo' => '10000'])->assertSessionHasNoErrors();
+    $oc = OrdenCompra::query()->sole();
+    [$bateria, $flex] = $oc->items()->get()->all();
+
+    ocComo($this->socio)->post(route('panel.compras.ordenes.cerrar', $oc), ['pago' => 'retiro', 'vuelto' => '100', 'sobrante' => true, 'items' => [
+        $bateria->id => ['resultado' => 'comprado', 'articulo_inventario_id' => $this->bateria->id, 'cantidad' => 1, 'costo_unitario' => '12000',
+            'precio_venta' => '22000', 'proveedor_id' => $this->proveedor->id, 'destino' => 'orden'],
+        $flex->id => ['resultado' => 'no_comprado'],
+    ]])->assertSessionHasErrors('lineas');
+
+    expect(CajaMovimiento::query()->where('tipo', 'ajuste')->exists())->toBeFalse()
+        ->and($oc->fresh()->estado)->toBe('en_curso');
+});
+
+test('en la lista de compras se asigna la orden al agregar o después; solo órdenes abiertas', function () {
+    ocComo($this->socio)->post(route('panel.compras.lista.agregar'), ['articulo_inventario_id' => $this->bateria->id, 'cantidad' => 1, 'orden' => $this->orden->numero])
+        ->assertSessionHasNoErrors();
+    $f = Faltante::query()->latest('id')->firstOrFail();
+    expect($f->orden_id)->toBe($this->orden->id);
+
+    ocComo($this->socio)->post(route('panel.compras.lista.agregar'), ['descripcion' => 'Flex de carga', 'cantidad' => 1, 'orden' => '999999'])->assertSessionHasErrors('orden');
+
+    $suelto = Faltante::query()->create(['descripcion' => 'Pegamento', 'cantidad' => 1, 'estado' => 'pendiente', 'user_id' => $this->socio->id]);
+    ocComo($this->socio)->put(route('panel.compras.lista.editar', $suelto), ['orden' => $this->orden->numero])->assertSessionHasNoErrors();
+    expect($suelto->fresh()->orden_id)->toBe($this->orden->id);
+    ocComo($this->socio)->put(route('panel.compras.lista.editar', $suelto), ['orden' => ''])->assertSessionHasNoErrors();
+    expect($suelto->fresh()->orden_id)->toBeNull();
+
+    $this->orden->forceFill(['estado' => 'entregado'])->save();
+    ocComo($this->socio)->put(route('panel.compras.lista.editar', $suelto), ['orden' => $this->orden->numero])->assertSessionHasErrors('orden');
+    expect($suelto->fresh()->orden_id)->toBeNull();
+});

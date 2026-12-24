@@ -45,6 +45,7 @@ class EquipoVenta extends Model
         'observaciones',
         'requiere_revision',
         'motivo_revision',
+        'proveedor_id',
     ];
 
     protected function casts(): array
@@ -63,6 +64,12 @@ class EquipoVenta extends Model
     public function dispositivo(): BelongsTo
     {
         return $this->belongsTo(Dispositivo::class);
+    }
+
+    /** Proveedor del equipo (migración 2027_01_24_100000; opcional). */
+    public function proveedor(): BelongsTo
+    {
+        return $this->belongsTo(Proveedor::class);
     }
 
     /**

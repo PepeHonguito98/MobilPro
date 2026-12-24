@@ -32,7 +32,7 @@ type Props = {
     ficha: boolean;
     contactos: Contacto[];
     tipos_contacto: Opcion[];
-    articulos: { id: number; nombre: string; preferido: boolean; stock: number | null; precio: string | null }[];
+    articulos: { id: number; nombre: string; enlace?: string | null; preferido: boolean; stock: number | null; precio: string | null }[];
     cuenta: {
         pendiente: string;
         compras_pendientes: number;
@@ -280,9 +280,14 @@ export default function Show({ proveedor, ficha, contactos, tipos_contacto, arti
                         ) : (
                             <ul className="divide-y divide-gray-100 rounded-lg border border-gray-200">
                                 {cuenta.movimientos.map((m) => (
-                                    <li key={m.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm">
+                                    <li key={m.id} className="relative flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm hover:bg-gray-50">
                                         <span className="min-w-0">
-                                            <span className="font-medium text-gray-800">{m.tipo_texto}</span>
+                                            <Link
+                                                href={route('panel.finanzas.proveedores.show', proveedor.id)}
+                                                className="font-medium text-gray-800 after:absolute after:inset-0 hover:text-brand-700"
+                                            >
+                                                {m.tipo_texto}
+                                            </Link>
                                             <span className="text-gray-500"> · {m.fecha}</span>
                                             {m.descripcion && <span className="block truncate text-xs text-gray-500">{m.descripcion}</span>}
                                         </span>
@@ -311,7 +316,13 @@ export default function Show({ proveedor, ficha, contactos, tipos_contacto, arti
                                     {articulos.map((a) => (
                                         <tr key={a.id}>
                                             <td className="py-2 pr-3 text-gray-800">
-                                                {a.nombre}
+                                                {a.enlace ? (
+                                                    <Link href={a.enlace} className="text-brand-700 hover:underline">
+                                                        {a.nombre}
+                                                    </Link>
+                                                ) : (
+                                                    a.nombre
+                                                )}
                                                 {a.preferido && <span className="ml-1.5 text-xs text-amber-600">★ preferido</span>}
                                             </td>
                                             <td className="py-2 pr-3 text-right tabular-nums">{a.stock ?? '—'}</td>

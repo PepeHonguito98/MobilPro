@@ -14,6 +14,8 @@ import { botonPrimario, botonSecundario, inputClase } from '@/components/cliente
 import { Cifra, Tabla } from '@/components/graficos/Graficos';
 import MisEstadisticas from '@/components/inicio/MisEstadisticas';
 import type { BloqueMisEstadisticas } from '@/components/inicio/MisEstadisticas';
+import ParaAvisar from '@/components/inicio/ParaAvisar';
+import type { BloqueParaAvisar } from '@/components/inicio/ParaAvisar';
 import TarjetaOrden from '@/components/ordenes/TarjetaOrden';
 import { AnotarAviso, ListaAvisos } from '@/components/clientes/AvisosIngreso';
 import type { AvisoIngreso } from '@/components/clientes/AvisosIngreso';
@@ -54,6 +56,8 @@ type Bloques = {
     hoy?: { recibidas: number; entregas: number; listas: number };
     /** Etapa 22: lo que está a cargo del usuario, antes de los paneles de su rol. */
     a_cargo?: BloqueACargo;
+    /** Órdenes listas o con presupuesto sin avisarle al cliente (null sin la migración). */
+    para_avisar?: BloqueParaAvisar | null;
     /** Estadísticas propias: hoy, semana y mes. */
     mis_estadisticas?: BloqueMisEstadisticas;
 };
@@ -156,6 +160,7 @@ export default function Inicio({
             )}
 
             {b.a_cargo && <ACargo bloque={b.a_cargo} />}
+            {b.para_avisar && b.para_avisar.cantidad > 0 && <ParaAvisar bloque={b.para_avisar} />}
             {b.mis_estadisticas && <MisEstadisticas bloque={b.mis_estadisticas} />}
             {b.alertas && b.alertas.length > 0 && <Alertas alertas={b.alertas} />}
             {(panel.tipo === 'vendedor' || panel.tipo === 'asistente') && <Busqueda />}
@@ -174,7 +179,7 @@ function ACargo({ bloque }: { bloque: BloqueACargo }) {
         <section className="mb-4 rounded-2xl border border-gray-200 bg-white p-4 md:p-5" aria-labelledby="a-cargo-titulo">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                 <h3 id="a-cargo-titulo" className="text-sm font-semibold text-gray-800">
-                    A tu cargo <span className="font-normal text-gray-500">({bloque.cantidad})</span>
+                    {bloque.mis ? 'Mis órdenes' : 'A tu cargo'} <span className="font-normal text-gray-500">({bloque.cantidad})</span>
                 </h3>
                 <div className="flex flex-wrap gap-3 text-xs font-medium">
                     {bloque.intervencion > 0 && (
@@ -187,16 +192,85 @@ function ACargo({ bloque }: { bloque: BloqueACargo }) {
                     </Link>
                 </div>
             </div>
-            {bloque.tarjetas.length === 0 ? (
-                <p className="text-sm text-gray-500">No tenés órdenes a tu cargo: ni para reparar ni para supervisar.</p>
+            {bloque.mis ? (
+                <MisOrdenes mis={bloque.mis} />
             ) : (
-                <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-                    {bloque.tarjetas.map((t) => (
-                        <TarjetaOrden key={t.id} t={t} />
-                    ))}
-                </div>
+                <Tarjetas tarjetas={bloque.tarjetas} vacio="No tenés órdenes a tu cargo: ni para reparar ni para supervisar." />
             )}
         </section>
+    );
+}
+
+type FiltroMias = 'tomadas' | 'asignadas' | 'todas';
+const FILTROS_MIAS: { valor: FiltroMias; texto: string }[] = [
+    { valor: 'tomadas', texto: 'Tomadas por mí' },
+    { valor: 'asignadas', texto: 'Asignadas a mí' },
+    { valor: 'todas', texto: 'Todas a mi cargo' },
+];
+const CLAVE_FILTRO_MIAS = 'mobilpro.inicio.mis_ordenes';
+
+/** «Mis órdenes»: las pendientes filtradas (por defecto, las que tomé) y dos desplegables: en pausa, y listas y entregadas. */
+function MisOrdenes({ mis }: { mis: NonNullable<BloqueACargo['mis']> }) {
+    const [filtro, setFiltro] = useState<FiltroMias>(() => {
+        const guardado = typeof window !== 'undefined' ? window.localStorage.getItem(CLAVE_FILTRO_MIAS) : null;
+        return FILTROS_MIAS.some((f) => f.valor === guardado) ? (guardado as FiltroMias) : 'tomadas';
+    });
+    const elegir = (f: FiltroMias) => {
+        setFiltro(f);
+        window.localStorage.setItem(CLAVE_FILTRO_MIAS, f);
+    };
+    const pendientes = mis.pendientes.filter((t) => filtro === 'todas' || t.origen === (filtro === 'tomadas' ? 'tomar' : 'asignar'));
+    const finalizadas = [...mis.listas, ...mis.entregadas];
+
+    return (
+        <div className="space-y-3">
+            <div role="group" aria-label="Qué órdenes ver" className="flex flex-wrap gap-1.5">
+                {FILTROS_MIAS.map((f) => (
+                    <button
+                        key={f.valor}
+                        type="button"
+                        aria-pressed={filtro === f.valor}
+                        onClick={() => elegir(f.valor)}
+                        className={`rounded-full px-3 py-1 text-xs font-medium ${filtro === f.valor ? 'bg-brand-500 text-white' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'}`}
+                    >
+                        {f.texto} ({mis.cantidades[f.valor]})
+                    </button>
+                ))}
+            </div>
+            <Tarjetas
+                tarjetas={pendientes}
+                vacio={filtro === 'tomadas' ? 'No tenés órdenes pendientes que hayas tomado.' : filtro === 'asignadas' ? 'No tenés órdenes asignadas pendientes.' : 'No tenés órdenes pendientes a tu cargo.'}
+            />
+            <Desplegable titulo="En pausa" cantidad={mis.cantidades.en_pausa} vacio="No tenés órdenes en pausa.">
+                <Tarjetas tarjetas={mis.en_pausa} vacio="" />
+            </Desplegable>
+            <Desplegable
+                titulo="Listas y entregadas"
+                cantidad={mis.cantidades.listas + mis.cantidades.entregadas}
+                vacio="No hay órdenes listas ni entregadas en los últimos 30 días."
+                ayuda="Listas para retirar y entregadas en los últimos 30 días."
+            >
+                <Tarjetas tarjetas={finalizadas} vacio="" />
+            </Desplegable>
+        </div>
+    );
+}
+
+function Desplegable({ titulo, cantidad, vacio, ayuda, children }: { titulo: string; cantidad: number; vacio: string; ayuda?: string; children: ReactNode }) {
+    return (
+        <details className="group rounded-xl border border-gray-200">
+            <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-2 text-sm font-medium text-gray-800">
+                <span>
+                    {titulo} <span className="font-normal text-gray-500">({cantidad})</span>
+                </span>
+                <span className="text-xs text-gray-500 group-open:hidden">Ver</span>
+                <span className="hidden text-xs text-gray-500 group-open:inline">Ocultar</span>
+            </summary>
+            <div className="border-t border-gray-100 p-3">
+                {ayuda && <p className="mb-2 text-xs text-gray-500">{ayuda}</p>}
+                {cantidad === 0 ? <p className="text-sm text-gray-500">{vacio}</p> : children}
+            </div>
+        </details>
     );
 }
 

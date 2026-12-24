@@ -7,7 +7,6 @@ use App\Models\VentaDetalle;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
-use Illuminate\Support\Carbon;
 use Stringable;
 
 /** Totales de ventas de un período (sin anuladas) y los productos más vendidos. Sin el historial completo, solo hoy. */
@@ -41,15 +40,16 @@ class ResumenVentas extends Herramienta
         if (! $this->usuario->can('ventas.historial') && ($desde !== $hoy || $hasta !== $hoy)) {
             [$desde, $hasta, $aviso] = [$hoy, $hoy, "\n({$this->usuario->name} solo puede ver las ventas de hoy.)"];
         }
-        $inicio = Carbon::parse($desde.' 00:00:00', CuentaCorriente::ZONA)->utc();
-        $fin = Carbon::parse($hasta.' 23:59:59', CuentaCorriente::ZONA)->utc();
+        // La fecha de la venta se guarda en la hora del local (RegistroVentas), no en UTC: se compara tal cual.
+        $inicio = $desde.' 00:00:00';
+        $fin = $hasta.' 23:59:59';
         $ventas = Venta::query()->where('estado', '!=', 'anulada')->whereBetween('fecha', [$inicio, $fin])->get(['id', 'fecha', 'total', 'estado']);
         if ($ventas->isEmpty()) {
             return "No hay ventas entre el {$desde} y el {$hasta}.{$aviso}";
         }
         $total = $ventas->reduce(fn (string $t, Venta $v) => Dinero::sumar($t, (string) $v->getRawOriginal('total')), '0');
         $pesos = fn (string $v) => '$'.number_format((float) $v, 0, ',', '.');
-        $porDia = $ventas->groupBy(fn (Venta $v) => $v->fecha->copy()->setTimezone(CuentaCorriente::ZONA)->format('d/m'))
+        $porDia = $ventas->groupBy(fn (Venta $v) => $v->fecha->format('d/m'))
             ->map(fn ($vs, $dia) => "- {$dia}: {$vs->count()} ventas, ".$pesos($vs->reduce(fn (string $t, Venta $v) => Dinero::sumar($t, (string) $v->getRawOriginal('total')), '0')));
         $productos = VentaDetalle::query()->whereIn('venta_id', $ventas->pluck('id'))
             ->selectRaw('descripcion, SUM(cantidad - cantidad_devuelta) AS unidades, SUM(subtotal) AS importe')

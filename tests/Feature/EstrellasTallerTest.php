@@ -113,3 +113,34 @@ test('un AVISO del chat que nombra una orden lleva a esa orden', function () {
     expect($avisos[0]['orden'])->toBe(['id' => $o->id, 'numero' => $o->numero])
         ->and($avisos[1]['orden'])->toBeNull();
 });
+
+test('las estrellas se ven y se ponen en el listado de órdenes, en Pactadas, en la ficha del cliente y en «Asignadas a otros»', function () {
+    $orden = e17Orden($this->vendedor);
+    $entregada = e17Orden($this->vendedor);
+    $entregada->forceFill(['estado' => 'entregado'])->save();
+    etComo($this->socio)->post(route('panel.ordenes.estrella', $orden), [])->assertSessionHasNoErrors();
+
+    $props = function (string $url) {
+        $res = [];
+        etComo($this->vendedor)->get($url)->assertOk()->assertInertia(function ($p) use (&$res) {
+            $res = $p->toArray()['props'];
+        });
+
+        return $res;
+    };
+
+    $listado = collect($props(route('panel.ordenes.index', ['vista' => 'todas']))['ordenes']['data'])->keyBy('id');
+    expect(array_column($listado[$orden->id]['estrellas'], 'user_id'))->toBe([$this->socio->id])
+        ->and($listado[$entregada->id]['estrellas'])->toBeNull();
+
+    $cliente = collect($props(route('panel.clientes.show', $orden->cliente_id))['historial']['ordenes'])->keyBy('id');
+    expect(array_column($cliente[$orden->id]['estrellas'], 'user_id'))->toBe([$this->socio->id])
+        ->and($cliente[$entregada->id]['estrellas'])->toBeNull();
+
+    $orden->forceFill(['fecha_pactada' => now()->addDay()])->save();
+    $pactadas = collect($props(route('panel.pactadas'))['ordenes'])->keyBy('id');
+    expect(array_column($pactadas[$orden->id]['estrellas'], 'user_id'))->toBe([$this->socio->id]);
+
+    $tablero = collect($props(route('panel.tablero', ['vista' => 'tablero']))['tarjetas'])->keyBy('id');
+    expect(array_column($tablero[$orden->id]['estrellas'], 'user_id'))->toBe([$this->socio->id]);
+});

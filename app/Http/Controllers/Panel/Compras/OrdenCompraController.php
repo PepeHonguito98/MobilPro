@@ -216,6 +216,8 @@ class OrdenCompraController extends Controller
         $d = $request->validate([
             'pago' => ['nullable', 'string', 'in:retiro,cuentas'],
             'vuelto' => ['nullable', 'string', 'max:20'],
+            // Volvió más vuelto del esperado: la diferencia entra como sobrante de caja (lo confirma quien cierra).
+            'sobrante' => ['nullable', 'boolean'],
             'pagos' => ['nullable', 'array', 'max:10'],
             'pagos.*.cuenta_financiera_id' => ['required', 'integer'],
             'pagos.*.importe' => ['nullable', 'string', 'max:20'],
@@ -277,7 +279,9 @@ class OrdenCompraController extends Controller
             'cantidad' => ['required', 'integer', 'min:1', 'max:1000'],
             'proveedor_id' => ['nullable', 'integer', 'exists:proveedores,id'],
             'nota' => ['nullable', 'string', 'max:500'],
+            'orden' => ['nullable', 'string', 'max:30'],
         ], ['descripcion.required_without' => 'Elegí un artículo o escribí qué hay que comprar.']);
+        abort_if(filled($d['orden'] ?? null) && ! $request->user()->can('ordenes.ver'), 403, 'No podés ver órdenes.');
         $f = OrdenesCompra::agregar($d, $request->user());
 
         return back()->with('success', "Agregado a la lista: {$f->cantidad} × {$f->descripcion}.");
@@ -290,7 +294,9 @@ class OrdenCompraController extends Controller
             'cantidad' => ['sometimes', 'integer', 'min:1', 'max:1000'],
             'proveedor_id' => ['sometimes', 'nullable', 'integer', 'exists:proveedores,id'],
             'nota' => ['sometimes', 'nullable', 'string', 'max:500'],
+            'orden' => ['sometimes', 'nullable', 'string', 'max:30'],
         ]);
+        abort_if(array_key_exists('orden', $d) && ! $request->user()->can('ordenes.ver'), 403, 'No podés ver órdenes.');
         OrdenesCompra::editar($faltante, $d);
 
         return back();

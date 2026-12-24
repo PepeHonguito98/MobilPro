@@ -200,6 +200,8 @@ test('cada ruta del panel exige una capacidad, salvo una lista corta y revisada'
         'panel.avatar.importadores.reabrir', 'panel.avatar.importadores.eliminar',
         // Estadísticas del equipo: todo usuario con rol (el controlador exige un rol; los importes, analisis.ver). Ver EstadisticasEquipoTest.
         'panel.estadisticas.equipo',
+        // Su detalle auditable, con el mismo control (y los importes solo con analisis.ver). Ver EstadisticasEquipoTest.
+        'panel.estadisticas.equipo.detalle',
         // Confirmar una transferencia: ventas.cobrar u ordenes.cobrar según su origen (en el controlador). Ver TransferenciasLlegadaTest.
         'panel.transferencias.confirmar',
     ];

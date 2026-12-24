@@ -7,6 +7,6 @@
  * 1.0.0 y la etapa queda vacía.
  */
 return [
-    'numero' => '0.1.19',
+    'numero' => '0.1.35',
     'etapa' => 'beta',
 ];

@@ -11,12 +11,24 @@ final class PreciosReparacion
     /** @var array<string, bool> */
     private static array $cache = [];
 
+    /** @var array<string, bool> */
+    private static array $manoObra = [];
+
     public static function migrada(): bool
     {
         $conexion = DB::getDefaultConnection();
         $clave = $conexion.'|'.DB::connection($conexion)->getDatabaseName();
 
         return self::$cache[$clave] ??= DB::connection($conexion)->getSchemaBuilder()->hasTable('precios_reparacion');
+    }
+
+    /** ¿Tiene además la mano de obra (columna «concepto», migración 2027_01_25)? */
+    public static function conManoObra(): bool
+    {
+        $conexion = DB::getDefaultConnection();
+        $clave = $conexion.'|'.DB::connection($conexion)->getDatabaseName();
+
+        return self::$manoObra[$clave] ??= self::migrada() && DB::connection($conexion)->getSchemaBuilder()->hasColumn('precios_reparacion', 'concepto');
     }
 
     public static function exigir(): void
@@ -29,5 +41,6 @@ final class PreciosReparacion
     public static function olvidar(): void
     {
         self::$cache = [];
+        self::$manoObra = [];
     }
 }

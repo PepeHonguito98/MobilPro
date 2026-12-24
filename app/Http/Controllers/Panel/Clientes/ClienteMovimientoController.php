@@ -34,7 +34,8 @@ class ClienteMovimientoController extends Controller
             if (in_array($movimiento->tipo, ['pago', 'devolucion'], true)) {
                 Caja::registrar([
                     'tipo' => $movimiento->tipo === 'pago' ? 'cobro_cuenta' : 'devolucion_cuenta',
-                    'importe' => $movimiento->getRawOriginal('importe'), 'medio' => $datos['medio'] ?? null, 'concepto' => $movimiento->concepto,
+                    'importe' => $movimiento->getRawOriginal('importe'), 'medio' => $datos['medio'] ?? null,
+                    'cuenta_financiera_id' => isset($datos['cuenta_financiera_id']) ? (int) $datos['cuenta_financiera_id'] : null, 'concepto' => $movimiento->concepto,
                     'observaciones' => $movimiento->observaciones, 'fecha' => $movimiento->fecha, 'origen' => $cliente,
                     'referencia' => $movimiento, 'cliente_movimiento_id' => $movimiento->id,
                 ], $request->user());

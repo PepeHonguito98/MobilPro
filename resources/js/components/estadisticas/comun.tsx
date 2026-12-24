@@ -18,10 +18,20 @@ export type Indicador =
     | 'recibidas'
     | 'aceptados'
     | 'devoluciones'
-    | 'acciones';
+    | 'acciones'
+    | 'unidades'
+    | 'facturado_ordenes';
+
+/** Estado actual del taller por técnico (sin comparación con el período anterior). */
+export type IndicadorEstado = 'pendientes' | 'pendientes_periodo' | 'listas_hoy';
 
 /** Totales de una persona. Los importes no llegan si quien mira no los puede ver. */
-export type Totales = Record<Exclude<Indicador, 'vendido' | 'cobrado'>, number> & { vendido?: string; cobrado?: string; ticket?: string };
+export type Totales = Record<Exclude<Indicador, 'vendido' | 'cobrado' | 'facturado_ordenes'>, number> & {
+    vendido?: string;
+    cobrado?: string;
+    facturado_ordenes?: string;
+    ticket?: string;
+};
 
 export type PuntoSerie = { clave: string; etiqueta: string; valores: Partial<Record<Indicador, Record<string, number | string>>> };
 
@@ -39,9 +49,17 @@ export const NOMBRES: Record<Indicador, string> = {
     aceptados: 'Presupuestos aceptados',
     devoluciones: 'Devoluciones',
     acciones: 'Acciones registradas',
+    unidades: 'Unidades vendidas',
+    facturado_ordenes: 'Órdenes facturadas',
 };
 
-export const IMPORTES: Indicador[] = ['vendido', 'cobrado'];
+export const NOMBRES_ESTADO: Record<IndicadorEstado, string> = {
+    pendientes: 'Pendientes (todas)',
+    pendientes_periodo: 'Pendientes del período',
+    listas_hoy: 'Listas hoy',
+};
+
+export const IMPORTES: Indicador[] = ['vendido', 'cobrado', 'facturado_ordenes'];
 
 /** Color de la serie n (0 a 7); desde la 8.ª, el gris de «Otros». */
 export const color = (n: number) => (n >= 0 && n < 8 ? `var(--serie-${n + 1})` : 'var(--serie-otros)');

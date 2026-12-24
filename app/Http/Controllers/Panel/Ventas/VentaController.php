@@ -285,7 +285,7 @@ class VentaController extends Controller
 
     public function show(Request $request, Venta $venta): Response
     {
-        abort_unless(HistorialVentas::puedeVer($venta, $request->user()), 403, 'Solo socios y Programador ven el historial completo de ventas.');
+        abort_unless(HistorialVentas::puedeVer($venta, $request->user()) || HistorialVentas::abiertaDesdeCliente($venta, $request), 403, 'Solo socios y Programador ven el historial completo de ventas.');
         $venta->load(['cliente', 'usuario:id,name', 'anuladaPor:id,name', 'detalles', 'pagos.usuario:id,name', 'devoluciones.detalles', 'devoluciones.usuario:id,name']);
 
         return Inertia::render('Ventas/Show', [

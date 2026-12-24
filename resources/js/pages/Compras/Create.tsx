@@ -38,8 +38,67 @@ type Origen = { cuenta_financiera_id: string; importe: string };
 
 const CAJA = '';
 
+/** Asigna el renglón a una orden abierta (por su número) o lo deja para el stock. */
+function ParaOrden({ r }: { r: Renglon }) {
+    const [abierto, setAbierto] = useState(false);
+    const [numero, setNumero] = useState(r.orden ?? '');
+    const [error, setError] = useState<string | null>(null);
+    const guardar = (orden: string) =>
+        router.put(
+            route('panel.compras.lista.editar', r.id),
+            { orden },
+            {
+                preserveScroll: true,
+                onSuccess: () => {
+                    setAbierto(false);
+                    setError(null);
+                },
+                onError: (e) => setError(e.orden ?? Object.values(e)[0] ?? 'No se pudo.'),
+            },
+        );
+    if (!abierto) {
+        return (
+            <button type="button" onClick={() => setAbierto(true)} className="text-xs font-medium text-brand-600 hover:underline">
+                {r.orden ? 'Cambiar orden' : 'Asignar a una orden'}
+            </button>
+        );
+    }
+    return (
+        <span className="mt-1 flex flex-wrap items-center gap-2">
+            <input
+                value={numero}
+                onChange={(e) => setNumero(e.target.value)}
+                onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                        e.preventDefault();
+                        guardar(numero);
+                    }
+                }}
+                placeholder="N.º de orden, ej. 123"
+                aria-label={`Orden para ${r.descripcion}`}
+                className={`${inputClase} w-44`}
+                maxLength={30}
+                autoFocus
+            />
+            <button type="button" onClick={() => guardar(numero)} className={botonSecundario}>
+                Guardar
+            </button>
+            {r.orden && (
+                <button type="button" onClick={() => guardar('')} className="text-xs text-gray-600 hover:underline">
+                    Para el stock
+                </button>
+            )}
+            <button type="button" onClick={() => setAbierto(false)} className="text-xs text-gray-500 hover:underline">
+                Cancelar
+            </button>
+            {error && <span className="w-full text-xs text-red-600">{error}</span>}
+        </span>
+    );
+}
+
 function FilaLista({ r }: { r: Renglon }) {
     const [cantidad, setCantidad] = useState(String(r.cantidad));
+    const verOrdenes = usePuede()('ordenes.ver');
     const guardar = (datos: Record<string, string | number | null>) =>
         router.put(route('panel.compras.lista.editar', r.id), datos, {
             preserveScroll: true,
@@ -73,10 +132,17 @@ function FilaLista({ r }: { r: Renglon }) {
                     <span
                         className={`mr-1 inline-flex rounded-full px-2 py-0.5 font-medium ${r.orden ? 'bg-violet-50 text-violet-700' : r.pedido ? 'bg-sky-50 text-sky-700' : 'bg-gray-100 text-gray-600'}`}
                     >
-                        Para: {para}
+                        Para: {r.orden && r.orden_id && verOrdenes ? (
+                            <Link href={route('panel.ordenes.show', r.orden_id)} className="hover:underline">
+                                {para}
+                            </Link>
+                        ) : (
+                            para
+                        )}
                     </span>
                     {detalle}
                 </p>
+                {verOrdenes && !r.pedido && <ParaOrden r={r} />}
             </div>
             <SelectorProveedor
                 valor={r.proveedor_elegido}
@@ -109,12 +175,15 @@ function Agregar() {
         descripcion: string;
         cantidad: string;
         proveedor: ProveedorElegido | null;
+        orden: string;
     }>({
         articulo_inventario_id: null,
         descripcion: '',
         cantidad: '1',
         proveedor: null,
+        orden: '',
     });
+    const verOrdenes = usePuede()('ordenes.ver');
     const [elegido, setElegido] = useState<string | null>(null);
     const limpiar = () => {
         form.reset();
@@ -126,6 +195,7 @@ function Agregar() {
             descripcion: d.descripcion,
             cantidad: Number(d.cantidad) || 1,
             proveedor_id: d.proveedor?.id ?? null,
+            orden: d.orden.trim() || null,
         }));
         form.post(route('panel.compras.lista.agregar'), {
             preserveScroll: true,
@@ -166,6 +236,17 @@ function Agregar() {
                 </div>
             )}
             {form.errors.descripcion && <p className="text-xs text-red-600">{form.errors.descripcion}</p>}
+            {verOrdenes && (
+                <Campo label="Para la orden (opcional)" ayuda="Vacío = para el stock. Alcanza con los últimos números." error={form.errors.orden}>
+                    <input
+                        value={form.data.orden}
+                        onChange={(e) => form.setData('orden', e.target.value)}
+                        className={`${inputClase} sm:w-56`}
+                        placeholder="Ej.: 123 u OR-F-000123"
+                        maxLength={30}
+                    />
+                </Campo>
+            )}
             <div className="grid gap-2 sm:grid-cols-[6rem_1fr_auto] sm:items-end">
                 <Campo label="Unidades" error={form.errors.cantidad}>
                     <input

@@ -50,6 +50,8 @@ class MovimientoRequest extends FormRequest
             'sentido' => ['nullable', Rule::requiredIf($this->input('tipo') === 'ajuste'), Rule::in(['a_favor', 'en_contra'])],
             // Etapa 17A: un pago o una devolución mueven dinero: se indica por qué medio.
             'medio' => ['nullable', Rule::requiredIf(in_array($this->input('tipo'), ['pago', 'devolucion'], true)), Rule::in(MedioPago::claves())],
+            // Cuenta elegida (vacío = la por defecto del medio). Que esté activa y sea del medio lo controla Caja::registrar.
+            'cuenta_financiera_id' => ['nullable', 'integer'],
         ];
     }
 

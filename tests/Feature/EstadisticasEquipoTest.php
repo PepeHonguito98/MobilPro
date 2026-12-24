@@ -8,6 +8,8 @@
 use App\Ai\Tools\Clini\ConsultarDesempeno;
 use App\Models\OrdenReparacion;
 use App\Models\User;
+use App\Support\Clientes\CuentaCorriente;
+use App\Support\Clientes\Dinero;
 use App\Support\Ordenes\TrabajoTecnico;
 use Illuminate\Support\Facades\DB;
 use Laravel\Ai\Tools\Request;
@@ -123,4 +125,107 @@ test('Clini responde el desempeño individual y del equipo, con los permisos de 
     // Sin «analisis.ver» no salen importes; sin Clini, no hay herramienta.
     expect((new ConsultarDesempeno(e17Usuario('tecnico'), false))->permitida())->toBeFalse()
         ->and($preguntar(e17Usuario('tecnico'), []))->toContain('no tiene permiso');
+});
+
+// ------------------------------------------------------------------ Sectores, detalle auditable, facturado y margen
+
+/** Venta registrada por $u hoy, con una línea de $unidades a ese costo unitario (null = sin costo). */
+function eeVenta(User $u, string $total, int $unidades = 1, ?string $costo = null): int
+{
+    $id = DB::table('ventas')->insertGetId(['numero' => 'VT-'.fake()->unique()->numerify('#####'), 'fecha' => now(CuentaCorriente::ZONA)->format('Y-m-d H:i:s'),
+        'user_id' => $u->id, 'subtotal' => $total, 'total' => $total, 'estado' => 'pagada', 'created_at' => now(), 'updated_at' => now()]);
+    DB::table('venta_detalles')->insert(['venta_id' => $id, 'producto_tipo' => 'articulo', 'producto_id' => 1, 'descripcion' => 'Funda',
+        'cantidad' => $unidades, 'precio_unitario' => $total, 'subtotal' => $total, 'costo_unitario' => $costo]);
+
+    return $id;
+}
+
+/** Entrega hoy de una orden reparada por $tecnico, con ese importe final. */
+function eeEntregada(User $tecnico, string $importe): OrdenReparacion
+{
+    $o = e17Orden();
+    $o->forceFill(['tecnico_id' => $tecnico->id, 'estado' => 'entregado'])->save();
+    DB::table('orden_entregas')->insert(['orden_id' => $o->id, 'fecha' => now(), 'entregado_por' => $tecnico->id, 'retirado_por' => 'Cliente',
+        'estado_final' => 'Reparado', 'importe_final' => $importe, 'importe_pagado' => $importe, 'saldo_pendiente' => 0, 'created_at' => now(), 'updated_at' => now()]);
+
+    return $o;
+}
+
+function eeDetalle(User $u, array $consulta): mixed
+{
+    auth()->forgetGuards();
+
+    return test()->actingAs($u)->getJson(route('panel.estadisticas.equipo.detalle', $consulta));
+}
+
+test('cada persona trae su sector y el estado del taller: pendientes, pendientes del período y listas de hoy', function () {
+    $vendedora = e17Usuario('vendedor', ['name' => 'Vera']);
+    $abierta = e17Orden();
+    $abierta->forceFill(['tecnico_id' => $this->tomas->id, 'estado' => 'en_reparacion'])->save();
+    $vieja = e17Orden();
+    $vieja->forceFill(['tecnico_id' => $this->tomas->id, 'estado' => 'pendiente_reparacion', 'fecha_ingreso' => now()->subMonths(3)])->save();
+    eeCerrada($this->tomas, ['ISP']); // pasó hoy a «Listo para retirar»
+    eeVenta($vendedora, '1000.00', 3);
+
+    $p = eeEquipo($this->tomas, ['sector' => 'tecnicos']);
+    $personas = collect($p['datos']['personas'])->keyBy('id');
+    expect($p['filtros']['sector'])->toBe('tecnicos')
+        ->and($personas[$this->tomas->id])->toMatchArray(['sectores' => ['tecnicos'], 'pendientes' => 2, 'pendientes_periodo' => 1, 'listas_hoy' => 1])
+        ->and($personas[$vendedora->id])->toMatchArray(['sectores' => ['vendedores'], 'ventas' => 1, 'unidades' => 3]);
+});
+
+test('el detalle de un número muestra exactamente los registros contados, con enlace a la orden', function () {
+    $a = eeCerrada($this->tomas, ['ISP']);
+    $b = eeCerrada($this->tomas, ['FRP']);
+    eeCerrada($this->teo, ['ISP']);
+    $hoy = now(CuentaCorriente::ZONA)->format('Y-m-d');
+
+    $d = eeDetalle($this->tomas, ['indicador' => 'reparadas', 'desde' => $hoy, 'hasta' => $hoy, 'personas' => [$this->tomas->id]])->assertOk()->json();
+    $persona = collect(eeEquipo($this->tomas)['datos']['personas'])->firstWhere('id', $this->tomas->id);
+    expect($d['total'])->toBe($persona['reparadas'])->toBe(2)
+        ->and(collect($d['filas'])->pluck('referencia.url')->sort()->values()->all())->toBe([route('panel.ordenes.show', $a->id), route('panel.ordenes.show', $b->id)])
+        ->and($d['como'])->toContain('Reparación finalizada');
+
+    // Los importes, solo con analisis.ver; sin rol, nada; un indicador inexistente, 404.
+    eeDetalle($this->tomas, ['indicador' => 'vendido'])->assertForbidden();
+    eeDetalle($this->tomas, ['indicador' => 'facturado_ordenes'])->assertForbidden();
+    eeDetalle(e17Usuario(null), ['indicador' => 'reparadas'])->assertForbidden();
+    eeDetalle($this->tomas, ['indicador' => 'inventado'])->assertNotFound();
+});
+
+test('lo facturado cuenta las órdenes al técnico que las reparó y el margen se calcula por persona', function () {
+    $socio = e17Usuario('socio');
+    $vendedora = e17Usuario('vendedor', ['name' => 'Vera']);
+    eeEntregada($this->tomas, '30000.00');
+    eeVenta($vendedora, '10000.00', 2, '3000.00');
+    eeVenta($vendedora, '5000.00', 1); // sin costo: se informa, no se estima
+
+    $p = eeEquipo($socio);
+    $personas = collect($p['datos']['personas'])->keyBy('id');
+    expect(Dinero::normalizar($personas[$this->tomas->id]['facturado_ordenes']))->toBe('30000.00')
+        ->and(Dinero::normalizar($personas[$vendedora->id]['vendido']))->toBe('15000.00')
+        ->and($p['datos']['margenes']['ordenes'][$this->tomas->id]['margen'])->toBe('30000.00')
+        ->and($p['datos']['margenes']['ventas'][$vendedora->id])->toMatchArray(['ingreso' => '15000.00', 'costo' => '6000.00', 'margen' => '9000.00', 'cantidad' => 2])
+        ->and($p['datos']['margenes']['sin_costo'])->toBe(1);
+
+    $hoy = now(CuentaCorriente::ZONA)->format('Y-m-d');
+    $d = eeDetalle($socio, ['indicador' => 'facturado_ordenes', 'desde' => $hoy, 'hasta' => $hoy])->assertOk()->json();
+    expect($d['total'])->toBe(1)->and(Dinero::normalizar((string) $d['suma']))->toBe('30000.00');
+
+    // Sin analisis.ver no llegan ni lo facturado ni el margen.
+    $t = eeEquipo($this->tomas);
+    expect($t['datos']['margenes'])->toBeNull()
+        ->and(collect($t['datos']['personas'])->every(fn ($x) => ! array_key_exists('facturado_ordenes', $x)))->toBeTrue();
+});
+
+test('los presupuestos aceptados llevan a su orden en el detalle', function () {
+    $socio = e17Usuario('socio');
+    $o = e17Orden();
+    $cot = DB::table('orden_cotizaciones')->insertGetId(['orden_id' => $o->id, 'version' => 1, 'fecha' => now()->toDateString(), 'user_id' => $socio->id, 'estado' => 'aprobada', 'created_at' => now(), 'updated_at' => now()]);
+    DB::table('orden_autorizaciones')->insert(['cotizacion_id' => $cot, 'decision' => 'aprobada', 'fecha' => now(CuentaCorriente::ZONA)->format('Y-m-d H:i:s'), 'medio' => 'presencial', 'user_id' => $socio->id, 'created_at' => now(), 'updated_at' => now()]);
+    $hoy = now(CuentaCorriente::ZONA)->format('Y-m-d');
+
+    $d = eeDetalle($socio, ['indicador' => 'aceptados', 'desde' => $hoy, 'hasta' => $hoy])->assertOk()->json();
+    expect($d['total'])->toBe(1)->and($d['filas'][0]['referencia']['url'])->toBe(route('panel.ordenes.show', $o->id))
+        ->and(collect(eeEquipo($socio)['datos']['personas'])->firstWhere('id', $socio->id)['aceptados'])->toBe(1);
 });

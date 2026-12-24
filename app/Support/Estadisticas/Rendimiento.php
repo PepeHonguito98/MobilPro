@@ -205,7 +205,7 @@ final class Rendimiento
             ->whereBetween('c.fecha', [$ini, $fin])
             ->where(fn ($q) => $q->whereIn('c.tipo', Caja::COBROS)->orWhere(fn ($r) => $r->where('c.tipo', 'reversion')->whereIn('o.tipo', Caja::COBROS)))
             ->when($soloId !== null, fn ($q) => $q->where('c.user_id', $soloId))
-            ->get(['c.fecha', 'c.user_id', 'c.importe', 'c.sentido'])
+            ->get(['c.id', 'c.fecha', 'c.user_id', 'c.importe', 'c.sentido', 'c.concepto'])
             ->map(function ($m) {
                 $imp = Dinero::normalizar((string) $m->importe);
                 $m->efecto = $m->sentido > 0 ? $imp : Dinero::negar($imp);

@@ -3,7 +3,7 @@
  * formulario para anotar uno: cualquier ingreso, un artículo del inventario o un modelo de equipo.
  * El sistema no manda el WhatsApp solo: abre el chat con el mensaje armado y después se marca «Avisado».
  */
-import { router, useForm } from '@inertiajs/react';
+import { Link, router, useForm } from '@inertiajs/react';
 import { BellPlus, Check, MessageCircle, X } from 'lucide-react';
 import { useState } from 'react';
 import type { FormEvent } from 'react';
@@ -15,12 +15,15 @@ import SelectorDispositivo from '@/components/operaciones/SelectorDispositivo';
 import { enlaceChat } from '@/components/ordenes/recepcion/ImagenWhatsApp';
 import type { DispositivoOpcion } from '@/types/inventario';
 import type { ClienteElegido } from '@/types/operaciones';
+import { usePuede } from '@/lib/permisos';
 
 export type AvisoIngreso = {
     id: number;
     cliente: { id: number; nombre: string } | null;
     tipo: 'general' | 'articulo' | 'equipo';
     espera: string;
+    /** Inventario o equipos, buscando lo que espera (null para «cualquier ingreso»). */
+    espera_enlace?: string | null;
     nota: string | null;
     estado: 'esperando' | 'llego' | 'avisado' | 'cancelado';
     estado_texto: string;
@@ -49,6 +52,7 @@ export function ListaAvisos({
     conCliente?: boolean;
     puedeCancelar?: boolean;
 }) {
+    const puede = usePuede();
     const accion = (nombre: 'panel.avisos_ingreso.avisado' | 'panel.avisos_ingreso.cancelar', id: number) =>
         router.post(route(nombre, id), {}, { preserveScroll: true });
 
@@ -67,7 +71,14 @@ export function ListaAvisos({
                             </a>
                         )}
                         <p className="text-gray-800">
-                            Espera: {a.espera}
+                            Espera:{' '}
+                            {a.espera_enlace && puede(a.tipo === 'equipo' ? 'equipos.ver' : 'inventario.ver') ? (
+                                <Link href={a.espera_enlace} className="text-brand-700 hover:underline">
+                                    {a.espera}
+                                </Link>
+                            ) : (
+                                a.espera
+                            )}
                             {a.nota && <span className="text-gray-500"> · {a.nota}</span>}
                         </p>
                         {a.llego && (

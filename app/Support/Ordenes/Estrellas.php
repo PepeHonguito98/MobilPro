@@ -105,6 +105,18 @@ final class Estrellas
         return $lista;
     }
 
+    /**
+     * Estrellas de una orden para mostrar en un listado, sacadas del mapa de deOrdenes(): null sin la migración o con la
+     * orden fuera del taller (ahí no se ponen), lista vacía si nadie la marcó.
+     *
+     * @param  array<int, list<array{user_id: int, nombre: string, fecha: ?string, fecha_iso: ?string}>>  $mapa
+     * @return list<array{user_id: int, nombre: string, fecha: ?string, fecha_iso: ?string}>|null
+     */
+    public static function paraMostrar(OrdenReparacion $orden, array $mapa): ?array
+    {
+        return EsquemaEstrellas::migrada() && ! in_array($orden->estado, self::FUERA_DEL_TALLER, true) ? ($mapa[$orden->id] ?? []) : null;
+    }
+
     /** Hoy, en la zona del negocio (para validar la fecha). */
     public static function hoy(): string
     {

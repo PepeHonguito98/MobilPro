@@ -9,6 +9,7 @@ use App\Support\Estadisticas\EstadisticasPersonas;
 use App\Support\Estadisticas\Periodo;
 use App\Support\Estadisticas\Rendimiento;
 use App\Support\Permisos\Permisos;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Attributes\Controllers\Middleware;
 use Inertia\Inertia;
@@ -32,8 +33,13 @@ class EquipoController extends Controller
         $importes = $u->can('analisis.ver');
         [$antD, $antH] = Rendimiento::anterior($desde, $hasta);
 
+        $sector = array_key_exists((string) $request->query('sector'), EstadisticasPersonas::SECTORES) ? (string) $request->query('sector') : 'todos';
+
         return Inertia::render('Estadisticas/Equipo', [
-            'filtros' => ['desde' => $desde->format('Y-m-d'), 'hasta' => $hasta->format('Y-m-d'), 'agrupar' => $agrupar],
+            'filtros' => ['desde' => $desde->format('Y-m-d'), 'hasta' => $hasta->format('Y-m-d'), 'agrupar' => $agrupar, 'sector' => $sector],
+            'sectores' => EstadisticasPersonas::SECTORES,
+            'estado' => collect(EstadisticasPersonas::ESTADO)->map(fn ($i) => ['nombre' => $i[0], 'grupo' => $i[1]])->all(),
+            'como' => collect(EstadisticasPersonas::COMO)->reject(fn ($t, $k) => ! $importes && (EstadisticasPersonas::INDICADORES[$k][2] ?? false))->all(),
             'anterior' => ['desde' => $antD->format('d/m/Y'), 'hasta' => $antH->format('d/m/Y')],
             'agrupaciones' => Rendimiento::AGRUPAR,
             'indicadores' => collect(EstadisticasPersonas::INDICADORES)->reject(fn ($i) => $i[2] && ! $importes)
@@ -44,5 +50,21 @@ class EquipoController extends Controller
             'datos' => EstadisticasPersonas::equipo($desde, $hasta, $agrupar, $u, $importes),
             'demo' => Entorno::dePrueba(),
         ]);
+    }
+
+    /** Detalle auditable de un número: los registros que se contaron (JSON). Mismo control que la página. */
+    public function detalle(Request $request): JsonResponse
+    {
+        $u = $request->user();
+        abort_if(Permisos::rol($u) === null, 403, 'Las estadísticas del equipo son para quienes trabajan en el local.');
+        $d = $request->validate([
+            'indicador' => ['required', 'string', 'max:40'],
+            'personas' => ['nullable', 'array', 'max:200'],
+            'personas.*' => ['integer'],
+        ]);
+        [$desde, $hasta] = Periodo::desdeRequest($request);
+        $ids = isset($d['personas']) ? array_values(array_map('intval', $d['personas'])) : null;
+
+        return response()->json(EstadisticasPersonas::detalle($d['indicador'], $desde, $hasta, $u, $u->can('analisis.ver'), $ids));
     }
 }

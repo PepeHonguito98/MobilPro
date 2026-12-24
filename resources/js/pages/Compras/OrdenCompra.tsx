@@ -271,9 +271,10 @@ function Cierre({ orden_compra, items, cuentas, efectivo_extra = null, divisas, 
     useEffect(() => {
         setRenglones((rs) => (items.every((i) => rs[i.id]) ? rs : { ...Object.fromEntries(items.map((i) => [i.id, renglonInicial(i)])), ...rs }));
     }, [items]);
-    const form = useForm<{ pago: 'retiro' | 'cuentas'; vuelto: string; pagos: PagoCuenta[]; extras: Extra[] }>({
+    const form = useForm<{ pago: 'retiro' | 'cuentas'; vuelto: string; sobrante: boolean; pagos: PagoCuenta[]; extras: Extra[] }>({
         pago: fijo ?? (conRetiro ? 'retiro' : 'cuentas'),
         vuelto: '',
+        sobrante: false,
         pagos: [],
         extras: [],
     });
@@ -297,6 +298,8 @@ function Cierre({ orden_compra, items, cuentas, efectivo_extra = null, divisas, 
         }
     }, [vueltoEsperado, vueltoTocado, form.data.pago]);
     const vueltoEscrito = centavos(importeDesdeEntrada(form.data.vuelto) ?? '0');
+    // Volvió más vuelto del esperado: la diferencia entra a la caja como sobrante (hay que confirmarlo).
+    const sobrante = form.data.pago === 'retiro' && esperado >= 0 && vueltoEscrito > esperado ? vueltoEscrito - esperado : 0;
     const cerrar = () => {
         form.transform((d) => ({
             ...d,
@@ -321,6 +324,7 @@ function Cierre({ orden_compra, items, cuentas, efectivo_extra = null, divisas, 
             ),
             pagos: d.pago === 'cuentas' ? d.pagos : [],
             vuelto: d.pago === 'retiro' ? d.vuelto : '',
+            sobrante: sobrante > 0 && d.sobrante,
             extras:
                 d.pago === 'retiro'
                     ? d.extras.map((e) =>
@@ -439,10 +443,17 @@ function Cierre({ orden_compra, items, cuentas, efectivo_extra = null, divisas, 
                                 {orden_compra.tiene ?? 'quien fue'}.
                             </p>
                         )}
-                        {esperado >= 0 && vueltoEscrito > esperado && (
-                            <p className="text-sm text-red-600">
-                                El vuelto pasa lo esperado: lo comprado más el vuelto no puede superar lo que se llevó.
-                            </p>
+                        {sobrante > 0 && (
+                            <div className="space-y-1.5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+                                <p>
+                                    Volvió {moneda(desdeCentavos(sobrante))} más de lo esperado. Si el vuelto está bien contado, esa diferencia entra a la
+                                    caja como <strong>sobrante</strong> (si no, revisá los costos de lo comprado).
+                                </p>
+                                <label className="flex items-center gap-2 font-medium">
+                                    <input type="checkbox" checked={form.data.sobrante} onChange={(e) => form.setData('sobrante', e.target.checked)} />
+                                    Registrar {moneda(desdeCentavos(sobrante))} como sobrante de caja
+                                </label>
+                            </div>
                         )}
                     </div>
                 ) : (

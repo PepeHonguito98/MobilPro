@@ -100,6 +100,8 @@ export type ClienteInformado = { puede: boolean; etapa: 'presupuesto' | 'retiro'
 
 export type OrdenFila = {
     id: number;
+    /** Estrellas del taller (null sin la migración o con la orden fuera del taller). */
+    estrellas?: { user_id: number; nombre: string; fecha: string | null; fecha_iso: string | null }[] | null;
     numero: string;
     /** Etapa 16B: número que tenía antes de la renumeración (OR-2026-000001), si lo hubo. */
     numero_anterior: string | null;

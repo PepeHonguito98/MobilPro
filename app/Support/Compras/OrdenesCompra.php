@@ -65,26 +65,58 @@ final class OrdenesCompra
      * Suma un renglón a la lista abierta: un artículo del inventario (aunque no tenga stock) o un texto, con sus unidades
      * y, si ya se sabe, el proveedor. Va para el stock.
      *
-     * @param  array{articulo_inventario_id?: ?int, descripcion?: ?string, cantidad?: ?int, proveedor_id?: ?int, nota?: ?string}  $datos
+     * Con «orden» (número de una orden abierta) el renglón es para esa orden, como si lo hubiera pedido desde la orden.
+     *
+     * @param  array{articulo_inventario_id?: ?int, descripcion?: ?string, cantidad?: ?int, proveedor_id?: ?int, nota?: ?string, orden?: ?string}  $datos
      */
     public static function agregar(array $datos, User $usuario): Faltante
     {
         MejorasOrdenes::exigir();
         self::exigirLocal($datos['proveedor_id'] ?? null, 'proveedor_id');
+        $ordenId = filled($datos['orden'] ?? null) ? self::ordenAbierta((string) $datos['orden']) : null;
 
-        return self::soloLocal(Faltantes::agregar(collect($datos)->only(['articulo_inventario_id', 'descripcion', 'cantidad', 'proveedor_id', 'nota'])->all(), $usuario));
+        return self::soloLocal(Faltantes::agregar(collect($datos)->only(['articulo_inventario_id', 'descripcion', 'cantidad', 'proveedor_id', 'nota'])->all()
+            + ['orden_id' => $ordenId], $usuario));
+    }
+
+    /**
+     * Id de la orden abierta (no entregada, cancelada ni abandonada) con ese número; alcanza con los últimos números.
+     *
+     * @throws ValidationException si no hay una sola
+     */
+    public static function ordenAbierta(string $numero): int
+    {
+        $ordenes = OrdenReparacion::query()->buscar(trim($numero), 'orden')->limit(3)->get(['id', 'numero', 'estado']);
+        if ($ordenes->count() !== 1) {
+            throw ValidationException::withMessages(['orden' => $ordenes->isEmpty() ? 'No hay una orden con ese número.'
+                : 'Hay varias órdenes con ese número ('.$ordenes->pluck('numero')->implode(', ').'): escribilo completo.']);
+        }
+        $orden = $ordenes->first();
+        if (in_array($orden->estado, ['entregado', 'cancelado', 'abandonada'], true)) {
+            throw ValidationException::withMessages(['orden' => "La orden {$orden->numero} está cerrada: no se le compran repuestos."]);
+        }
+
+        return $orden->id;
     }
 
     /**
      * Cambia un renglón de la lista abierta: unidades, proveedor o nota.
      *
-     * @param  array{cantidad?: int, proveedor_id?: ?int, nota?: ?string}  $datos
+     * Con «orden» se asigna a esa orden abierta (vacío = para el stock); un renglón de un pedido de cliente no cambia de destino.
+     *
+     * @param  array{cantidad?: int, proveedor_id?: ?int, nota?: ?string, orden?: ?string}  $datos
      */
     public static function editar(Faltante $faltante, array $datos): void
     {
         self::exigirEnLista($faltante);
         if (array_key_exists('proveedor_id', $datos)) {
             self::exigirLocal($datos['proveedor_id'], 'proveedor_id');
+        }
+        if (array_key_exists('orden', $datos)) {
+            if (($faltante->getAttribute('pedido_item_id') ?? null) !== null) {
+                throw ValidationException::withMessages(['orden' => 'Este renglón es de un pedido de cliente: no se le asigna una orden.']);
+            }
+            $faltante->update(['orden_id' => filled($datos['orden']) ? self::ordenAbierta((string) $datos['orden']) : null]);
         }
         Faltantes::editar($faltante, $datos);
     }
@@ -320,7 +352,7 @@ final class OrdenesCompra
     /**
      * Cierra la orden de compra al volver.
      *
-     * @param  array{pago: string, vuelto?: ?string, pagos?: list<array<string, mixed>>, extras?: list<array<string, mixed>>,
+     * @param  array{pago: string, vuelto?: ?string, sobrante?: bool, pagos?: list<array<string, mixed>>, extras?: list<array<string, mixed>>,
      *     items: array<int|string, array{resultado: string, articulo_inventario_id?: ?int, cantidad?: ?int, costo_unitario?: ?string,
      *     precio_venta?: ?string, proveedor_id?: ?int, destino?: ?string}>}  $datos
      */
@@ -373,11 +405,11 @@ final class OrdenesCompra
             }
             if ($comprados !== []) {
                 $pago === 'retiro'
-                    ? self::pagarConRetiro($oc, $comprados, $datos['vuelto'] ?? null, $usuario)
+                    ? self::pagarConRetiro($oc, $comprados, $datos['vuelto'] ?? null, $usuario, (bool) ($datos['sobrante'] ?? false))
                     : self::pagarDesdeCuentas($oc, $comprados, $datos['pagos'] ?? [], $usuario);
             } elseif ($pago === 'retiro' && $oc->retiro_caja_id !== null && trim((string) ($datos['vuelto'] ?? '')) !== '') {
                 // Nada comprado: se devuelve el efectivo (el vuelto) a la caja.
-                Retiros::registrarCompra(RetiroCaja::findOrFail($oc->retiro_caja_id), [], $usuario, $datos['vuelto'], true);
+                Retiros::registrarCompra(RetiroCaja::findOrFail($oc->retiro_caja_id), [], $usuario, $datos['vuelto'], true, (bool) ($datos['sobrante'] ?? false));
             }
 
             // Lo comprado para un pedido de cliente entró al stock: queda apartado para él.
@@ -608,7 +640,7 @@ final class OrdenesCompra
      *
      * @param  list<array{0: OrdenCompraItem, 1: array<string, mixed>}>  $comprados
      */
-    private static function pagarConRetiro(OrdenCompra $oc, array $comprados, ?string $vuelto, User $usuario): void
+    private static function pagarConRetiro(OrdenCompra $oc, array $comprados, ?string $vuelto, User $usuario, bool $aceptaSobrante = false): void
     {
         if ($oc->retiro_caja_id === null) {
             throw ValidationException::withMessages(['pago' => 'Esta orden de compra no se llevó efectivo de la caja: pagala desde cuentas.']);
@@ -618,7 +650,7 @@ final class OrdenesCompra
             'importe' => Dinero::multiplicar($c[1]['costo'], (string) $c[1]['cantidad']),
             'orden_id' => $c[1]['orden']?->id, 'proveedor_id' => $c[1]['proveedor_id'], 'precio_venta' => $c[1]['precio'],
         ], $comprados);
-        Retiros::registrarCompra(RetiroCaja::findOrFail($oc->retiro_caja_id), $lineas, $usuario, $vuelto, true);
+        Retiros::registrarCompra(RetiroCaja::findOrFail($oc->retiro_caja_id), $lineas, $usuario, $vuelto, true, $aceptaSobrante);
     }
 
     /**

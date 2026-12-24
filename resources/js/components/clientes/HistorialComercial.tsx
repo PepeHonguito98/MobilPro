@@ -6,12 +6,14 @@ import { Link } from '@inertiajs/react';
 import type { ReactNode } from 'react';
 import { useState } from 'react';
 import { route } from 'ziggy-js';
+import { BotonEstrella, ListaEstrellas } from '@/components/ordenes/Estrellas';
+import type { EstrellaOrden } from '@/components/ordenes/Estrellas';
 import { moneda } from '@/types/clientes';
 
 export type HistorialCliente = {
-    ordenes: { id: number; numero: string; fecha: string | null; equipo: string; estado: string; estado_texto: string }[] | null;
-    compras: { id: number; numero: string; fecha: string | null; productos: number; total: string; estado: string; estado_texto: string; abrible?: boolean }[] | null;
-    pagos: { clave: string; origen: 'venta' | 'orden'; origen_id: number; numero: string; medio: string; importe: string; fecha: string | null; abrible?: boolean }[] | null;
+    ordenes: { id: number; numero: string; fecha: string | null; equipo: string; estado: string; estado_texto: string; estrellas?: EstrellaOrden[] | null }[] | null;
+    compras: { id: number; numero: string; fecha: string | null; productos: number; total: string; estado: string; estado_texto: string; abrible?: boolean; enlace?: string }[] | null;
+    pagos: { clave: string; origen: 'venta' | 'orden'; origen_id: number; numero: string; medio: string; importe: string; fecha: string | null; abrible?: boolean; enlace?: string }[] | null;
     devoluciones:
         | {
               id: number;
@@ -23,9 +25,10 @@ export type HistorialCliente = {
               modalidad: string | null;
               estado_texto: string | null;
               abrible?: boolean;
+              enlace?: string;
           }[]
         | null;
-    saldo_aplicado: { id: number; fecha: string | null; concepto: string; importe: string; venta_id: number | null; revertido: boolean }[] | null;
+    saldo_aplicado: { id: number; fecha: string | null; concepto: string; importe: string; venta_id: number | null; revertido: boolean; enlace?: string | null }[] | null;
 };
 
 type Pestaña = 'cuenta' | 'ordenes' | 'compras' | 'pagos' | 'devoluciones';
@@ -102,8 +105,10 @@ function Ordenes({ filas }: { filas: NonNullable<HistorialCliente['ordenes']> })
                             {o.numero}
                         </Link>
                         <span className="ml-2 text-gray-700">{o.equipo}</span>
+                        {o.estrellas && o.estrellas.length > 0 && <ListaEstrellas estrellas={o.estrellas} />}
                     </span>
                     <span className="flex items-center gap-3 text-xs text-gray-500">
+                        {o.estrellas && <BotonEstrella ordenId={o.id} numero={o.numero} estrellas={o.estrellas} compacto />}
                         <span className="rounded-full bg-gray-100 px-2 py-0.5 font-medium text-gray-700">{o.estado_texto}</span>
                         {o.fecha}
                     </span>
@@ -120,7 +125,7 @@ function Compras({ filas }: { filas: NonNullable<HistorialCliente['compras']> })
             {filas.map((v) => (
                 <li key={v.id} className="flex flex-wrap items-center justify-between gap-2 px-5 py-3 text-sm">
                     <span>
-                        <Enlace abrible={v.abrible} href={route('panel.ventas.show', v.id)} className="font-mono font-semibold text-brand-700 hover:underline">
+                        <Enlace abrible={v.abrible} href={v.enlace ?? route('panel.ventas.show', v.id)} className="font-mono font-semibold text-brand-700 hover:underline">
                             {v.numero}
                         </Enlace>
                         <span className="ml-2 text-gray-600">
@@ -152,7 +157,7 @@ function Pagos({ filas }: { filas: NonNullable<HistorialCliente['pagos']> }) {
                             {p.origen === 'venta' ? 'Venta' : 'Orden'}{' '}
                             <Enlace
                                 abrible={p.abrible}
-                                href={route(p.origen === 'venta' ? 'panel.ventas.show' : 'panel.ordenes.show', p.origen_id)}
+                                href={p.enlace ?? route(p.origen === 'venta' ? 'panel.ventas.show' : 'panel.ordenes.show', p.origen_id)}
                                 className="font-mono text-brand-700 hover:underline"
                             >
                                 {p.numero}
@@ -181,7 +186,7 @@ function Devoluciones({ filas, aplicado }: { filas: NonNullable<HistorialCliente
                             <div className="flex flex-wrap items-center justify-between gap-2">
                                 <span>
                                     Devolución de la venta{' '}
-                                    <Enlace abrible={d.abrible} href={route('panel.ventas.show', d.venta_id)} className="font-mono font-semibold text-brand-700 hover:underline">
+                                    <Enlace abrible={d.abrible} href={d.enlace ?? route('panel.ventas.show', d.venta_id)} className="font-mono font-semibold text-brand-700 hover:underline">
                                         {d.numero}
                                     </Enlace>
                                     {d.modalidad && <span className="ml-2 rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-700">{d.modalidad}</span>}
@@ -204,7 +209,13 @@ function Devoluciones({ filas, aplicado }: { filas: NonNullable<HistorialCliente
                         {aplicado.map((a) => (
                             <li key={a.id} className="flex flex-wrap justify-between gap-2">
                                 <span className={a.revertido ? 'text-gray-400 line-through' : 'text-gray-800'}>
-                                    {a.concepto}
+                                    {a.enlace ? (
+                                        <Link href={a.enlace} className="text-brand-700 hover:underline">
+                                            {a.concepto}
+                                        </Link>
+                                    ) : (
+                                        a.concepto
+                                    )}
                                     {a.revertido && ' (venta anulada: el saldo volvió)'}
                                 </span>
                                 <span className="text-gray-700">

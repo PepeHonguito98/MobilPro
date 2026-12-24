@@ -15,6 +15,7 @@ use App\Support\Estadisticas\EstadisticasPersonas;
 use App\Support\Estadisticas\Rendimiento;
 use App\Support\Finanzas\Indicadores;
 use App\Support\Finanzas\Transferencias;
+use App\Support\Ordenes\ClienteInformado;
 use App\Support\Ordenes\Pactos;
 use App\Support\Ordenes\TableroTaller;
 use App\Support\Ordenes\Tecnicos;
@@ -87,7 +88,7 @@ final class PanelInicio
 
         if ($tipo === 'tecnico') {
             $disp = TableroTaller::disponibles(TableroTaller::consulta());
-            $b['disponibles'] = ['cantidad' => (clone $disp)->count(), 'tarjetas' => $disp->limit(4)->get()->map(fn ($o) => TableroTaller::tarjeta($o, $u))->all()];
+            $b['disponibles'] = ['cantidad' => (clone $disp)->count(), 'tarjetas' => TableroTaller::conEstrellas($disp->limit(4)->get()->map(fn ($o) => TableroTaller::tarjeta($o, $u))->all())];
             $mias = TableroTaller::misOrdenes($u);
             $b['mis_ordenes'] = [
                 'asignadas' => count($mias['asignadas']), 'tomadas' => count($mias['tomadas']), 'en_proceso' => count($mias['en_proceso']),
@@ -123,6 +124,11 @@ final class PanelInicio
             ];
         }
 
+        // Órdenes listas o con presupuesto que todavía no se le avisaron al cliente (lista «Para avisar al cliente»).
+        if ($tipo !== 'sin_rol' && $puede('ordenes.ver')) {
+            $b['para_avisar'] = ClienteInformado::pendientesDeAviso($u);
+        }
+
         // Etapa 22: primero lo que está a cargo del usuario (repara o supervisa) y lo que requiere
         // intervención; los paneles de cada rol siguen debajo, sin cambios.
         if ($tipo !== 'sin_rol' && $puede('ordenes.ver')) {
@@ -133,9 +139,11 @@ final class PanelInicio
             $mias->getQuery()->orders = $ordenes;
             $b = ['a_cargo' => [
                 'cantidad' => (clone $mias)->reorder()->count(),
-                'tarjetas' => $mias->limit(6)->get()->map(fn ($o) => TableroTaller::tarjeta($o, $u))->all(),
+                'tarjetas' => TableroTaller::conEstrellas($mias->limit(6)->get()->map(fn ($o) => TableroTaller::tarjeta($o, $u))->all()),
                 'intervencion' => TableroTaller::requierenIntervencion(TableroTaller::consulta(), $u)->reorder()->count(),
                 'supervisa' => TableroTaller::muestraSupervision($u),
+                // Quien toma órdenes ve «Mis órdenes» separadas (tomadas, asignadas, en pausa, listas y entregadas).
+                'mis' => $puede('ordenes.tomar') || $puede('ordenes.trabajar') ? TableroTaller::misPendientes($u) : null,
             ]] + $b;
         }
 
@@ -265,8 +273,8 @@ final class PanelInicio
     /** Equipos que se pueden entregar ya (quien atiende el mostrador). @return list<array<string, mixed>> */
     private static function paraEntregar(User $u): array
     {
-        return TableroTaller::consulta()->whereIn('estado', OrdenReparacion::ENTREGABLES)->limit(8)->get()
-            ->map(fn ($o) => TableroTaller::tarjeta($o, $u))->all();
+        return TableroTaller::conEstrellas(TableroTaller::consulta()->whereIn('estado', OrdenReparacion::ENTREGABLES)->limit(8)->get()
+            ->map(fn ($o) => TableroTaller::tarjeta($o, $u))->all());
     }
 
     private static function recibidas(User $u): array

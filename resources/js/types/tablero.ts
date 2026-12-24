@@ -20,7 +20,7 @@ export type TarjetaOrden = {
     posicion: number | null;
     mia: boolean;
     disponible: boolean;
-    origen?: 'asignar' | 'tomar';
+    origen?: 'asignar' | 'tomar' | null;
     /** Correcciones funcionales: fecha comprometida (pactada o entrega estimada) y su origen. */
     fecha_compromiso?: string | null;
     fecha_compromiso_origen?: 'pactada' | 'estimada' | null;
@@ -46,7 +46,7 @@ export type TarjetaOrden = {
     pausa?: import('./operaciones').PausaOrden | null;
     cliente_informado?: import('./operaciones').ClienteInformado | null;
     /** Estrellas del taller: quiénes la marcaron y para cuándo. */
-    estrellas?: import('@/components/ordenes/Estrellas').EstrellaOrden[];
+    estrellas?: import('@/components/ordenes/Estrellas').EstrellaOrden[] | null;
 };
 
 /** Estrellas que usó quien mira el taller, de su límite. */

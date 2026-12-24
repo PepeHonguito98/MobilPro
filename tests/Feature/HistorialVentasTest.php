@@ -6,6 +6,7 @@
  */
 
 use App\Models\Cliente;
+use App\Models\ClienteMovimiento;
 use App\Models\User;
 use App\Models\Venta;
 use App\Support\Clientes\CuentaCorriente;
@@ -68,12 +69,36 @@ test('el vendedor ve las ventas de hoy y las pendientes; las viejas no se listan
     hvComo($this->vendedor)->get(route('panel.ventas.comprobante', $this->vieja))->assertForbidden();
 });
 
-test('en la ficha del cliente las ventas viejas no tienen enlace para el vendedor', function () {
-    $abribles = fn (User $u) => collect(hvComo($u)->get(route('panel.clientes.show', $this->cliente))->viewData('page')['props']['historial']['compras'])
-        ->mapWithKeys(fn ($c) => [$c['numero'] => $c['abrible']])->sortKeys()->all();
+test('desde la ficha del cliente el vendedor abre también sus ventas viejas, con un enlace firmado que vale solo para esa venta', function () {
+    $enlaces = fn (User $u) => collect(hvComo($u)->get(route('panel.clientes.show', $this->cliente))->viewData('page')['props']['historial']['compras'])
+        ->mapWithKeys(fn ($c) => [$c['numero'] => $c['enlace']])->all();
 
-    expect($abribles($this->vendedor))->toBe(['VT-900001' => true, 'VT-900002' => false])
-        ->and($abribles($this->socio))->toBe(['VT-900001' => true, 'VT-900002' => true]);
+    $vendedor = $enlaces($this->vendedor);
+    expect($vendedor['VT-900001'])->toBe(route('panel.ventas.show', $this->hoy, false))
+        ->and($vendedor['VT-900002'])->toContain('signature=')
+        ->and($enlaces($this->socio)['VT-900002'])->toBe(route('panel.ventas.show', $this->vieja, false));
+
+    hvComo($this->vendedor)->get($vendedor['VT-900002'])->assertOk();
+    // Sin la firma, o con la firma tocada para abrir otra venta, sigue cerrada; el comprobante y el listado no cambian.
+    hvComo($this->vendedor)->get(route('panel.ventas.show', $this->vieja))->assertForbidden();
+    $ajena = hvVenta('VT-900004', now(CuentaCorriente::ZONA)->subDays(30)->format('Y-m-d H:i:s'), 'pagada', 'Vidrio', null);
+    hvComo($this->vendedor)->get(str_replace('/ventas/'.$this->vieja->id, '/ventas/'.$ajena->id, $vendedor['VT-900002']))->assertForbidden();
+    hvComo($this->vendedor)->get(route('panel.ventas.comprobante', $this->vieja))->assertForbidden();
+    expect(hvNumeros(hvComo($this->vendedor)->get(route('panel.ventas.index'))))->toBe(['VT-900001', 'VT-900003']);
+
+    // Vencido, ya no abre.
+    $this->travel(13)->hours();
+    hvComo($this->vendedor)->get($vendedor['VT-900002'])->assertForbidden();
+});
+
+test('el origen de cada movimiento de cuenta corriente lleva a su venta', function () {
+    ClienteMovimiento::query()->forceCreate(['cliente_id' => $this->cliente->id, 'tipo' => 'cargo', 'signo' => -1, 'importe' => '1000.00',
+        'fecha' => now(), 'concepto' => 'Venta VT-900002', 'user_id' => $this->admin->id, 'origen_type' => 'venta', 'origen_id' => $this->vieja->id]);
+
+    $mov = hvComo($this->vendedor)->get(route('panel.clientes.show', $this->cliente))->viewData('page')['props']['movimientos']['data'][0];
+    expect($mov['origen_texto'])->toBe('Venta VT-900002')
+        ->and($mov['origen_enlace'])->toContain('signature=');
+    hvComo($this->vendedor)->get($mov['origen_enlace'])->assertOk();
 });
 
 test('solo socio y Programador tienen el historial completo', function () {

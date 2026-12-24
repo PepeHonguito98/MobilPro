@@ -91,7 +91,8 @@ export default function MenuTabla<V extends string>({
                             {textoNuevo}
                         </Link>
                     )}
-                    {acciones}
+                    {/* Al tocar una acción el menú se cierra (si abre un cuadro, no queda detrás). */}
+                    {acciones && <div onClick={() => setAbierto(false)}>{acciones}</div>}
 
                     {/* Vista */}
                     {vista && (

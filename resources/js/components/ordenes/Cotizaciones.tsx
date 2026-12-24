@@ -4,17 +4,19 @@
  * nueva que, al aprobarse, la reemplaza (y su cargo se revierte en la cuenta corriente).
  * Los totales que se ven al editar son orientativos: los calcula y guarda Laravel.
  */
-import { router, useForm } from '@inertiajs/react';
+import { router, useForm, usePage } from '@inertiajs/react';
 import type { FormEvent } from 'react';
 import { useState } from 'react';
 import { route } from 'ziggy-js';
 import { usePuede } from '@/lib/permisos';
 import { Campo, Modal, botonPrimario, botonSecundario, inputClase } from '@/components/clientes/ui';
 import AvisoMargen, { margenAlEscribir } from '@/components/finanzas/AvisoMargen';
+import { pedirleAClini } from '@/components/clini/ChatFlotante';
+import BuscadorProducto from '@/components/operaciones/BuscadorProducto';
 import { ErroresForm, Select, Tarjeta, areaClase } from '@/components/ordenes/comun';
 import { moneda } from '@/types/clientes';
 import { centavos, desdeCentavos, importeDesdeEntrada } from '@/types/operaciones';
-import type { Cotizacion, OpcionesOrden, OrdenDetalle } from '@/types/operaciones';
+import type { Cotizacion, OpcionesOrden, OrdenDetalle, ProductoOpcion } from '@/types/operaciones';
 import { soloImporte } from '@/lib/importe';
 
 const CLASE: Record<string, string> = {
@@ -33,7 +35,10 @@ export default function Cotizaciones({ orden, opciones, ahora, hoy, cerrada }: P
     const [decidiendo, setDecidiendo] = useState<Cotizacion | null>(null);
     const [error, setError] = useState<string | null>(null);
     // Etapa 16B: sin "ordenes.importes" Laravel no envía precios ni totales; se muestran conceptos y cantidades.
-    const verImportes = usePuede()('ordenes.importes');
+    const puede = usePuede();
+    const verImportes = puede('ordenes.importes');
+    // Clini ayuda a diagnosticar y cotizar: abre el chat con el pedido escrito (la persona lo manda y confirma la propuesta).
+    const conClini = puede('clini.usar') && !!(usePage().props as { clini_chat?: boolean }).clini_chat;
 
     const accion = (url: string, datos: Record<string, string> = {}, metodo: 'post' | 'patch' = 'post') =>
         router[metodo](url, datos, {
@@ -52,9 +57,20 @@ export default function Cotizaciones({ orden, opciones, ahora, hoy, cerrada }: P
             acciones={
                 !cerrada &&
                 !hayBorrador && (
-                    <button type="button" onClick={() => setEditando('nueva')} className={botonPrimario}>
-                        {hayAprobada ? '+ Cotización adicional' : '+ Nueva cotización'}
-                    </button>
+                    <div className="flex flex-wrap gap-2">
+                        {conClini && puede('cotizaciones.crear') && (
+                            <button
+                                type="button"
+                                onClick={() => pedirleAClini(`Ayudame a diagnosticar y cotizar la orden ${orden.numero}.`)}
+                                className={botonSecundario}
+                            >
+                                Pedirle a Clini
+                            </button>
+                        )}
+                        <button type="button" onClick={() => setEditando('nueva')} className={botonPrimario}>
+                            {hayAprobada ? '+ Cotización adicional' : '+ Nueva cotización'}
+                        </button>
+                    </div>
                 )
             }
         >
@@ -271,6 +287,26 @@ function EditorCotizacion({
                 !!cotizacion.observaciones),
     );
     const linea0 = data.lineas[0];
+    // Repuesto del inventario: completa el concepto con su nombre y su precio de venta. No mueve stock: la cotización sigue
+    // siendo texto e importe; el repuesto sale del stock recién cuando se usa en la orden.
+    const puedeBuscar = usePuede()('inventario.ver');
+    const [buscandoEn, setBuscandoEn] = useState<number | null>(null);
+    const [stockDe, setStockDe] = useState<Record<number, string>>({});
+    const elegirRepuesto = (i: number, p: ProductoOpcion) => {
+        setData(
+            'lineas',
+            data.lineas.map((l, j) =>
+                j === i ? { ...l, tipo: 'repuesto', descripcion: p.nombre.slice(0, 200), precio_unitario: p.precio ? aTexto(p.precio) : l.precio_unitario } : l,
+            ),
+        );
+        setStockDe({ ...stockDe, [i]: p.stock === null ? 'sin cargar' : String(p.stock) });
+        setBuscandoEn(null);
+    };
+    const sumarRepuesto = () => {
+        setCompleta(true);
+        setData('lineas', [...data.lineas, { tipo: 'repuesto', descripcion: '', cantidad: '1', precio_unitario: '' }]);
+        setBuscandoEn(data.lineas.length);
+    };
 
     const cambiar = (i: number, campo: keyof Linea, valor: string) =>
         setData(
@@ -336,9 +372,16 @@ function EditorCotizacion({
                                 className={inputClase}
                             />
                         </Campo>
-                        <button type="button" onClick={() => setCompleta(true)} className="text-sm font-medium text-brand-600 hover:underline">
-                            Opciones avanzadas (varios conceptos, descuento, seña, vencimiento)
-                        </button>
+                        <div className="flex flex-wrap gap-x-4 gap-y-1">
+                            <button type="button" onClick={() => setCompleta(true)} className="text-sm font-medium text-brand-600 hover:underline">
+                                Opciones avanzadas (varios conceptos, descuento, seña, vencimiento)
+                            </button>
+                            {puedeBuscar && (
+                                <button type="button" onClick={sumarRepuesto} className="text-sm font-medium text-brand-600 hover:underline">
+                                    Sumar un repuesto del inventario
+                                </button>
+                            )}
+                        </div>
                     </div>
                 )}
                 {completa && (
@@ -355,12 +398,14 @@ function EditorCotizacion({
                                         />
                                         <button
                                             type="button"
-                                            onClick={() =>
+                                            onClick={() => {
                                                 setData(
                                                     'lineas',
                                                     data.lineas.filter((_, j) => j !== i),
-                                                )
-                                            }
+                                                );
+                                                setStockDe({});
+                                                setBuscandoEn(null);
+                                            }}
                                             disabled={data.lineas.length === 1}
                                             className={botonSecundario}
                                             aria-label="Quitar concepto"
@@ -394,6 +439,27 @@ function EditorCotizacion({
                                             className={inputClase}
                                         />
                                     </div>
+                                    {puedeBuscar && l.tipo === 'repuesto' && (
+                                        <div className="space-y-1">
+                                            {buscandoEn === i ? (
+                                                <BuscadorProducto
+                                                    tipo="articulo"
+                                                    permitirSinStock
+                                                    placeholder="Buscar el repuesto en el inventario…"
+                                                    onElegir={(p) => elegirRepuesto(i, p)}
+                                                />
+                                            ) : (
+                                                <button type="button" onClick={() => setBuscandoEn(i)} className="text-xs font-medium text-brand-600 hover:underline">
+                                                    Buscar en el inventario
+                                                </button>
+                                            )}
+                                            {stockDe[i] !== undefined && (
+                                                <p className="text-xs text-gray-500">
+                                                    Stock: {stockDe[i]}. Cotizarlo no lo saca del stock: sale recién cuando se usa en la orden.
+                                                </p>
+                                            )}
+                                        </div>
+                                    )}
                                     {['descripcion', 'cantidad', 'precio_unitario', 'tipo'].map(
                                         (c) =>
                                             err[`lineas.${i}.${c}`] && (

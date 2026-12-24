@@ -94,6 +94,14 @@ function TarjetaPropuesta({ propuesta, alCambiar }: { propuesta: Propuesta; alCa
     );
 }
 
+/** Evento para abrir el chat con un pedido ya escrito (lo manda la persona, después de revisarlo). */
+const EVENTO_PEDIR = 'mobilpro:clini-pedir';
+
+/** Abre el chat de Clini con el texto escrito en el campo, sin mandarlo. */
+export function pedirleAClini(texto: string): void {
+    window.dispatchEvent(new CustomEvent<string>(EVENTO_PEDIR, { detail: texto }));
+}
+
 export default function ChatFlotante() {
     const [abierto, setAbierto] = useState(() => typeof window !== 'undefined' && window.localStorage.getItem(CLAVE_ABIERTO) === '1');
     const [grande, setGrande] = useState(() => typeof window !== 'undefined' && window.localStorage.getItem(CLAVE_GRANDE) === '1');
@@ -128,6 +136,15 @@ export default function ChatFlotante() {
     }, [grande]);
 
     useEffect(() => {
+        const alPedir = (e: Event) => {
+            setAbierto(true);
+            setTexto((e as CustomEvent<string>).detail);
+        };
+        window.addEventListener(EVENTO_PEDIR, alPedir);
+        return () => window.removeEventListener(EVENTO_PEDIR, alPedir);
+    }, []);
+
+    useEffect(() => {
         lista.current?.scrollTo({ top: lista.current.scrollHeight });
     }, [mensajes, enviando, abierto]);
 
@@ -148,18 +165,23 @@ export default function ChatFlotante() {
         // El mensaje se ve al instante; la respuesta lo reemplaza por el guardado.
         const provisorio: Mensaje = { id: -Date.now(), rol: 'usuario', texto: texto.trim() || '(adjuntos)', adjuntos: archivos.map((a) => a.name), servicio: null, hora: null };
         setMensajes((m) => [...m, provisorio]);
+        // El campo se vacía al mandar; si el envío falla, lo escrito y los adjuntos vuelven para no perderlos.
+        const escrito = texto;
+        const adjuntos = archivos;
+        setTexto('');
+        setArchivos([]);
         const r = await pedir<{ conversacion: Conversacion; mensajes: Mensaje[]; cupo: { hoy: number; limite: number } }>(route('panel.clini.chat.enviar'), 'POST', datos);
         setEnviando(false);
         if (!r.ok) {
             setMensajes((m) => m.filter((x) => x.id !== provisorio.id));
+            setTexto((actual) => (actual === '' ? escrito : actual));
+            setArchivos((actuales) => (actuales.length === 0 ? adjuntos : actuales));
             setError(Object.values(r.datos.errors ?? {})[0]?.[0] ?? r.datos.message ?? 'No se pudo mandar el mensaje.');
             return;
         }
         setMensajes((m) => [...m.filter((x) => x.id !== provisorio.id), ...r.datos.mensajes]);
         setConversacion(r.datos.conversacion);
         setEstado((s) => (s ? { ...s, cupo: r.datos.cupo } : s));
-        setTexto('');
-        setArchivos([]);
         setDatosClientes(false);
     };
 

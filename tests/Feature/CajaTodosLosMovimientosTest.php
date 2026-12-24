@@ -444,3 +444,21 @@ test('una jornada completa: lo contado en el cajón coincide con el cierre y con
     ctmPost('panel.caja_dia.apertura', [], ['cuentas' => ctmConteo()], $this->vendedor);
     ctmQueda(number_format($cajon, 2, '.', ''), '140000.00');
 });
+
+test('el pago desde la ficha del cliente entra en la cuenta elegida; una cuenta de otro medio se rechaza', function () {
+    $otroBanco = Cuentas::crearCuenta(['nombre' => 'Banco Dos', 'tipo' => 'banco'], $this->admin);
+    ctmCuentaCorriente('cargo', '8000');
+
+    ctmCuentaCorriente('pago', '5000', ['medio' => 'transferencia', 'cuenta_financiera_id' => $otroBanco->id]);
+    expect(CajaMovimiento::query()->where('tipo', 'cobro_cuenta')->sole()->cuenta_financiera_id)->toBe($otroBanco->id);
+
+    // Sin elegir: la cuenta por defecto del medio, como siempre.
+    ctmCuentaCorriente('pago', '1000', ['medio' => 'transferencia']);
+    expect(CajaMovimiento::query()->where('tipo', 'cobro_cuenta')->latest('id')->first()->cuenta_financiera_id)->toBe($this->banco->id);
+
+    ctmComo($this->admin)->post(route('panel.clientes.movimientos.store', $this->cliente), ['tipo' => 'pago', 'importe' => '1000', 'concepto' => 'Pago',
+        'fecha' => now(CuentaCorriente::ZONA)->format('Y-m-d\TH:i'), 'medio' => 'efectivo', 'cuenta_financiera_id' => $otroBanco->id])
+        ->assertSessionHasErrors('cuenta_financiera_id');
+    expect(CajaMovimiento::query()->where('tipo', 'cobro_cuenta')->count())->toBe(2);
+    ctmConsistente();
+});

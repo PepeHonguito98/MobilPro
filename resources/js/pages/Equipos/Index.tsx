@@ -48,6 +48,8 @@ type Filtros = {
     estado: '' | 'disponible' | 'bajo' | 'sin_stock' | 'sin_cargar';
     condicion: '' | 'nuevo' | 'usado' | 'sin_dato';
     revision: '' | '1';
+    /** Id del proveedor ('' = todos). */
+    proveedor?: string;
     orden: 'marca' | 'modelo' | 'precio' | 'stock';
     dir: 'asc' | 'desc';
     por_pagina: number;
@@ -59,6 +61,8 @@ type Props = {
     /** Marcas con equipos a la venta y cuántos tiene cada una. */
     marcas: (MarcaOpcion & { cantidad: number })[];
     clasificaciones?: Clasificacion[];
+    /** Proveedores con equipos cargados, para filtrar (vacío sin la migración). */
+    proveedores?: { id: number; nombre: string }[];
     pendientes: { sin_stock_cargado: number; a_revisar: number };
     preferencias: {
         vista: VistaDispositivos;
@@ -98,7 +102,7 @@ const ORDENES: { valor: string; texto: string }[] = [
 
 const sinDato = <span className="text-gray-400">—</span>;
 
-export default function Index({ equipos, filtros, marcas, clasificaciones = [], pendientes, preferencias, puede_valores = false }: Props) {
+export default function Index({ equipos, filtros, marcas, clasificaciones = [], proveedores = [], pendientes, preferencias, puede_valores = false }: Props) {
     const { url, props } = usePage();
     const puede = usePuede();
     const puedeEditar = puede('equipos.editar');
@@ -138,7 +142,7 @@ export default function Index({ equipos, filtros, marcas, clasificaciones = [], 
 
     // Panel de filtros: empieza cerrado; abrirlo o cerrarlo no cambia los filtros.
     // La marca no cuenta: se elige en la barra de marcas, siempre visible.
-    const filtrosActivos = [filtros.estado, filtros.condicion, filtros.revision].filter((v) => v !== '').length;
+    const filtrosActivos = [filtros.estado, filtros.condicion, filtros.revision, filtros.proveedor ?? ''].filter((v) => v !== '').length;
     const marcaActiva = marcas.find((m) => String(m.id) === filtros.marca) ?? null;
     const totalEquipos = marcas.reduce((t, m) => t + m.cantidad, 0);
 
@@ -181,6 +185,7 @@ export default function Index({ equipos, filtros, marcas, clasificaciones = [], 
         destacado: verPrecios ? precioEquipo(e.precio) : undefined,
         datos: [
             { etiqueta: 'Stock', valor: e.stock ?? 'Sin cargar' },
+            ...(e.proveedor ? [{ etiqueta: 'Proveedor', valor: e.proveedor }] : []),
             ...(e.ram_gb ? [{ etiqueta: 'RAM', valor: `${e.ram_gb} GB` }] : []),
             ...(e.almacenamiento_gb ? [{ etiqueta: 'Almacenamiento', valor: capacidad(e.almacenamiento_gb) }] : []),
             ...(e.bateria !== null ? [{ etiqueta: 'Batería', valor: `${e.bateria} %` }] : []),
@@ -367,7 +372,7 @@ export default function Index({ equipos, filtros, marcas, clasificaciones = [], 
                     {/* Búsqueda (siempre visible) y panel de filtros */}
                     <FiltrosPanel
                         activos={filtrosActivos}
-                        onLimpiar={() => aplicar({ estado: '', condicion: '', revision: '' })}
+                        onLimpiar={() => aplicar({ estado: '', condicion: '', revision: '', proveedor: '' })}
                         buscador={
                             <input
                                 type="search"
@@ -412,6 +417,21 @@ export default function Index({ equipos, filtros, marcas, clasificaciones = [], 
                                 <option value="">Todos</option>
                                 <option value="1">Solo a revisar</option>
                             </select>
+                            {proveedores.length > 0 && (
+                                <select
+                                    value={filtros.proveedor ?? ''}
+                                    aria-label="Filtrar por proveedor"
+                                    onChange={(e) => aplicar({ proveedor: e.target.value })}
+                                    className={inputFiltro}
+                                >
+                                    <option value="">Todos los proveedores</option>
+                                    {proveedores.map((p) => (
+                                        <option key={p.id} value={String(p.id)}>
+                                            {p.nombre}
+                                        </option>
+                                    ))}
+                                </select>
+                            )}
                             <select
                                 value={`${filtros.orden}:${filtros.dir}`}
                                 aria-label="Ordenar"

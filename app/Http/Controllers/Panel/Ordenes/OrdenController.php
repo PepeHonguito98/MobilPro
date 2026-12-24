@@ -100,7 +100,9 @@ class OrdenController extends Controller
             ->paginate(24)
             ->withQueryString();
         $totales = $importes ? CuentaCorriente::totalesDeOrigenes($ordenes->getCollection()) : [];
-        $ordenes = $ordenes->through(fn (OrdenReparacion $o) => FichaOrden::fila($o, $importes, $totales[$o->id] ?? null, $request->user()));
+        $estrellas = Estrellas::deOrdenes($ordenes->getCollection()->pluck('id')->all());
+        $ordenes = $ordenes->through(fn (OrdenReparacion $o) => FichaOrden::fila($o, $importes, $totales[$o->id] ?? null, $request->user())
+            + ['estrellas' => Estrellas::paraMostrar($o, $estrellas)]);
 
         $porEstado = OrdenReparacion::query()->selectRaw('estado, COUNT(*) AS cantidad')->groupBy('estado')->pluck('cantidad', 'estado');
 

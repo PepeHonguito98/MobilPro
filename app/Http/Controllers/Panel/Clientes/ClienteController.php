@@ -17,6 +17,7 @@ use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\HistorialCliente;
 use App\Support\Esquema\AvisosIngreso as AvisosIngresoEsquema;
 use App\Support\Permisos\VistaPreviaRol;
+use App\Support\Tesoreria\Cuentas;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Attributes\Controllers\Middleware;
@@ -150,11 +151,14 @@ class ClienteController extends Controller
             'cuenta' => VistaPreviaRol::muestra($request->user(), 'cuentas.ver') ? CuentaCorriente::resumenDe($cliente) : null,
             // Billetera: dinero a favor para pagar, con lo pendiente y las señas aparte.
             'billetera' => VistaPreviaRol::muestra($request->user(), 'cuentas.ver') ? Billetera::de($cliente->id) : null,
-            'movimientos' => VistaPreviaRol::muestra($request->user(), 'cuentas.ver') ? CuentaCorriente::historial($cliente, $filtros) : null,
+            'movimientos' => VistaPreviaRol::muestra($request->user(), 'cuentas.ver')
+                ? HistorialCliente::enlazarOrigenes(CuentaCorriente::historial($cliente, $filtros), $cliente, $request->user()) : null,
             'filtros' => $filtros,
             'ahora' => now(CuentaCorriente::ZONA)->format('Y-m-d\TH:i'),
             // Etapa 17A: medios de pago para cobros y devoluciones de dinero en cuenta corriente.
             'medios_pago' => collect(MedioPago::opciones())->map(fn ($texto, $valor) => ['valor' => $valor, 'texto' => $texto])->values(),
+            // Cuenta en la que entra un pago o de la que sale una devolución (vacío = la cuenta por defecto del medio).
+            'cuentas_cobro' => VistaPreviaRol::muestra($request->user(), 'cuentas.ver') ? Cuentas::paraCobro() : [],
             'opciones' => self::opciones(),
             // Etapa 22: pestañas Órdenes, Compras, Pagos y Devoluciones (cada una según su permiso).
             'historial' => HistorialCliente::paraMostrar($cliente, $request->user()),

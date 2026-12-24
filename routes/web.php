@@ -228,6 +228,7 @@ Route::get('/panel/inventario/{articulo}/eliminar', [ArticuloInventarioControlle
 Route::delete('/panel/inventario/{articulo}', [ArticuloInventarioController::class, 'destroy'])->whereNumber('articulo')->can('inventario.eliminar')->name('panel.inventario.destroy');
 // Faltantes para pedir al proveedor.
 Route::get('/panel/faltantes', [FaltanteController::class, 'index'])->can('inventario.ver')->name('panel.faltantes');
+Route::get('/panel/faltantes/exportar', [FaltanteController::class, 'exportar'])->can('inventario.ver')->name('panel.faltantes.exportar');
 Route::post('/panel/faltantes', [FaltanteController::class, 'store'])->can('inventario.ver')->name('panel.faltantes.store');
 // D2: repuestos devueltos al proveedor por garantía (apartar sale del stock); los gestiona quien gestiona faltantes.
 Route::post('/panel/garantias-proveedor', [GarantiaProveedorController::class, 'store'])->can('faltantes.gestionar')->name('panel.garantias_proveedor.store');
@@ -266,6 +267,9 @@ Route::get('/panel/equipos/nuevo', [EquipoVentaController::class, 'create'])->ca
 Route::post('/panel/equipos', [EquipoVentaController::class, 'store'])->can('equipos.editar')->name('panel.equipos.store');
 Route::get('/panel/equipos/{equipo}/editar', [EquipoVentaController::class, 'edit'])->can('equipos.editar')->name('panel.equipos.edit');
 Route::put('/panel/equipos/{equipo}', [EquipoVentaController::class, 'update'])->can('equipos.editar')->name('panel.equipos.update');
+// Proveedor de cada equipo: buscar y alta rápida desde el formulario (quien carga equipos).
+Route::get('/panel/equipos/proveedores', [ProveedorRapidoController::class, 'buscar'])->can('equipos.editar')->name('panel.equipos.proveedores');
+Route::post('/panel/equipos/proveedores', [ProveedorRapidoController::class, 'crear'])->can('equipos.editar')->name('panel.equipos.proveedor_nuevo');
 Route::patch('/panel/equipos/{equipo}/valores', [EquipoVentaController::class, 'valores'])->whereNumber('equipo')->can('inventario.valores')->name('panel.equipos.valores');
 
 // Catálogo de dispositivos
@@ -284,6 +288,8 @@ Route::get('/panel/proveedores', [ProveedorController::class, 'index'])->can('pr
 Route::post('/panel/proveedores', [ProveedorController::class, 'store'])->can('proveedores.editar')->name('panel.proveedores.store');
 Route::put('/panel/proveedores/{proveedor}', [ProveedorController::class, 'update'])->can('proveedores.editar')->name('panel.proveedores.update');
 Route::patch('/panel/proveedores/{proveedor}/activo', [ProveedorController::class, 'toggle'])->can('proveedores.editar')->name('panel.proveedores.toggle');
+// Modo edición del listado (como una planilla): un campo por vez, en JSON.
+Route::patch('/panel/proveedores/{proveedor}/campo', [ProveedorController::class, 'campo'])->can('proveedores.editar')->name('panel.proveedores.campo');
 // Moneda del proveedor (peso o una divisa) y gastos en porcentaje que se suman al costo de sus artículos.
 Route::put('/panel/proveedores/{proveedor}/costos', [ProveedorController::class, 'costos'])->can('proveedores.editar')->name('panel.proveedores.costos');
 // Ficha del proveedor: datos, contactos, dirección, artículos y (con finanzas) su cuenta.
@@ -661,6 +667,7 @@ Route::get('/panel/analisis', [AnalisisController::class, 'index'])->can('analis
 Route::get('/panel/rendimiento', [RendimientoController::class, 'index'])->can('analisis.ver')->name('panel.rendimiento');
 // Estadísticas del equipo: todo usuario con rol (el controlador lo exige); importes solo con analisis.ver.
 Route::get('/panel/estadisticas-equipo', [EquipoController::class, 'index'])->name('panel.estadisticas.equipo');
+Route::get('/panel/estadisticas-equipo/detalle', [EquipoController::class, 'detalle'])->middleware('throttle:120,1')->name('panel.estadisticas.equipo.detalle');
 
 // Etapa 19: finanzas y contabilidad de gestión (las reglas y permisos se aplican aquí y en los servicios).
 Route::get('/panel/finanzas/caja', [CajaController::class, 'index'])->can('finanzas.ver')->name('panel.finanzas.caja');

@@ -373,3 +373,31 @@ test('sin la migración aplicada, las órdenes y el inventario siguen funcionand
     mjPost($this->admin, 'panel.ordenes.pausar', $o, ['motivo' => 'otro'])->assertSessionHasErrors();
     MejorasOrdenes::olvidar();
 });
+
+// ------------------------------------------------------------------ Mis órdenes en el Panel de inicio
+
+test('«Mis órdenes» del inicio separa las tomadas de las asignadas y aparta las pausadas y las listas', function () {
+    $tomada = mjTomada();
+    $pausada = mjTomada();
+    mjPost($this->tecnico, 'panel.ordenes.pausar', $pausada, ['motivo' => 'desbloqueo'])->assertSessionHasNoErrors();
+    $asignada = e17Orden($this->vendedor);
+    mjComo($this->socio)->patch(route('panel.ordenes.datos', $asignada), ['tecnico_id' => $this->tecnico->id])->assertSessionHasNoErrors();
+    $lista = mjTomada();
+    OrdenReparacion::whereKey($lista->id)->update(['estado' => 'listo_para_retirar']);
+    $ajena = e17Orden($this->vendedor);
+    mjPost($this->tecnico2, 'panel.ordenes.tomar', $ajena)->assertSessionHasNoErrors();
+
+    $mis = TableroTaller::misPendientes($this->tecnico->fresh());
+    $origen = collect($mis['pendientes'])->pluck('origen', 'id');
+
+    expect($origen->all())->toEqual([$tomada->id => 'tomar', $asignada->id => 'asignar'])
+        ->and(array_column($mis['en_pausa'], 'id'))->toBe([$pausada->id])
+        ->and(array_column($mis['listas'], 'id'))->toBe([$lista->id])
+        ->and($mis['cantidades'])->toMatchArray(['tomadas' => 1, 'asignadas' => 1, 'todas' => 2, 'en_pausa' => 1, 'listas' => 1]);
+
+    mjComo($this->tecnico)->get(route('panel'))->assertOk()
+        ->assertInertia(fn ($p) => $p->where('panel.bloques.a_cargo.mis.cantidades.tomadas', 1)->has('panel.bloques.a_cargo.mis.en_pausa', 1));
+    // Quien no toma órdenes (vendedor) sigue viendo el bloque de siempre.
+    mjComo($this->vendedor)->get(route('panel'))->assertOk()
+        ->assertInertia(fn ($p) => $p->missing('panel.bloques.a_cargo.mis.pendientes'));
+});

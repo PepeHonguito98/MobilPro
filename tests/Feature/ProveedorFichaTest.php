@@ -136,3 +136,44 @@ test('categoría Local o Importador; el listado muestra número, ubicación y ca
     expect($nombres(['locales' => 1, 'q' => 'PROV']))->toBe([$local->nombre])
         ->and($nombres(['q' => 'PROV']))->toContain('PROV A');
 });
+
+test('en la ficha del proveedor cada artículo lleva a su ficha o, sin permiso para editarla, al inventario buscándolo', function () {
+    pfComo($this->admin)->get(route('panel.proveedores.show', $this->proveedor))
+        ->assertInertia(fn (Assert $p) => $p->where('articulos.0.enlace', route('panel.inventario.edit', $this->modulo->id, false)));
+    pfComo($this->socio)->get(route('panel.proveedores.show', $this->proveedor))
+        ->assertInertia(fn (Assert $p) => $p->where('articulos.0.enlace', route('panel.inventario', ['buscar' => 'A10'], false)));
+});
+
+// ------------------------------------------------------------------ Listado: filtros, agrupación y modo edición
+
+test('el listado filtra por categoría, estado, artículos y localidad, y agrupa con la cantidad de cada grupo', function () {
+    Proveedor::create(['nombre' => 'IMPO B', 'activo' => true, 'categoria' => 'importador', 'localidad' => 'Córdoba']);
+    Proveedor::create(['nombre' => 'LOCAL C', 'activo' => false, 'categoria' => 'local', 'localidad' => 'Rosario']);
+    $this->proveedor->update(['categoria' => 'local', 'localidad' => 'Rosario']);
+    $nombres = fn (array $q) => collect(pfComo($this->admin)->get(route('panel.proveedores.index', $q))->assertOk()
+        ->viewData('page')['props']['proveedores']['data'])->pluck('nombre')->all();
+
+    expect($nombres(['categoria' => 'importador']))->toBe(['IMPO B'])
+        ->and($nombres(['estado' => 'inactivo']))->toBe(['LOCAL C'])
+        ->and($nombres(['articulos' => 'con']))->toBe(['PROV A'])
+        ->and($nombres(['articulos' => 'sin', 'localidad' => 'Rosario']))->toBe(['LOCAL C']);
+
+    pfComo($this->admin)->get(route('panel.proveedores.index', ['agrupar' => 'localidad']))->assertOk()
+        ->assertInertia(fn (Assert $p) => $p->where('grupos.Córdoba', 1)->where('grupos.Rosario', 2)
+            ->where('proveedores.data.0.nombre', 'IMPO B')->where('localidades', ['Córdoba', 'Rosario']));
+});
+
+test('el modo edición guarda un campo por vez con las mismas reglas y solo con proveedores.editar', function () {
+    Proveedor::create(['nombre' => 'OTRO', 'activo' => true]);
+    $campo = fn (User $u, string $campo, mixed $valor) => pfComo($u)->patchJson(route('panel.proveedores.campo', $this->proveedor), ['campo' => $campo, 'valor' => $valor]);
+
+    $campo($this->admin, 'nombre', '  prov   nuevo ')->assertOk()->assertJsonPath('fila.nombre', 'PROV NUEVO');
+    $campo($this->admin, 'nombre', 'otro')->assertUnprocessable()->assertJsonValidationErrors('valor');
+    $campo($this->admin, 'localidad', ' Mendoza ')->assertOk()->assertJsonPath('fila.localidad', 'Mendoza');
+    $campo($this->admin, 'categoria', 'importador')->assertOk()->assertJsonPath('fila.categoria', 'importador');
+    $campo($this->admin, 'categoria', 'mayorista')->assertUnprocessable();
+    $campo($this->admin, 'activo', '0')->assertUnprocessable()->assertJsonValidationErrors('campo');
+    $campo($this->socio, 'localidad', 'Salta')->assertForbidden();
+
+    expect($this->proveedor->fresh())->nombre->toBe('PROV NUEVO')->localidad->toBe('Mendoza')->categoria->toBe('importador');
+});

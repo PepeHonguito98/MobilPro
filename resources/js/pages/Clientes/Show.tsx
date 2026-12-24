@@ -19,6 +19,7 @@ import type { PendienteBilletera } from '@/components/clientes/ModalPagoBilleter
 import ModalContacto from '@/components/clientes/ModalContacto';
 import ModalMovimiento from '@/components/clientes/ModalMovimiento';
 import type { TipoManual } from '@/components/clientes/ModalMovimiento';
+import type { CuentaCobro } from '@/types/finanzas';
 import ModalReversion from '@/components/clientes/ModalReversion';
 import { AvisoExito, Dato, ModalConfirmar, botonPrimario, botonSecundario, inputClase } from '@/components/clientes/ui';
 import PestanasCliente from '@/components/clientes/HistorialComercial';
@@ -58,6 +59,7 @@ type Props = {
     ahora: string;
     opciones: Opciones;
     medios_pago: { valor: string; texto: string }[];
+    cuentas_cobro?: CuentaCobro[];
     /** Etapa 22: pestañas Órdenes, Compras, Pagos y Devoluciones (null las que el usuario no puede ver). */
     historial?: HistorialCliente;
     /** K1: avisos de nuevo ingreso (null sin la migración). */
@@ -97,6 +99,7 @@ export default function Show({
     ahora,
     opciones,
     medios_pago,
+    cuentas_cobro = [],
     historial,
     avisos_ingreso = null,
 }: Props) {
@@ -555,7 +558,16 @@ export default function Show({
                                                     )}
                                                     <p className="text-[11px] text-gray-400">
                                                         Registrado por {m.usuario ?? '—'} el {m.registrado}
-                                                        {m.origen && ` · Origen: ${m.origen}`}
+                                                        {m.origen_texto && m.origen_enlace ? (
+                                                            <>
+                                                                {' · Origen: '}
+                                                                <Link href={m.origen_enlace} className="font-medium text-brand-600 hover:underline">
+                                                                    {m.origen_texto}
+                                                                </Link>
+                                                            </>
+                                                        ) : (
+                                                            m.origen && ` · Origen: ${m.origen}`
+                                                        )}
                                                     </p>
                                                     {activo && m.puede_revertir && puede('cuentas.anular') && (
                                                         <button
@@ -655,6 +667,7 @@ export default function Show({
                     ahora={ahora}
                     cuenta={cuenta}
                     medios={medios_pago}
+                    cuentas={cuentas_cobro}
                     onClose={() => setMovimientoNuevo(null)}
                 />
             )}

@@ -163,6 +163,12 @@ final class AvisosIngreso
             'cliente' => $a->cliente ? ['id' => $a->cliente->id, 'nombre' => $a->cliente->nombreCompleto()] : null,
             'tipo' => $a->tipo,
             'espera' => self::queEspera($a),
+            // Lleva al inventario o a los equipos buscando lo que espera (se muestra con el permiso de cada listado).
+            'espera_enlace' => match (true) {
+                $a->tipo === 'articulo' && $a->articulo !== null => route('panel.inventario', ['buscar' => $a->articulo->modelo], false),
+                $a->tipo === 'equipo' && $a->dispositivo !== null => route('panel.equipos.index', ['buscar' => $a->dispositivo->modelo], false),
+                default => null,
+            },
             'nota' => $a->nota,
             'estado' => $a->estado,
             'estado_texto' => AvisoIngreso::ESTADOS[$a->estado] ?? $a->estado,

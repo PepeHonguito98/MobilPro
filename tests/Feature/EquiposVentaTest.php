@@ -10,6 +10,7 @@ use App\Models\Dispositivo;
 use App\Models\DispositivoCodigo;
 use App\Models\EquipoVenta;
 use App\Models\Marca;
+use App\Models\Proveedor;
 use App\Models\User;
 use App\Support\Catalogo\Csv;
 use App\Support\Catalogo\VerificadorRespaldo;
@@ -313,4 +314,36 @@ test('la resolución de modelos vincula solo si id y nombre coinciden, y deja lo
     // Un id que no corresponde al nombre declarado se rechaza (no se vincula a ciegas).
     $resoluciones[0]['modelo_catalogo'] = 'Otro modelo';
     expect(fn () => (new ImportadorEquipos)->planificar($filas, $resoluciones))->toThrow(RuntimeException::class);
+});
+
+test('el equipo guarda su proveedor: se elige al cargarlo, se ve en el listado y se filtra por él', function () {
+    $prov = Proveedor::create(['nombre' => 'IMPORTADORA SUR', 'activo' => true]);
+    $d = dispositivoEquipo('Samsung', 'Galaxy A15');
+
+    $this->actingAs($this->user)->post(route('panel.equipos.store'), ['dispositivo_id' => $d->id, 'stock' => 2, 'proveedor_id' => $prov->id])
+        ->assertSessionHasNoErrors();
+    $conProveedor = EquipoVenta::query()->latest('id')->firstOrFail();
+    expect($conProveedor->proveedor_id)->toBe($prov->id);
+    $sinProveedor = equipo($d, ['stock' => 1, 'almacenamiento_gb' => 64]);
+
+    $this->actingAs($this->user)->get(route('panel.equipos.edit', $conProveedor))
+        ->assertInertia(fn (Assert $p) => $p->where('equipo.proveedor', ['id' => $prov->id, 'nombre' => 'IMPORTADORA SUR'])->where('con_proveedor', true));
+
+    $filas = collect(filasEquipos($this, ['proveedor' => $prov->id]));
+    expect($filas->pluck('id')->all())->toBe([$conProveedor->id])->and($filas[0]['proveedor'])->toBe('IMPORTADORA SUR')
+        ->and(collect(filasEquipos($this))->pluck('id')->all())->toContain($sinProveedor->id);
+
+    // Quitarlo deja el equipo sin proveedor; uno que no existe no se acepta.
+    $this->actingAs($this->user)->put(route('panel.equipos.update', $conProveedor), ['dispositivo_id' => $d->id, 'proveedor_id' => 999999])
+        ->assertSessionHasErrors('proveedor_id');
+    $this->actingAs($this->user)->put(route('panel.equipos.update', $conProveedor), ['dispositivo_id' => $d->id, 'proveedor_id' => ''])
+        ->assertSessionHasNoErrors();
+    expect($conProveedor->fresh()->proveedor_id)->toBeNull();
+});
+
+test('buscar y dar de alta proveedores desde el formulario de equipos es de quien carga equipos', function () {
+    $this->sinRolImplicito();
+    $vendedor = e17Usuario('vendedor');
+    $this->actingAs($vendedor)->getJson(route('panel.equipos.proveedores', ['q' => 'imp']))->assertForbidden();
+    $this->actingAs($vendedor)->postJson(route('panel.equipos.proveedor_nuevo'), ['nombre' => 'NUEVO'])->assertForbidden();
 });

@@ -22,6 +22,12 @@ beforeEach(function () {
     $this->capital = CuentaContable::where('codigo', '3.1.01')->firstOrFail();
 });
 
+// La fecha de inicio queda en memoria (Contabilidad::fechaInicio): sin borrarla, la prueba que sigue en el mismo proceso la vería.
+afterEach(function () {
+    Contabilidad::olvidarCuentas();
+    Contabilidad::olvidarInicio();
+});
+
 test('sin fecha de inicio no hay apertura', function () {
     expect(fn () => Apertura::registrar([['cuenta_financiera_id' => $this->banco->id, 'importe' => '1000']], [['cuenta_id' => $this->capital->id, 'haber' => '1000']], null, $this->admin))
         ->toThrow(ValidationException::class);

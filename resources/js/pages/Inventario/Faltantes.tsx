@@ -8,7 +8,7 @@
  * - Pedido, recibido y descartado son solo marcas: no suman stock ni cargan deuda (eso se hace en la compra).
  */
 import { Link, router, useForm, usePage } from '@inertiajs/react';
-import { Check, Copy, MessageCircle, Plus, Trash2 } from 'lucide-react';
+import { Check, Copy, FileSpreadsheet, MessageCircle, Plus, Printer, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { route } from 'ziggy-js';
 import {
@@ -127,13 +127,32 @@ export default function Faltantes({
                     no suma stock: eso se hace al cargar la compra.
                 </p>
                 {disponible && (
-                    <button
-                        type="button"
-                        onClick={() => setAgregando(true)}
-                        className={botonPrimario}
-                    >
-                        <Plus className="size-4" aria-hidden /> Agregar faltante
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                        {/* El pedido (lo que se ve con el filtro elegido) para imprimir, guardar como PDF o abrir en Excel. */}
+                        <a
+                            href={route('panel.faltantes.exportar', { formato: 'imprimir', ...(filtro ? { proveedor: filtro } : {}) })}
+                            target="_blank"
+                            rel="noopener"
+                            className={botonSecundario}
+                            title="El pedido, para imprimir o guardar como PDF"
+                        >
+                            <Printer className="size-4" aria-hidden="true" /> Imprimir / PDF
+                        </a>
+                        <a
+                            href={route('panel.faltantes.exportar', { formato: 'csv', ...(filtro ? { proveedor: filtro } : {}) })}
+                            className={botonSecundario}
+                            title="El pedido, para abrir en Excel"
+                        >
+                            <FileSpreadsheet className="size-4" aria-hidden="true" /> Excel
+                        </a>
+                        <button
+                            type="button"
+                            onClick={() => setAgregando(true)}
+                            className={botonPrimario}
+                        >
+                            <Plus className="size-4" aria-hidden /> Agregar faltante
+                        </button>
+                    </div>
                 )}
             </div>
 

@@ -90,12 +90,12 @@ class TableroController extends Controller
             $mias = $esTecnico ? TableroTaller::misOrdenes($usuario) : ['recibidas' => TableroTaller::recibidasPor($usuario)->all()];
             if (! $esTecnico) {
                 // Quien recibe equipos también puede tomarlos (asistente): los que tiene a su nombre.
-                $mias['a_cargo'] = TableroTaller::consulta()->where('tecnico_id', $usuario->id)
-                    ->limit(TableroTaller::LIMITE)->get()->map(fn (OrdenReparacion $o) => TableroTaller::tarjeta($o, $usuario))->all();
+                $mias['a_cargo'] = TableroTaller::conEstrellas(TableroTaller::consulta()->where('tecnico_id', $usuario->id)
+                    ->limit(TableroTaller::LIMITE)->get()->map(fn (OrdenReparacion $o) => TableroTaller::tarjeta($o, $usuario))->all());
             }
-            $mias['supervisadas'] = TableroTaller::consulta()->where('responsable_id', $usuario->id)
+            $mias['supervisadas'] = TableroTaller::conEstrellas(TableroTaller::consulta()->where('responsable_id', $usuario->id)
                 ->where(fn ($q) => $q->whereNull('tecnico_id')->orWhere('tecnico_id', '!=', $usuario->id))
-                ->limit(TableroTaller::LIMITE)->get()->map(fn (OrdenReparacion $o) => TableroTaller::tarjeta($o, $usuario))->all();
+                ->limit(TableroTaller::LIMITE)->get()->map(fn (OrdenReparacion $o) => TableroTaller::tarjeta($o, $usuario))->all());
         } else {
             // Etapa 21.4: «De otros» = órdenes del taller que ya tienen otro responsable.
             $q = match ($vista) {
@@ -106,8 +106,8 @@ class TableroController extends Controller
             };
             $filas = $q->limit(TableroTaller::LIMITE + 1)->get();
             $motivos = $vista === 'intervencion' ? TableroTaller::motivosIntervencion($filas->pluck('id')->all()) : [];
-            $tarjetas = $filas->map(fn (OrdenReparacion $o) => TableroTaller::tarjeta($o, $usuario)
-                + ($vista === 'intervencion' ? ['motivos' => array_values(array_filter([...($motivos[$o->id] ?? []), $o->atrasada() ? 'Atrasada' : null]))] : []))->all();
+            $tarjetas = TableroTaller::conEstrellas($filas->map(fn (OrdenReparacion $o) => TableroTaller::tarjeta($o, $usuario)
+                + ($vista === 'intervencion' ? ['motivos' => array_values(array_filter([...($motivos[$o->id] ?? []), $o->atrasada() ? 'Atrasada' : null]))] : []))->all());
         }
         $recortado = count($tarjetas) > TableroTaller::LIMITE;
 

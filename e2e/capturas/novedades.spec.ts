@@ -162,7 +162,8 @@ test('capturas de la novedad «Recuento de stock en equipo»', async ({ sesion }
         await page.goto('/panel/inventario?orden=caja&dir=asc');
         // Solo si la DEMO no tiene otro recuento abierto (no se cierra uno ajeno).
         await expect(page.getByText(/Recuento de .* en curso/)).toHaveCount(0);
-        await page.getByRole('button', { name: 'Recuento', exact: true }).click();
+        await page.getByRole('button', { name: 'Acciones y configuración' }).click();
+        await page.getByRole('button', { name: 'Recuento de stock' }).click();
         await page.getByRole('button', { name: 'Iniciar recuento' }).click();
         await expect(page.getByText('Recuento de todo el inventario en curso')).toBeVisible();
         abierto = true;
@@ -1074,6 +1075,245 @@ test('capturas de la novedad «Stock por proveedor en la ficha»', async ({ sesi
         const total = await page.getByText('Stock (suma de los proveedores)').boundingBox();
         const abajo = await grupo.boundingBox();
         await page.screenshot({ path: `${carpeta}/1.png`, clip: { x: abajo!.x - 16, y: total!.y - 16, width: abajo!.width + 32, height: abajo!.y + abajo!.height - total!.y + 32 } });
+    } finally {
+        await page.goto('/panel');
+        await elegirEntorno(page, null);
+    }
+});
+
+test('capturas de la novedad «Cuenta del pago y vuelto de más»', async ({ sesion }) => {
+    test.setTimeout(120_000);
+    const carpeta = 'public/novedades/2027-01-cuenta-pago-y-sobrante';
+    const { page } = await sesion('programador');
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await page.goto('/panel');
+    await elegirEntorno(page, 'demo');
+    try {
+        // 1. Pago desde la ficha del cliente: se elige la cuenta (solo se abre el formulario; no se guarda).
+        await page.goto('/panel/clientes/9');
+        await page.getByRole('button', { name: 'Registrar pago' }).first().click();
+        const dialogo = page.getByRole('dialog');
+        await dialogo.locator('select').first().selectOption('transferencia');
+        await expect(dialogo.getByText('Cuenta donde entra')).toBeVisible();
+        await limpiar(page);
+        await dialogo.locator('form').screenshot({ path: `${carpeta}/1.png` });
+        await page.keyboard.press('Escape');
+
+        // 2. Orden de compra en curso: volvió más vuelto del esperado (se escribe, no se cierra).
+        await page.goto('/panel/compras/ordenes/1');
+        const vuelto = page.getByLabel('Vuelto que devuelve a la caja $');
+        const esperado = Number((await vuelto.inputValue()).replace(/\./g, '').replace(',', '.')) || 0;
+        await vuelto.fill(String(Math.round(esperado) + 500));
+        const aviso = page.getByText('como sobrante de caja').first().locator('xpath=ancestor::div[contains(@class,"rounded-lg")][1]');
+        await expect(aviso).toBeVisible();
+        await limpiar(page);
+        await aviso.screenshot({ path: `${carpeta}/2.png` });
+    } finally {
+        await page.goto('/panel');
+        await elegirEntorno(page, null);
+    }
+});
+
+test('capturas de la novedad «Perfiles con enlaces y estrellas en todas partes»', async ({ sesion }) => {
+    test.setTimeout(120_000);
+    const carpeta = 'public/novedades/2027-01-perfiles-y-estrellas';
+    const { page } = await sesion('programador');
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await page.addInitScript(() => window.localStorage.setItem('mobilpro.vista.ordenes', 'mosaicos'));
+    await page.goto('/panel');
+    await elegirEntorno(page, 'demo');
+    try {
+        // 1. Ficha del cliente: el origen de cada movimiento lleva a su orden o venta.
+        await page.goto('/panel/clientes/9');
+        const origen = page.getByText('Origen:').first();
+        await expect(origen).toBeVisible();
+        await limpiar(page);
+        await origen.locator('xpath=ancestor::li[1]').screenshot({ path: `${carpeta}/1.png` });
+
+        // 2. Listado de órdenes: la estrella se pone desde cada tarjeta.
+        await page.goto('/panel/ordenes');
+        const estrella = page.getByRole('button', { name: /con tu estrella|Tu estrella en/ }).first();
+        await expect(estrella).toBeVisible();
+        await limpiar(page);
+        await estrella.locator('xpath=ancestor::div[contains(@class,"rounded-xl")][1]').screenshot({ path: `${carpeta}/2.png` });
+    } finally {
+        await page.goto('/panel');
+        await elegirEntorno(page, null);
+    }
+});
+
+test('capturas de la novedad «Para avisar al cliente y cotizar con repuestos»', async ({ sesion }) => {
+    test.setTimeout(120_000);
+    const carpeta = 'public/novedades/2027-01-avisar-y-cotizar';
+    const { page } = await sesion('programador');
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await page.goto('/panel');
+    await elegirEntorno(page, 'demo');
+    try {
+        // 1. Panel de inicio: órdenes listas o con presupuesto sin avisar al cliente.
+        await page.goto('/panel');
+        const bloque = page.locator('section[aria-labelledby="para-avisar-titulo"]');
+        await expect(bloque).toBeVisible();
+        await limpiar(page);
+        await bloque.screenshot({ path: `${carpeta}/1.png` });
+
+        // 2. Cotización: repuesto buscado en el inventario, sin sacarlo del stock.
+        await page.goto('/panel/ordenes?estado=en_diagnostico');
+        await page.locator('a[href*="/panel/ordenes/"]').filter({ hasText: /OR-/ }).first().click();
+        await page.getByRole('button', { name: /Nueva cotización/ }).click();
+        await page.getByRole('button', { name: 'Sumar un repuesto del inventario' }).click();
+        await page.getByLabel('Buscar producto').fill('mod');
+        await page.locator('[role="dialog"] li button').first().click();
+        await limpiar(page);
+        await page.locator('[role="dialog"]').screenshot({ path: `${carpeta}/2.png` });
+    } finally {
+        await page.goto('/panel');
+        await elegirEntorno(page, null);
+    }
+});
+
+test('capturas de la novedad «Orden en la lista de compras, faltantes para imprimir y proveedor de equipos»', async ({ sesion }) => {
+    test.setTimeout(120_000);
+    const carpeta = 'public/novedades/2027-01-compras-faltantes-equipos';
+    const { page } = await sesion('programador');
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await page.goto('/panel');
+    await elegirEntorno(page, 'demo');
+    try {
+        // 1. Lista de compras: «Para la orden» al agregar.
+        await page.goto('/panel/compras/nueva');
+        const agregar = page.getByText('Agregar a la lista').locator('xpath=ancestor::div[contains(@class,"border-dashed")][1]');
+        await expect(agregar).toBeVisible();
+        await limpiar(page);
+        await agregar.screenshot({ path: `${carpeta}/1.png` });
+
+        // 2. Faltantes: botones para imprimir o abrir en Excel.
+        await page.goto('/panel/faltantes');
+        await expect(page.getByRole('link', { name: /Imprimir \/ PDF/ })).toBeVisible();
+        await limpiar(page);
+        await page.locator('main').screenshot({ path: `${carpeta}/2.png` });
+
+        // 3. Equipo nuevo: el proveedor en la sección Stock.
+        await page.goto('/panel/equipos/nuevo');
+        const proveedor = page.getByText('Proveedor', { exact: true }).first();
+        await expect(proveedor).toBeVisible();
+        await limpiar(page);
+        await proveedor.locator('xpath=ancestor::section[1]').screenshot({ path: `${carpeta}/3.png` });
+    } finally {
+        await page.goto('/panel');
+        await elegirEntorno(page, null);
+    }
+});
+
+test('capturas de la novedad «Mis órdenes en el inicio»', async ({ sesion }) => {
+    const carpeta = 'public/novedades/2027-01-mis-ordenes-inicio';
+    const { page } = await sesion('programador');
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await page.goto('/panel');
+    await elegirEntorno(page, 'demo');
+    try {
+        // 1. Inicio: «Mis órdenes» con el filtro «Tomadas por mí» y los desplegables de pausa y listas.
+        await page.goto('/panel');
+        const bloque = page.locator('section[aria-labelledby="a-cargo-titulo"]');
+        await expect(bloque.getByRole('button', { name: /Tomadas por mí/ })).toBeVisible();
+        await limpiar(page);
+        await bloque.screenshot({ path: `${carpeta}/1.png` });
+    } finally {
+        await page.goto('/panel');
+        await elegirEntorno(page, null);
+    }
+});
+
+test('capturas de la novedad «Estadísticas por sector, auditables, facturado y margen»', async ({ sesion }) => {
+    const carpeta = 'public/novedades/2027-01-estadisticas-sectores';
+    const { page } = await sesion('programador');
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await page.goto('/panel');
+    await elegirEntorno(page, 'demo');
+    try {
+        // 1. Sector Técnicos: tarjetas de pendientes, pendientes del período y listas de hoy.
+        await page.goto('/panel/estadisticas-equipo?sector=tecnicos');
+        await expect(page.getByRole('button', { name: /Pendientes del período/ })).toBeVisible();
+        await limpiar(page);
+        await page.locator('main').screenshot({ path: `${carpeta}/1.png` });
+
+        // 2. Detalle auditable de un número.
+        await page.getByRole('button', { name: /Pendientes \(todas\)/ }).click();
+        await expect(page.getByText('Qué se cuenta:')).toBeVisible();
+        await page.getByRole('dialog').screenshot({ path: `${carpeta}/2.png` });
+        await page.keyboard.press('Escape');
+
+        // 3. Facturado y margen, con los importes a la vista.
+        await page.getByRole('button', { name: 'Mostrar importes' }).click();
+        const panel = page.getByText('Facturado y margen de contribución').locator('xpath=ancestor::section[1]');
+        await limpiar(page);
+        await panel.screenshot({ path: `${carpeta}/3.png` });
+    } finally {
+        await page.goto('/panel');
+        await elegirEntorno(page, null);
+    }
+});
+
+test('capturas de la novedad «Proveedores con filtros, agrupación y modo edición»', async ({ sesion }) => {
+    const carpeta = 'public/novedades/2027-01-proveedores-planilla';
+    const { page } = await sesion('programador');
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await page.goto('/panel');
+    await elegirEntorno(page, 'demo');
+    try {
+        // 1. Filtros y agrupación por categoría.
+        await page.goto('/panel/proveedores?agrupar=categoria');
+        await page.getByRole('button', { name: /^Filtros/ }).click();
+        await expect(page.getByLabel('Agrupar por')).toBeVisible();
+        await limpiar(page);
+        await page.locator('#listado-proveedores').screenshot({ path: `${carpeta}/1.png` });
+
+        // 2. Modo edición: una celda abierta, como en una planilla.
+        await page.getByRole('button', { name: 'Modo edición' }).click();
+        await page.getByRole('button', { name: /^Localidad de .*doble clic/ }).first().dblclick();
+        await limpiar(page);
+        await page.locator('#listado-proveedores').screenshot({ path: `${carpeta}/2.png` });
+        await page.keyboard.press('Escape');
+    } finally {
+        await page.goto('/panel');
+        await elegirEntorno(page, null);
+    }
+});
+
+test('capturas de la novedad «Menú lateral en grupos»', async ({ sesion }) => {
+    const carpeta = 'public/novedades/2027-01-menu-grupos';
+    const { page } = await sesion('programador');
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await page.goto('/panel');
+    await elegirEntorno(page, 'demo');
+    try {
+        // 1. Menú con los grupos cerrados (solo Inicio y los accesos rápidos a la vista).
+        await page.goto('/panel');
+        await limpiar(page);
+        await page.locator('aside').screenshot({ path: `${carpeta}/1.png` });
+
+        // 2. Un grupo abierto: Compras y proveedores.
+        await page.locator('aside nav').getByRole('button', { name: 'Compras y proveedores', exact: true }).click();
+        await page.locator('aside').screenshot({ path: `${carpeta}/2.png` });
+        await page.locator('aside nav').getByRole('button', { name: 'Compras y proveedores', exact: true }).click();
+    } finally {
+        await page.goto('/panel');
+        await elegirEntorno(page, null);
+    }
+});
+
+test('capturas de la novedad «Mano de obra en los precios de reparación»', async ({ sesion }) => {
+    const carpeta = 'public/novedades/2027-01-precios-mano-obra';
+    const { page } = await sesion('programador');
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await page.goto('/panel');
+    await elegirEntorno(page, 'demo');
+    try {
+        // 1. La lista con las columnas de total y de mano de obra (solo se mira: no se guarda nada).
+        await page.goto('/panel/precios-reparacion');
+        await expect(page.getByRole('columnheader', { name: 'Mano de obra mayorista' }).first()).toBeVisible();
+        await limpiar(page);
+        await page.locator('main').screenshot({ path: `${carpeta}/1.png` });
     } finally {
         await page.goto('/panel');
         await elegirEntorno(page, null);

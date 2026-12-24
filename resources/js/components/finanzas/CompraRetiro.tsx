@@ -61,11 +61,13 @@ export default function ModalCompraRetiro({
     const [lineas, setLineas] = useState<Linea[]>([lineaVacia()]);
     const [altaEn, setAltaEn] = useState<number | null>(null);
     const [vuelto, setVuelto] = useState('');
+    const [aceptaSobrante, setAceptaSobrante] = useState(false);
     const cambiaPrecios = usePuede()('inventario.valores');
     const form = useForm<{
         lineas: { articulo_inventario_id: number | null; cantidad: string; importe: string; orden_id: string | null; prueba: boolean; proveedor_id: number | null; precio_venta: string }[];
         vuelto: string;
-    }>({ lineas: [], vuelto: '' });
+        sobrante: boolean;
+    }>({ lineas: [], vuelto: '', sobrante: false });
     const errores = form.errors as Record<string, string>;
     const cambiar = (i: number, c: Partial<Linea>) => setLineas((ls) => ls.map((l, j) => (j === i ? { ...l, ...c } : l)));
     const comprado = lineas.reduce((s, l) => s + (Number(l.importe.replace(',', '.')) || 0), 0);
@@ -73,6 +75,8 @@ export default function ModalCompraRetiro({
     const total = comprado + montoVuelto;
     const resto = Number(retiro.falta) - total;
     const sinNada = lineas.length === 0 && montoVuelto <= 0;
+    // Volvió más vuelto del que queda sin rendir (lo comprado sí entra): la diferencia es sobrante de caja.
+    const sobrante = resto < -0.005 && comprado <= Number(retiro.falta) + 0.005 ? -resto : 0;
 
     const guardar = () => {
         form.transform(() => ({
@@ -86,6 +90,7 @@ export default function ModalCompraRetiro({
                 precio_venta: cambiaPrecios ? l.precio_venta : '',
             })),
             vuelto,
+            sobrante: sobrante > 0 && aceptaSobrante,
         }));
         form.post(route('panel.caja_dia.retiros.compra', retiro.id), { preserveScroll: true, onSuccess: onClose });
     };
@@ -221,7 +226,15 @@ export default function ModalCompraRetiro({
                     <p className={resto < -0.005 ? 'text-red-700' : 'text-gray-700'}>
                         Comprado {moneda(comprado.toFixed(2))} + vuelto {moneda(montoVuelto.toFixed(2))} = {moneda(total.toFixed(2))}
                     </p>
-                    {resto < -0.005 ? (
+                    {sobrante > 0 ? (
+                        <div className="space-y-1 text-left text-amber-900">
+                            <p>Volvió {moneda(sobrante.toFixed(2))} más de lo que queda sin rendir ({moneda(retiro.falta)}).</p>
+                            <label className="flex items-center gap-2 font-medium">
+                                <input type="checkbox" checked={aceptaSobrante} onChange={(e) => setAceptaSobrante(e.target.checked)} />
+                                Registrar {moneda(sobrante.toFixed(2))} como sobrante de caja
+                            </label>
+                        </div>
+                    ) : resto < -0.005 ? (
                         <p className="text-red-700">Pasa lo que queda sin rendir ({moneda(retiro.falta)}).</p>
                     ) : Math.abs(resto) < 0.005 ? (
                         <p className="font-medium text-emerald-700">Con esto el retiro queda rendido.</p>

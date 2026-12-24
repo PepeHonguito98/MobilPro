@@ -15,6 +15,8 @@ import { route } from 'ziggy-js';
 import { Campo, inputClase } from '@/components/clientes/ui';
 import SelectorMarca from '@/components/inventario/SelectorMarca';
 import SelectorModelo from '@/components/inventario/SelectorModelo';
+import SelectorProveedor from '@/components/ordenes/SelectorProveedor';
+import type { ProveedorElegido } from '@/components/ordenes/SelectorProveedor';
 import Seccion, { cargados } from '@/components/ui/Seccion';
 import { FotoFicha } from '@/components/inventario/Unificado';
 import type { FotoDemo } from '@/components/inventario/Unificado';
@@ -41,6 +43,7 @@ type EquipoForm = {
     requiere_revision: boolean;
     motivo_revision: string | null;
     origen: string | null;
+    proveedor?: ProveedorElegido | null;
 };
 
 type Props = {
@@ -49,6 +52,8 @@ type Props = {
     equipo: EquipoForm | null;
     volver: string;
     marcas: MarcaOpcion[];
+    /** La base tiene el proveedor de los equipos (migración 2027_01_24_100000). */
+    con_proveedor?: boolean;
 };
 
 /** Capacidades habituales (se puede escribir otra). */
@@ -58,7 +63,7 @@ const RAMS = [2, 3, 4, 6, 8, 12, 16];
 /** Número opcional: "" = sin informar. */
 const num = (v: number | null | undefined): string => (v === null || v === undefined ? '' : String(v));
 
-export default function Form({ equipo, volver, marcas: marcasIniciales, foto }: Props) {
+export default function Form({ equipo, volver, marcas: marcasIniciales, foto, con_proveedor = false }: Props) {
     const editando = equipo !== null;
     const [marcas, setMarcas] = useState(marcasIniciales);
 
@@ -78,11 +83,16 @@ export default function Form({ equipo, volver, marcas: marcasIniciales, foto }: 
         observaciones: equipo?.observaciones ?? '',
         requiere_revision: equipo?.requiere_revision ?? false,
         motivo_revision: equipo?.motivo_revision ?? '',
+        proveedor: equipo?.proveedor ?? (null as ProveedorElegido | null),
         volver,
     });
 
     // Laravel recibe el id del dispositivo; los vacíos llegan como "" y se guardan como NULL.
-    transform(({ marca, dispositivo, ...d }) => ({ ...d, dispositivo_id: dispositivo?.id ?? null }));
+    transform(({ marca, dispositivo, proveedor, ...d }) => ({
+        ...d,
+        dispositivo_id: dispositivo?.id ?? null,
+        ...(con_proveedor ? { proveedor_id: proveedor?.id ?? null } : {}),
+    }));
 
     const enviar = (e: FormEvent) => {
         e.preventDefault();
@@ -221,6 +231,18 @@ export default function Form({ equipo, volver, marcas: marcasIniciales, foto }: 
                                 className={inputClase}
                             />
                         </Campo>
+                        {con_proveedor && (
+                            <div className="sm:col-span-2">
+                                <Campo label="Proveedor" ayuda="A quién se le compró (opcional). Si no está, se da de alta desde acá." error={err.proveedor_id}>
+                                    <SelectorProveedor
+                                        valor={data.proveedor}
+                                        onChange={(p) => setData('proveedor', p)}
+                                        urlBuscar="panel.equipos.proveedores"
+                                        urlCrear="panel.equipos.proveedor_nuevo"
+                                    />
+                                </Campo>
+                            </div>
+                        )}
                     </div>
                 </Seccion>
 

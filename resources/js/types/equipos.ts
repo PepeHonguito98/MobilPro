@@ -36,6 +36,8 @@ export type EquipoListado = {
     prestado?: { orden_id: number; orden: string; desde: string | null } | null;
     motivo_revision: string | null;
     origen: string | null;
+    /** Proveedor del equipo (null sin cargar o sin la migración). */
+    proveedor?: string | null;
 };
 
 export const ESTADOS_STOCK_EQUIPO: Record<EstadoStockEquipo, { texto: string; punto: string }> = {

@@ -349,9 +349,13 @@ final class Retiros
      * Con $ordenesDeLaLista (cierre de una orden de compra), las órdenes de cada línea las indicó el técnico al pedir el
      * repuesto: quien cierra no necesita «ordenes.trabajar» para asignarlo.
      *
+     * Con $aceptaSobrante, un vuelto mayor que lo que queda sin rendir (volvió más plata de la esperada) no se rechaza: lo
+     * que cubre el retiro vuelve como siempre y el resto entra a la caja en efectivo como sobrante (ajuste de caja a favor,
+     * que la contabilidad lleva a «Sobrantes», como en el cierre). Lo comprado nunca puede pasar lo que queda sin rendir.
+     *
      * @param  list<array{articulo_inventario_id: int|string, cantidad: int|string, importe: string, orden_id?: int|string|null, prueba?: bool, proveedor_id?: int|string|null, precio_venta?: ?string}>  $lineas
      */
-    public static function registrarCompra(RetiroCaja $retiro, array $lineas, User $u, ?string $vuelto = null, bool $ordenesDeLaLista = false): void
+    public static function registrarCompra(RetiroCaja $retiro, array $lineas, User $u, ?string $vuelto = null, bool $ordenesDeLaLista = false, bool $aceptaSobrante = false): void
     {
         self::exigirCompras();
         self::exigirResponsable($retiro, $u);
@@ -393,16 +397,23 @@ final class Retiros
             throw ValidationException::withMessages(['lineas' => 'Cargá lo comprado o el vuelto que devolvés.']);
         }
 
-        DB::transaction(function () use ($retiro, $plan, $total, $vuelto, $u) {
+        DB::transaction(function () use ($retiro, $plan, $total, $vuelto, $u, $aceptaSobrante) {
             $r = RetiroCaja::query()->lockForUpdate()->findOrFail($retiro->id);
             if ($r->estado() !== 'pendiente') {
                 throw ValidationException::withMessages(['lineas' => 'El retiro ya no está pendiente: no se le cargan compras.']);
             }
             $importeRetiro = Dinero::normalizar($r->getRawOriginal('importe'));
             $disponible = Dinero::restar($importeRetiro, self::rendidoParcial($r));
+            $sobrante = '0.00';
             if (Dinero::comparar(Dinero::sumar($total, $vuelto), $disponible) > 0) {
-                throw ValidationException::withMessages(['lineas' => 'Lo comprado ('.Dinero::formatear($total).') más el vuelto ('.Dinero::formatear($vuelto)
-                    .') pasa lo que queda sin rendir del retiro, '.Dinero::formatear($disponible).'.']);
+                if (! $aceptaSobrante || Dinero::comparar($total, $disponible) > 0) {
+                    throw ValidationException::withMessages(['lineas' => 'Lo comprado ('.Dinero::formatear($total).') más el vuelto ('.Dinero::formatear($vuelto)
+                        .') pasa lo que queda sin rendir del retiro, '.Dinero::formatear($disponible).'.'
+                        .(Dinero::comparar($total, $disponible) > 0 ? '' : ' Si volvió más vuelto del esperado, confirmá el sobrante.')]);
+                }
+                // Volvió más plata de la esperada: el retiro se cubre con lo que falta y el resto es sobrante.
+                $sobrante = Dinero::restar(Dinero::sumar($total, $vuelto), $disponible);
+                $vuelto = Dinero::restar($disponible, $total);
             }
             $enCuenta = RetirosMercaderia::conCuentaProveedor();
             foreach ($plan as $i => [$articulo, $cantidad, $importe, $orden, $prueba, $proveedorId, $precio]) {
@@ -427,6 +438,14 @@ final class Retiros
                     'concepto' => Str::limit("Vuelto del retiro #{$r->id} ({$nombre})", 197)], $u);
                 RetiroRendicion::create(['retiro_id' => $r->id, 'tipo' => 'devolucion', 'importe' => $vuelto, 'caja_movimiento_id' => $caja->id,
                     'user_id' => $u->id, 'created_at' => now()]);
+            }
+            if (Dinero::esPositivo($sobrante)) {
+                $nombre = $r->responsable?->name ?? 'personal';
+                Caja::registrar(['tipo' => 'ajuste', 'sentido' => 1, 'importe' => $sobrante, 'medio' => Jornadas::EFECTIVO, 'referencia' => $r,
+                    'concepto' => Str::limit("Sobrante del retiro #{$r->id} ({$nombre})", 197),
+                    'observaciones' => 'Volvió más vuelto que lo que quedaba sin rendir del retiro.'], $u);
+                RegistroActividad::registrar('caja', 'sobrante_retiro', 'atencion',
+                    "Sobrante del retiro #{$r->id}: volvió ".Dinero::formatear($sobrante).' más de lo esperado', ['usuario' => $u, 'sujeto' => $r]);
             }
             // Compras y vuelto cubren todo lo retirado: el retiro queda rendido, sin paso del socio.
             if (Dinero::comparar(self::rendidoParcial($r), $importeRetiro) === 0) {

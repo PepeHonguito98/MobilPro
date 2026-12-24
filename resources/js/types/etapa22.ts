@@ -92,4 +92,12 @@ export type BloqueACargo = {
     tarjetas: import('./tablero').TarjetaOrden[];
     intervencion: number;
     supervisa: boolean;
+    /** «Mis órdenes» separadas (solo para quien toma órdenes). */
+    mis?: {
+        pendientes: import('./tablero').TarjetaOrden[];
+        en_pausa: import('./tablero').TarjetaOrden[];
+        listas: import('./tablero').TarjetaOrden[];
+        entregadas: import('./tablero').TarjetaOrden[];
+        cantidades: { tomadas: number; asignadas: number; todas: number; en_pausa: number; listas: number; entregadas: number };
+    } | null;
 };

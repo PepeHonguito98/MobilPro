@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Support\Clientes\CuentaCorriente;
 use App\Support\Clientes\Dinero;
 use App\Support\Esquema\Correcciones;
+use App\Support\Esquema\Estrellas as EsquemaEstrellas;
 use App\Support\Esquema\MejorasOrdenes;
 use App\Support\Permisos\DatosEconomicos;
 use App\Support\Permisos\VistaPreviaRol;
@@ -199,6 +200,22 @@ final class TableroTaller
     }
 
     /**
+     * Suma a las tarjetas las estrellas del taller, de una vez para todas (las que ya las traen no cambian): lista vacía si
+     * nadie la marcó, null fuera del taller o sin la migración.
+     *
+     * @param  list<array<string, mixed>>  $tarjetas
+     * @return list<array<string, mixed>>
+     */
+    public static function conEstrellas(array $tarjetas): array
+    {
+        $mapa = Estrellas::deOrdenes(array_values(array_unique(array_column($tarjetas, 'id'))));
+
+        return array_map(fn (array $t) => array_key_exists('estrellas', $t) ? $t : $t + [
+            'estrellas' => EsquemaEstrellas::migrada() && ! in_array($t['estado'], Estrellas::FUERA_DEL_TALLER, true) ? ($mapa[$t['id']] ?? []) : null,
+        ], $tarjetas);
+    }
+
+    /**
      * P01 v3: datos de una tarjeta entregada (el tablero no muestra entregadas; sí «Mis órdenes» → finalizadas).
      * La situación de pago solo va a quien ve importes.
      *
@@ -233,7 +250,8 @@ final class TableroTaller
         // Cómo llegó cada orden: la última asignación hacia este técnico.
         $origen = OrdenAsignacion::query()->whereIn('orden_id', $activas->pluck('id'))->where('tecnico_id', $tecnico->id)
             ->whereIn('accion', ['asignar', 'tomar', 'traspasar'])->orderBy('id')->get(['orden_id', 'accion'])->pluck('accion', 'orden_id');
-        $tarjetas = $activas->map(fn (OrdenReparacion $o) => self::tarjeta($o, $tecnico) + ['origen' => ($origen[$o->id] ?? null) === 'tomar' ? 'tomar' : 'asignar']);
+        $tarjetas = collect(self::conEstrellas($activas->map(fn (OrdenReparacion $o) => self::tarjeta($o, $tecnico)
+            + ['origen' => ($origen[$o->id] ?? null) === 'tomar' ? 'tomar' : 'asignar'])->all()));
 
         $finalizadas = OrdenReparacion::query()
             ->with(['dispositivo.marca:id,nombre', 'tecnico:id,name', 'tiposTrabajo:id,nombre,tipos_trabajo.detalle'])
@@ -255,10 +273,55 @@ final class TableroTaller
         ];
     }
 
+    /** Tarjetas por grupo en «Mis órdenes» del Panel de inicio. */
+    public const LIMITE_INICIO = 12;
+
+    /**
+     * «Mis órdenes» del Panel de inicio: las que tiene a cargo (técnico o responsable) separadas en pendientes (cada una
+     * con su origen: «tomar» = la tomó del tablero, «asignar» = se la asignaron, null = la supervisa), en pausa y listas,
+     * más las entregadas de los últimos 30 días que reparó. La pantalla filtra las pendientes (por defecto, las tomadas).
+     *
+     * @return array{pendientes: list<array<string, mixed>>, en_pausa: list<array<string, mixed>>, listas: list<array<string, mixed>>, entregadas: list<array<string, mixed>>, cantidades: array<string, int>}
+     */
+    public static function misPendientes(User $usuario): array
+    {
+        $ordenes = self::aCargo(self::consulta(), $usuario)->limit(self::LIMITE)->get();
+        $origen = OrdenAsignacion::query()->whereIn('orden_id', $ordenes->pluck('id'))->where('tecnico_id', $usuario->id)
+            ->whereIn('accion', ['asignar', 'tomar', 'traspasar'])->orderBy('id')->get(['orden_id', 'accion'])->pluck('accion', 'orden_id');
+        $tarjetas = collect(self::conEstrellas($ordenes->map(fn (OrdenReparacion $o) => self::tarjeta($o, $usuario) + [
+            'origen' => $o->tecnico_id !== $usuario->id ? null : (($origen[$o->id] ?? null) === 'tomar' ? 'tomar' : 'asignar'),
+        ])->all()));
+        $listas = $tarjetas->where('columna', 'listas');
+        $enPausa = $tarjetas->where('columna', '!=', 'listas')->filter(fn ($t) => ! empty($t['pausa']));
+        $pendientes = $tarjetas->where('columna', '!=', 'listas')->filter(fn ($t) => empty($t['pausa']));
+        $entregadas = OrdenReparacion::query()
+            ->with(['dispositivo.marca:id,nombre', 'tecnico:id,name', 'tiposTrabajo:id,nombre,tipos_trabajo.detalle'])
+            ->where(fn ($q) => $q->where('tecnico_id', $usuario->id)->orWhere('reparacion_tecnico_id', $usuario->id))
+            ->where('estado', 'entregado')->where('updated_at', '>=', now()->subDays(30))
+            ->orderByDesc('updated_at')->limit(self::LIMITE_INICIO)->get()
+            ->map(fn (OrdenReparacion $o) => self::tarjeta($o, $usuario));
+
+        return [
+            // Las pendientes van todas (hasta el límite del tablero): la pantalla las filtra por origen sin pedir de nuevo.
+            'pendientes' => $pendientes->values()->all(),
+            'en_pausa' => $enPausa->take(self::LIMITE_INICIO)->values()->all(),
+            'listas' => $listas->take(self::LIMITE_INICIO)->values()->all(),
+            'entregadas' => $entregadas->values()->all(),
+            'cantidades' => [
+                'tomadas' => $pendientes->where('origen', 'tomar')->count(),
+                'asignadas' => $pendientes->where('origen', 'asignar')->count(),
+                'todas' => $pendientes->count(),
+                'en_pausa' => $enPausa->count(),
+                'listas' => $listas->count(),
+                'entregadas' => $entregadas->count(),
+            ],
+        ];
+    }
+
     /** Órdenes que recibió un usuario y siguen sin entregar (vendedor o asistente). */
     public static function recibidasPor(User $usuario): Collection
     {
-        return self::consulta()->where('recibido_por', $usuario->id)->limit(self::LIMITE)->get()
-            ->map(fn (OrdenReparacion $o) => self::tarjeta($o, $usuario));
+        return collect(self::conEstrellas(self::consulta()->where('recibido_por', $usuario->id)->limit(self::LIMITE)->get()
+            ->map(fn (OrdenReparacion $o) => self::tarjeta($o, $usuario))->all()));
     }
 }

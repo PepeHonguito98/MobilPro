@@ -8,7 +8,9 @@ use App\Support\Clientes\CuentaCorriente;
 use App\Support\Permisos\VistaPreviaRol;
 use Illuminate\Database\Eloquent\Builder as Consulta;
 use Illuminate\Database\Query\Builder;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\URL;
 
 /**
  * Caja, etapa D: el historial completo de ventas es de socios y Programador (capacidad «ventas.historial»).
@@ -66,6 +68,28 @@ final class HistorialVentas
         }
 
         return self::limitar(DB::table('ventas')->whereIn('id', $ids))->pluck('id')->mapWithKeys(fn ($id) => [(int) $id => true])->all();
+    }
+
+    /** Horas que vale el enlace firmado a una venta desde la ficha de su cliente. */
+    private const HORAS_ENLACE = 12;
+
+    /**
+     * Enlace a una venta desde la ficha de su cliente (decisión del propietario: en el perfil todo se abre). Si el usuario
+     * ya puede abrirla, el enlace de siempre; si no (venta vieja sin el historial completo), uno firmado que vale solo
+     * para esa venta de ese cliente y por unas horas. El listado de ventas sigue limitado.
+     */
+    public static function enlaceDesdeCliente(int $ventaId, int $clienteId, bool $abrible): string
+    {
+        return $abrible
+            ? route('panel.ventas.show', $ventaId, false)
+            : URL::temporarySignedRoute('panel.ventas.show', now()->addHours(self::HORAS_ENLACE), ['venta' => $ventaId, 'cliente' => $clienteId], false);
+    }
+
+    /** ¿Se abre con un enlace firmado desde la ficha de su cliente? Hace falta además poder ver clientes. */
+    public static function abiertaDesdeCliente(Venta $v, Request $request): bool
+    {
+        return $v->cliente_id !== null && $request->hasValidRelativeSignature()
+            && (int) $request->query('cliente') === (int) $v->cliente_id && (bool) $request->user()?->can('clientes.ver');
     }
 
     /** @return array{0: string, 1: string} */
